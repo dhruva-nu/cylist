@@ -409,12 +409,19 @@ class TestStorageHealth:
         await _card(signed_in)
         expected = await _count(database, Activity)
         assert expected > 0
-        # The statistics follow writes within moments; ANALYZE makes it now.
-        async with database.session() as session:
-            await session.execute(text("ANALYZE activity"))
+        # The statistics follow writes within moments, and earlier tests' writes
+        # are still being folded in by other backends, so a single ANALYZE can be
+        # topped up afterwards. ANALYZE again until the figure settles.
+        rows = -1
+        for _ in range(50):
+            async with database.session() as session:
+                await session.execute(text("ANALYZE activity"))
+            body = (await signed_in.get("/health/storage")).json()
+            tables = {entry["table"]: entry for entry in body["tables"]}
+            rows = tables["activity"]["rows"]
+            if rows == expected:
+                break
+            await asyncio.sleep(0.2)
 
-        body = (await signed_in.get("/health/storage")).json()
-        tables = {entry["table"]: entry for entry in body["tables"]}
-
-        assert tables["activity"]["rows"] == expected
+        assert rows == expected
         assert tables["activity"]["total_bytes"] > 0
