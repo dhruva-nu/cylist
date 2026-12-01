@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import UnprocessableRequestError
 from app.models.board import BoardColumn
 from app.models.project import Project
-from app.models.task import Task, TaskStatus
+from app.models.task import Task, TaskCoAssignee, TaskStatus
 from app.models.template import TaskTemplate
 from app.services import columns, goals, projects, templates
 from app.services.commands.tasks import TaskCreate
@@ -25,6 +25,7 @@ _LOADED_ON_CREATE = (
     "template",
     "goal",
     "waiting_on",
+    "co_assignees",
     "parent",
     "checklist",
     "column_due_dates",
@@ -69,6 +70,8 @@ async def create(
             goal is achieved, which a new and so open card cannot be put on.
     """
     assignee_id = await _assignee_for(session, project, data, creator_id)
+    co_assignee_ids = _others(data.co_assignee_ids, assignee_id)
+    await projects.require_members(session, project.id, co_assignee_ids)
     template = await templates.require_template(session, project.id, data.template_id)
     await goals.require_goal(session, project.id, data.goal_id)
 
@@ -115,6 +118,10 @@ async def create(
     )
     session.add(task)
     await session.flush()
+    session.add_all(
+        TaskCoAssignee(task_id=task.id, person_id=person_id) for person_id in co_assignee_ids
+    )
+    await session.flush()
 
     # Relationships are only populated by a SELECT, and a just-inserted row has
     # not had one. Load them now so callers can read them without lazy IO.
@@ -135,6 +142,11 @@ async def delete(session: AsyncSession, task: Task) -> None:
     # A parent takes its sub-tasks with it (ON DELETE CASCADE).
     await session.delete(task)
     await session.flush()
+
+
+def _others(person_ids: list[UUID], owner_id: UUID) -> list[UUID]:
+    """The people besides the owner, each once: the owner is never their own co-assignee."""
+    return [pid for pid in dict.fromkeys(person_ids) if pid != owner_id]
 
 
 async def _assignee_for(

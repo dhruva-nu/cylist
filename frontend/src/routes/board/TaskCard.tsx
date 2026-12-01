@@ -274,6 +274,9 @@ function TaskCardBody({
           />
         ) : null}
         <span className={layout.faceGap} />
+        {task.co_assignees.map((person) => (
+          <Avatar key={person.id} name={person.name} colour={person.colour} small />
+        ))}
         {onSetAssignee ? (
           <AssigneePicker task={task} members={members} onSetAssignee={onSetAssignee} />
         ) : (

@@ -247,6 +247,31 @@ export function TrackingFields({
         </Field>
       </FieldPair>
 
+      {members.length > 1 ? (
+        <Field label="Also on it" hint="Anyone else working on this card besides the assignee.">
+          <div>
+            {members
+              .filter((person) => person.id !== form.assignee_id)
+              .map((person) => (
+                <label key={person.id} style={{ display: 'inline-flex', gap: 4, marginRight: 12 }}>
+                  <input
+                    type="checkbox"
+                    checked={form.co_assignee_ids.includes(person.id)}
+                    onChange={(event) =>
+                      onChange({
+                        co_assignee_ids: event.target.checked
+                          ? [...form.co_assignee_ids, person.id]
+                          : form.co_assignee_ids.filter((id) => id !== person.id),
+                      })
+                    }
+                  />
+                  {person.name}
+                </label>
+              ))}
+          </div>
+        </Field>
+      ) : null}
+
       <Field
         label="Sub-status"
         hint="Up to 4 stages, in order. Moving the card between them happens on the board. Type @ to tag someone."

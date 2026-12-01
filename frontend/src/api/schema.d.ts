@@ -6779,6 +6779,11 @@ export interface components {
              */
             assignee_id?: string | null;
             /**
+             * Co Assignee Ids
+             * @description Others on the card besides the owner — members of the project. Usually empty. The owner is ignored if named here.
+             */
+            co_assignee_ids?: string[];
+            /**
              * Template Id
              * @description What kind of card this is — one of the project's templates. Omit it for a card with no template, which may sit in any column and starts with whatever `sub_statuses` was sent. A card whose template is barred from the board's first column lands in the leftmost column its stages do allow, on the sub-stages that column's stage names, if any.
              */
@@ -6850,6 +6855,11 @@ export interface components {
              * @description Who owns it — a member of the project. Omit it and the card goes to whoever is creating it, which is where most cards start; hand it on afterwards with `PATCH /tasks/{ref}`, or name somebody else here to begin with.
              */
             assignee_id?: string | null;
+            /**
+             * Co Assignee Ids
+             * @description Others on the card besides the owner — members of the project. Usually empty. The owner is ignored if named here.
+             */
+            co_assignee_ids?: string[];
             /**
              * Template Id
              * @description What kind of card this is — one of the project's templates. Omit it for a card with no template, which may sit in any column and starts with whatever `sub_statuses` was sent. A card whose template is barred from the board's first column lands in the leftmost column its stages do allow, on the sub-stages that column's stage names, if any.
@@ -6989,6 +6999,11 @@ export interface components {
              */
             next_due_date: string | null;
             assignee: components["schemas"]["PersonRead"];
+            /**
+             * Co Assignees
+             * @description Others on the card besides `assignee`, who stays its owner. Usually empty.
+             */
+            co_assignees: components["schemas"]["PersonRead"][];
             status: components["schemas"]["TaskStatus"];
             /**
              * Template Id
@@ -7298,6 +7313,11 @@ export interface components {
              */
             next_due_date: string | null;
             assignee: components["schemas"]["PersonRead"];
+            /**
+             * Co Assignees
+             * @description Others on the card besides `assignee`, who stays its owner. Usually empty.
+             */
+            co_assignees: components["schemas"]["PersonRead"][];
             status: components["schemas"]["TaskStatus"];
             /**
              * Template Id
@@ -7446,6 +7466,11 @@ export interface components {
             column_due_dates?: components["schemas"]["ColumnDueDateInput"][] | null;
             /** Assignee Id */
             assignee_id?: string | null;
+            /**
+             * Co Assignee Ids
+             * @description Replaces the people on the card besides its owner: send the whole list, an empty list to leave the owner alone on it, or leave it out to change nothing.
+             */
+            co_assignee_ids?: string[] | null;
             /**
              * Template Id
              * @description A different template, or null to take the card out of one entirely. Like `due_date`, null here means clear rather than leave alone. Refused if the card's current column is one the new template does not allow — move it first. The card's current `sub_statuses` are left as they are; a new template's stages are not retroactively applied, only picked up the next time the card lands somewhere new.

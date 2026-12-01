@@ -142,6 +142,12 @@ export function TaskDetailView({
               {task.assignee.name}
               <span className={shared.aside}>· {task.assignee.title.split(',')[0]}</span>
             </span>
+            {task.co_assignees.map((person) => (
+              <span key={person.id} className={styles.person}>
+                <Avatar name={person.name} colour={person.colour} />
+                {person.name}
+              </span>
+            ))}
           </ReadField>
           <ReadField label="Due date">
             <DateRead iso={task.due_date} late={late} />

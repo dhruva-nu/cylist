@@ -168,6 +168,8 @@ export interface Task {
    */
   next_due_date: string | null
   assignee: Person
+  /** Others on the card besides `assignee`. Usually empty. */
+  co_assignees: Person[]
   status: TaskStatus
   /** The template this card was created from, if any. Null is unrestricted. */
   template_id: string | null
@@ -287,6 +289,8 @@ export interface TaskInput {
    * in — though the API takes a card without it and puts it on its creator.
    */
   assignee_id: string
+  /** Everyone else on the card, sent whole. Usually empty. */
+  co_assignee_ids: string[]
   /** One of the project's templates, or null for a card with no template. */
   template_id: string | null
   /** One of the project's goals, or null for a card that stands on its own. */

@@ -27,6 +27,7 @@ LOADED_WITH_A_CARD = {
     "template",
     "goal",
     "waiting_on",
+    "co_assignees",
     "checklist",
     "column_due_dates",
 }

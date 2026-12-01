@@ -44,6 +44,7 @@ export function initialFormFields(
       members.find((person) => isMe(person, identity))?.id ??
       members[0]?.id ??
       '',
+    co_assignee_ids: task?.co_assignees.map((person) => person.id) ?? [],
     template_id: task?.template_id ?? defaultTemplateId ?? null,
     goal_id: task?.goal_id ?? null,
     jira_ref: task?.jira_ref ?? '',
@@ -80,6 +81,7 @@ export function taskPayload(
     ...form,
     sub_statuses: form.sub_statuses.map((label) => label.trim()),
     due_date: form.due_date || null,
+    co_assignee_ids: form.co_assignee_ids.filter((id) => id !== form.assignee_id),
     ...(columnDueDates ? { column_due_dates: columnDueDates } : {}),
     jira_ref: form.jira_ref?.trim() ? form.jira_ref.trim() : null,
     // A row somebody added and left empty is a box not filled in yet, so it is

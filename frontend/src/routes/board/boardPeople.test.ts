@@ -67,6 +67,7 @@ function task(
     column_due_dates: [],
     next_due_date: null,
     assignee: owner,
+    co_assignees: [],
     status,
     template_id: null,
     template_name: null,

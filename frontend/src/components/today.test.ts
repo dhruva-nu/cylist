@@ -92,6 +92,7 @@ function card(
     outcome: null,
     outcome_index: null,
     assignee: fields.assignee ?? ME,
+    co_assignees: [],
     status: fields.status ?? 'active',
     template_id: null,
     template_name: null,

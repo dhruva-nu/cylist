@@ -50,6 +50,7 @@ function task(title: string, status: TaskStatus): Task {
     column_due_dates: [],
     next_due_date: null,
     assignee: ADITI,
+    co_assignees: [],
     status,
     template_id: null,
     template_name: null,

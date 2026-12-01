@@ -10,10 +10,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import delete as sql_delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import UnprocessableRequestError
-from app.models.task import Task, TaskStatus
+from app.models.task import Task, TaskCoAssignee, TaskStatus
 from app.models.template import TaskTemplate
 from app.services import columns, goals, projects, templates
 from app.services.commands.tasks import TaskUpdate
@@ -84,6 +85,10 @@ async def update(
 
     await _refuse_invalid_references(session, task, fields)
 
+    fields.pop("co_assignee_ids", None)
+    if data.co_assignee_ids is not None or "assignee_id" in fields:
+        await _set_co_assignees(session, task, data.co_assignee_ids, fields.get("assignee_id"))
+
     if "sub_statuses" in fields or "sub_status_index" in fields:
         _set_sub_statuses(
             task,
@@ -95,12 +100,30 @@ async def update(
         setattr(task, field, value)
 
     await session.flush()
-    await session.refresh(task, ["assignee", "template", "goal"])
+    await session.refresh(task, ["assignee", "template", "goal", "co_assignees"])
     changes = await describe_changes(session, before, tracked_values(task))
     dates_change = await column_dates_change(session, task, column_dates_before)
     if dates_change is not None:
         changes.append(dates_change)
     return task, changes
+
+
+async def _set_co_assignees(
+    session: AsyncSession, task: Task, wanted: list[UUID] | None, new_owner: UUID | None
+) -> None:
+    """Rewrite who is on the card besides its owner.
+
+    ``wanted`` is the whole new list, or ``None`` to keep the people already on
+    it. Either way the owner is dropped: handing the card to somebody who was
+    a co-assignee makes them the owner, not both.
+    """
+    await session.refresh(task, ["co_assignees"])
+    ids = wanted if wanted is not None else [p.id for p in task.co_assignees]
+    owner = new_owner or task.assignee_id
+    keep = [pid for pid in dict.fromkeys(ids) if pid != owner]
+    await session.execute(sql_delete(TaskCoAssignee).where(TaskCoAssignee.task_id == task.id))
+    session.add_all(TaskCoAssignee(task_id=task.id, person_id=pid) for pid in keep)
+    await session.flush()
 
 
 async def set_sub_status(
@@ -168,6 +191,8 @@ async def _refuse_invalid_references(
     """
     if "assignee_id" in fields:
         await projects.require_members(session, task.project_id, [fields["assignee_id"]])
+    if fields.get("co_assignee_ids"):
+        await projects.require_members(session, task.project_id, fields["co_assignee_ids"])
 
     if "goal_id" in fields and fields["goal_id"] != task.goal_id:
         _refuse_goal_on_subtask(task, fields["goal_id"])

@@ -613,6 +613,14 @@ class Task(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         lazy="raise",
     )
 
+    co_assignees: Mapped[list[Person]] = relationship(
+        secondary="task_co_assignee",
+        order_by=Person.name,
+        lazy="raise",
+    )
+    """Others on the card besides ``assignee``, who stays its one owner. Usually
+    empty: most cards have a single person on them."""
+
     parent: Mapped[Task | None] = relationship(
         remote_side="Task.id",
         back_populates="subtasks",
@@ -704,6 +712,23 @@ class TaskWaitingOn(Base, TimestampMixin):
     """
 
     __tablename__ = "task_waiting_on"
+
+    task_id: Mapped[UUID] = mapped_column(
+        postgresql.UUID(as_uuid=True),
+        ForeignKey("task.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    person_id: Mapped[UUID] = mapped_column(
+        postgresql.UUID(as_uuid=True),
+        ForeignKey("person.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+
+class TaskCoAssignee(Base, TimestampMixin):
+    """A further person on a card, beside its primary assignee."""
+
+    __tablename__ = "task_co_assignee"
 
     task_id: Mapped[UUID] = mapped_column(
         postgresql.UUID(as_uuid=True),
@@ -843,6 +868,7 @@ def card_loads() -> tuple[_AbstractLoad, ...]:
         selectinload(Task.template),
         selectinload(Task.goal),
         selectinload(Task.waiting_on),
+        selectinload(Task.co_assignees),
         selectinload(Task.checklist),
         selectinload(Task.column_due_dates),
     )

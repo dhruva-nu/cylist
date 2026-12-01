@@ -87,6 +87,7 @@ def _task_read(
         ],
         next_due_date=dates.next_due,
         assignee=PersonRead.model_validate(task.assignee),
+        co_assignees=[PersonRead.model_validate(person) for person in task.co_assignees],
         status=task.status,
         template_id=task.template_id,
         template_name=task.template.name if task.template else None,

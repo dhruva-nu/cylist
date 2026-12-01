@@ -179,6 +179,13 @@ class TaskCreate(Command):
             "here to begin with."
         ),
     )
+    co_assignee_ids: list[UUID] = Field(
+        default_factory=list,
+        description=(
+            "Others on the card besides the owner — members of the project. "
+            "Usually empty. The owner is ignored if named here."
+        ),
+    )
     template_id: UUID | None = Field(
         default=None,
         description=(
@@ -315,6 +322,14 @@ class TaskUpdate(Command):
         ),
     )
     assignee_id: UUID | None = None
+    co_assignee_ids: list[UUID] | None = Field(
+        default=None,
+        description=(
+            "Replaces the people on the card besides its owner: send the whole "
+            "list, an empty list to leave the owner alone on it, or leave it "
+            "out to change nothing."
+        ),
+    )
     template_id: UUID | None = Field(
         default=None,
         description=(

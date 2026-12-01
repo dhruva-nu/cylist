@@ -16201,6 +16201,15 @@
             "title": "Assignee Id",
             "description": "Who owns it — a member of the project. Omit it and the card goes to whoever is creating it, which is where most cards start; hand it on afterwards with `PATCH /tasks/{ref}`, or name somebody else here to begin with."
           },
+          "co_assignee_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Co Assignee Ids",
+            "description": "Others on the card besides the owner — members of the project. Usually empty. The owner is ignored if named here."
+          },
           "template_id": {
             "anyOf": [
               {
@@ -16347,6 +16356,15 @@
             ],
             "title": "Assignee Id",
             "description": "Who owns it — a member of the project. Omit it and the card goes to whoever is creating it, which is where most cards start; hand it on afterwards with `PATCH /tasks/{ref}`, or name somebody else here to begin with."
+          },
+          "co_assignee_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Co Assignee Ids",
+            "description": "Others on the card besides the owner — members of the project. Usually empty. The owner is ignored if named here."
           },
           "template_id": {
             "anyOf": [
@@ -16637,6 +16655,14 @@
           "assignee": {
             "$ref": "#/components/schemas/PersonRead"
           },
+          "co_assignees": {
+            "items": {
+              "$ref": "#/components/schemas/PersonRead"
+            },
+            "type": "array",
+            "title": "Co Assignees",
+            "description": "Others on the card besides `assignee`, who stays its owner. Usually empty."
+          },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
           },
@@ -16899,6 +16925,7 @@
           "column_due_dates",
           "next_due_date",
           "assignee",
+          "co_assignees",
           "status",
           "template_id",
           "template_name",
@@ -17229,6 +17256,14 @@
           "assignee": {
             "$ref": "#/components/schemas/PersonRead"
           },
+          "co_assignees": {
+            "items": {
+              "$ref": "#/components/schemas/PersonRead"
+            },
+            "type": "array",
+            "title": "Co Assignees",
+            "description": "Others on the card besides `assignee`, who stays its owner. Usually empty."
+          },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
           },
@@ -17450,6 +17485,7 @@
           "column_due_dates",
           "next_due_date",
           "assignee",
+          "co_assignees",
           "status",
           "template_id",
           "template_name",
@@ -17631,6 +17667,22 @@
               }
             ],
             "title": "Assignee Id"
+          },
+          "co_assignee_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Co Assignee Ids",
+            "description": "Replaces the people on the card besides its owner: send the whole list, an empty list to leave the owner alone on it, or leave it out to change nothing."
           },
           "template_id": {
             "anyOf": [

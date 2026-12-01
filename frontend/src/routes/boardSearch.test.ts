@@ -74,6 +74,7 @@ function task(title: string, onGoal: string | null): Task {
     column_due_dates: [],
     next_due_date: null,
     assignee: ADITI,
+    co_assignees: [],
     status: 'active',
     template_id: null,
     template_name: null,

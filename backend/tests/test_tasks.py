@@ -579,6 +579,39 @@ class TestUpdating:
 
         assert updated["assignee"]["name"] == "Rohan S"
 
+    async def test_a_card_can_have_co_assignees(self, signed_in: AsyncClient) -> None:
+        person = await _setup(signed_in)
+        rohan = (await signed_in.post("/people", json=ROHAN)).json()["id"]
+        await put_members(signed_in, "ATL", [person, rohan])
+
+        task = await _create(signed_in, person, co_assignee_ids=[rohan, person, rohan])
+        assert [p["name"] for p in task["co_assignees"]] == ["Rohan S"]
+
+        cleared = (
+            await signed_in.patch(f"/tasks/{task['id']}", json={"co_assignee_ids": []})
+        ).json()
+        assert cleared["co_assignees"] == []
+
+        again = (
+            await signed_in.patch(f"/tasks/{task['id']}", json={"co_assignee_ids": [rohan]})
+        ).json()
+        handed = (await signed_in.patch(f"/tasks/{task['id']}", json={"assignee_id": rohan})).json()
+        assert again["co_assignees"][0]["name"] == "Rohan S"
+        assert handed["co_assignees"] == []
+
+    async def test_refuses_a_co_assignee_who_is_not_on_the_project(
+        self, signed_in: AsyncClient
+    ) -> None:
+        person = await _setup(signed_in)
+        outsider = (await signed_in.post("/people", json=ROHAN)).json()["id"]
+        task = await _create(signed_in, person)
+
+        response = await signed_in.patch(
+            f"/tasks/{task['id']}", json={"co_assignee_ids": [outsider]}
+        )
+
+        assert response.status_code == 422
+
     async def test_refuses_an_assignee_who_is_not_on_the_project(
         self, signed_in: AsyncClient
     ) -> None:

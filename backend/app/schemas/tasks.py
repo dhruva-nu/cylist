@@ -188,6 +188,9 @@ class TaskSummary(Schema):
         "card: `due_date` is the end of the line, this is the next thing owed."
     )
     assignee: PersonRead
+    co_assignees: list[PersonRead] = Field(
+        description="Others on the card besides `assignee`, who stays its owner. Usually empty."
+    )
     status: TaskStatus
     template_id: UUID | None = Field(
         description="The template this card was created from, if any. Null is unrestricted."
