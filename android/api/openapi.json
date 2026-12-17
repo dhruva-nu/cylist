@@ -8833,6 +8833,51 @@
           }
         }
       }
+    },
+    "/api/v1/voice": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Whether voice control is on here",
+        "description": "Whether this deployment has a voice agent, so the page knows to show a mic.",
+        "operationId": "voice_status_api_v1_voice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/session": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Start a voice session",
+        "description": "Ask Voqalize for a session for the caller and return its connect params,\nunread, for the page to hand to its voice client.",
+        "operationId": "start_session_api_v1_voice_session_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "404": {
+            "description": "Voice is off on this deployment"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -18787,6 +18832,19 @@
         "type": "object",
         "title": "VaultTreeUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "VoiceStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "VoiceStatus"
       },
       "WrapUp": {
         "properties": {
