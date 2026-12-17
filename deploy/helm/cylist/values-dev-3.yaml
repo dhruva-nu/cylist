@@ -7,3 +7,5 @@ app:
     CYLIST_CLIENT_URLS: '["https://dev3.cylist.in"]'
   extraSecrets:
     - cylist-slot-3-db
+    # Voice's Voqalize key, when the dev environment has one (deploy-dev.yml).
+    - cylist-voice

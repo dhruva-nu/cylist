@@ -32,6 +32,7 @@ from app.routers import (
     today,
     tokens,
     vault,
+    voice,
 )
 
 api_router = APIRouter()
@@ -72,5 +73,8 @@ api_router.include_router(activity.router)
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —
 # never sees them.
 api_router.include_router(realtime.router)
+
+# Voice control: starts a Voqalize session; off unless its key is set.
+api_router.include_router(voice.router)
 
 __all__ = ["api_router"]

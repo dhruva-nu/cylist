@@ -1,0 +1,16 @@
+{
+  "about": "The places voice can open, in Cylist's own words. Shared by the brain (cylist_voice/core.py) and the page's test that every path is a real route (frontend/src/components/voice/commands.test.ts). The vault is left out on purpose: nothing about the vault, ever.",
+  "areas": [
+    { "id": "home", "path": "/", "project": false, "say": "the home page, with every project", "label": "home" },
+    { "id": "board", "path": "/p/{project}/board", "project": true, "say": "the project's board of cards", "label": "the board" },
+    { "id": "goals", "path": "/p/{project}/goals", "project": true, "say": "the project's goals, its epics", "label": "the goals" },
+    { "id": "docs", "path": "/p/{project}/docs", "project": true, "say": "the project's docs", "label": "the docs" },
+    { "id": "files", "path": "/p/{project}/files", "project": true, "say": "the project's files", "label": "the files" },
+    { "id": "people", "path": "/p/{project}/people", "project": true, "say": "who is on the project", "label": "the people page" },
+    { "id": "agents", "path": "/p/{project}/agents", "project": true, "say": "the project's agents", "label": "the agents page" },
+    { "id": "roles", "path": "/p/{project}/roles", "project": true, "say": "roles and permissions", "label": "roles and permissions" },
+    { "id": "hooks", "path": "/p/{project}/hooks", "project": true, "say": "the project's webhooks", "label": "the webhooks" }
+  ],
+  "goal_path": "/p/{project}/goals/{goal}",
+  "board_search_path": "/p/{project}/board?q={query}"
+}

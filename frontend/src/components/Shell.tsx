@@ -11,6 +11,7 @@ import { useProjectSocket } from '../routes/useBoardSocket'
 import { ProjectTabs } from './ProjectNav'
 import { Sidebar } from './Sidebar'
 import { Avatar } from './ui'
+import { VoiceControl } from './voice/VoiceControl'
 import styles from './Shell.module.css'
 
 /** The mark in the bar before anyone has said who they are. A fixed accent,
@@ -117,6 +118,7 @@ export function Shell() {
               </Link>
               <ProjectTabs />
               <div className={styles.right}>
+                <VoiceControl />
                 <You />
               </div>
             </div>

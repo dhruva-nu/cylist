@@ -16,6 +16,7 @@ import { ApiError, api, type Task } from './client'
 export const queryKeys = {
   identity: ['me'],
   setup: ['setup'],
+  voice: ['voice'],
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],

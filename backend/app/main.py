@@ -391,6 +391,7 @@ def create_app(settings: Settings | None = None, *, tracing: Tracing | None = No
         docs_paths=frozenset(
             path for path in (app.docs_url, app.swagger_ui_oauth2_redirect_url) if path
         ),
+        connect=settings.page_connect_sources,
     )
 
     # Outside even that, so the request it logs is already under the base path

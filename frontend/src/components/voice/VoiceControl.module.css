@@ -1,0 +1,79 @@
+/* The mic: a plain icon button in the bar, with a word beside it while a call
+   is up. No glow and no pulse — the word says what is happening. */
+.mic {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.mic:hover:not(:disabled) {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.mic:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.mic:disabled {
+  color: var(--ink-3);
+  cursor: progress;
+}
+
+.live {
+  border-color: var(--line-2);
+  color: var(--ink);
+}
+
+.state {
+  color: var(--ink-2);
+}
+
+/* While a call is up: one line at the bottom corner, above any dialog, so the
+   call can be ended whatever is open. */
+.call {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--layer-skip-link);
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+.end {
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.end:hover {
+  background: var(--paper-2);
+}
+
+.end:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}

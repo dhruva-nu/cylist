@@ -92,6 +92,30 @@ class TestEveryResponse:
         assert "https://fonts.googleapis.com" in policy
         assert "https://fonts.gstatic.com" in policy
 
+    async def test_the_app_reaches_no_other_origin_without_voice(self, site: AsyncClient) -> None:
+        policy = (await site.get("/")).headers["content-security-policy"]
+
+        assert "voqalize" not in policy
+
+    async def test_with_voice_on_the_app_may_set_up_a_call(
+        self, settings: Settings, database: Database, tmp_path: Path
+    ) -> None:
+        web = tmp_path / "web"
+        web.mkdir()
+        (web / "index.html").write_text(INDEX, encoding="utf-8")
+        voiced = settings.model_copy(
+            update={"web_dir": web, "voqalize_api_key": "sk_test", "voqalize_agent_id": "a1"}
+        )
+        app = create_app(voiced)
+        app.state.database = database
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as http:
+            policy = (await http.get("/")).headers["content-security-policy"]
+
+        assert (
+            "connect-src 'self' wss: ws: https://signal.voqalize.com https://*.prod.voqalize.com;"
+            in policy
+        )
+
     async def test_the_api_docs_get_a_policy_that_lets_them_load(self, site: AsyncClient) -> None:
         response = await site.get("/api/v1/docs")
 

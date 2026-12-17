@@ -59,7 +59,7 @@ IMAGE_HEADERS: Final[dict[str, str]] = {
 """What a description image adds: a download's headers, cacheable by its reader."""
 
 
-def spa_policy(*, allow_plain_sockets: bool) -> str:
+def spa_policy(*, allow_plain_sockets: bool, connect: tuple[str, ...] = ()) -> str:
     """The Content-Security-Policy for the SPA, and so for everything else.
 
     Its scripts and styles are the built bundle, served from here; nothing
@@ -72,9 +72,10 @@ def spa_policy(*, allow_plain_sockets: bool) -> str:
       inlines, ``blob:`` for anything the page draws itself;
     * the board's WebSocket, which ``'self'`` covers in current browsers and
       ``wss:`` covers in the ones that read ``'self'`` as HTTP only. Plain
-      ``ws:`` only off a deployment, where the page itself is plain HTTP.
+      ``ws:`` only off a deployment, where the page itself is plain HTTP;
+    * whatever ``connect`` names: voice's call set-up, while voice is on.
     """
-    sockets = "wss: ws:" if allow_plain_sockets else "wss:"
+    sockets = " ".join(("wss: ws:" if allow_plain_sockets else "wss:", *connect))
     return "; ".join(
         (
             "default-src 'self'",
@@ -118,9 +119,17 @@ class SecurityHeadersMiddleware:
             stack, which is only ever reached over HTTPS.
         docs_paths: The paths of the API's own docs pages, which get
             :data:`DOCS_POLICY` in place of the SPA's.
+        connect: Origins outside this one the SPA may fetch from.
     """
 
-    def __init__(self, app: ASGIApp, *, hsts: bool, docs_paths: frozenset[str]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        hsts: bool,
+        docs_paths: frozenset[str],
+        connect: tuple[str, ...] = (),
+    ) -> None:
         self.app = app
         self._docs_paths = docs_paths
         common = {
@@ -131,7 +140,7 @@ class SecurityHeadersMiddleware:
         if hsts:
             common["Strict-Transport-Security"] = HSTS
         self._common = common
-        self._spa_policy = spa_policy(allow_plain_sockets=not hsts)
+        self._spa_policy = spa_policy(allow_plain_sockets=not hsts, connect=connect)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":

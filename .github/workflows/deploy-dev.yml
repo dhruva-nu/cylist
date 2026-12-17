@@ -61,6 +61,25 @@ jobs:
           CARD: ${{ inputs.card }}
         run: scripts/dev-card-comment.sh check
 
+      # Voice's Voqalize key (CYLIST-G14), from this environment's
+      # VOQALIZE_API_KEY secret into the cylist-voice Secret every slot reads
+      # optionally. Not in ~/cylist-dev-shared/app.env, which only the server
+      # can edit. No secret set: the Secret is left as it is, and a slot with
+      # no key has voice off.
+      - name: Voice key
+        env:
+          KEY: ${{ secrets.VOQALIZE_API_KEY }}
+          KUBECONFIG: /home/dnu2/.kube/cylist-deployer.yaml
+        run: |
+          if [[ -z "$KEY" ]]; then
+            echo "::notice::no VOQALIZE_API_KEY in the dev environment: voice stays as it was"
+            exit 0
+          fi
+          kubectl -n cylist-dev create secret generic cylist-voice \
+            --from-env-file=<(printf 'CYLIST_VOQALIZE_API_KEY=%s\n' "$KEY") \
+            --dry-run=client -o yaml | kubectl -n cylist-dev apply -f - > /dev/null
+          echo "   cylist-dev/cylist-voice"
+
       # Builds the image, updates the shared dev secrets (with production's
       # jev key), dumps the database, puts the slot on the shared database or
       # a copy of its own, migrates, rolls out the slot and waits for

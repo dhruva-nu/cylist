@@ -1,0 +1,49 @@
+[project]
+name = "cylist-voice"
+version = "0.1.0"
+description = "Cylist's voice brain: turns what a user says into a command the page runs as them (CYLIST-G14)."
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    # Pinned exactly: releases before 1.0 change the brain API. Voqalize is
+    # imported in cylist_voice/voqalize_adapter.py and nowhere else.
+    "voqalize-agent-sdk[openai,gemini]==0.18.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.25",
+    "ruff>=0.8",
+    "mypy>=1.14",
+]
+
+[project.scripts]
+cylist-voice = "cylist_voice.voqalize_adapter:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["cylist_voice"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "RUF", "ASYNC", "S", "PTH"]
+ignore = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["cylist_voice"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]

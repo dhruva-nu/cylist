@@ -338,6 +338,37 @@ class Settings(BaseSettings):
     metrics_port: int = Field(default=9090, ge=0, le=65535)
     """The metrics listener's port. Zero takes any free one, for tests."""
 
+    # --- Voice -------------------------------------------------------------
+    # Voice control (CYLIST-G14). Voqalize carries the mic, speech and voice;
+    # the brain in voice/ decides. See app/routers/voice.py.
+    voqalize_api_key: str = ""
+    """The voice agent's secret ``sk_`` key, used here only to start sessions.
+
+    Empty — the default — turns voice off: the route answers 404 and the page
+    shows no mic. It never reaches the browser, which holds only the
+    short-lived session token Voqalize hands back.
+    """
+
+    voqalize_agent_id: str = ""
+    """Which Voqalize agent a session is started for. Needed with the key."""
+
+    voqalize_signal_url: str = "https://signal.voqalize.com"
+    """Voqalize's session API. Its own setting only so a test can point it away."""
+
+    voqalize_page_origins: str = "https://signal.voqalize.com https://*.prod.voqalize.com"
+    """Where the page sets up a call's voice connection, space-separated: the
+    signal service first, then a machine chosen per session, so a wildcard.
+    Added to the page's ``connect-src`` while voice is on, and only then."""
+
+    @property
+    def voice_enabled(self) -> bool:
+        return bool(self.voqalize_api_key.strip() and self.voqalize_agent_id.strip())
+
+    @property
+    def page_connect_sources(self) -> tuple[str, ...]:
+        """Origins outside this one that the page may fetch from."""
+        return tuple(self.voqalize_page_origins.split()) if self.voice_enabled else ()
+
     # --- Tracing ----------------------------------------------------------
     # OpenTelemetry traces of requests, their statements and outbound hooks.
     # See app/core/tracing.py.

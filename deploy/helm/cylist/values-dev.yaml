@@ -13,6 +13,10 @@ app:
     CYLIST_ENVIRONMENT: preview
     # Each slot has its own hostname and is served at the root.
     CYLIST_BASE_PATH: ""
+    # Voice (CYLIST-G14): which Voqalize agent a call is for. Not a secret;
+    # its key is, and comes from the cylist-voice Secret that deploy-dev.yml
+    # writes. Without that key voice stays off.
+    CYLIST_VOQALIZE_AGENT_ID: 06b22826-8c6f-7479-8000-adf485ef8b8f
   resources:
     requests:
       cpu: 50m
