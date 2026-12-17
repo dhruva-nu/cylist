@@ -12,6 +12,10 @@
  * The client and its WebRTC transport are fetched when the mic is first
  * pressed, as their own chunk: most visits never start a call, and every page
  * would otherwise carry them.
+ *
+ * The transport plays nothing by itself: the agent's voice is a track the page
+ * puts on an audio element of its own, which it hands to the media manager so
+ * a blocked autoplay, a speaker change or a stalled element is taken care of.
  */
 
 import type { PipecatClient } from '@pipecat-ai/client-js'
@@ -39,20 +43,48 @@ function withRealHeaders(params: ConnectParams) {
   }
 }
 
-/** A client ready to connect, its libraries loaded on first use. */
-async function connectable(): Promise<PipecatClient> {
-  const [{ PipecatClient }, { createVoqalizeTransport }] = await Promise.all([
+interface Call {
+  client: PipecatClient
+  /** Stops playing the agent and lets go of the element. */
+  silence: () => void
+}
+
+/** A client ready to connect, its libraries loaded on first use, and the agent
+ * played on an element of its own. */
+async function connectable(): Promise<Call> {
+  const [{ PipecatClient }, { createVoqalizeTransport, VoqalizeMediaManager }] = await Promise.all([
     import('@pipecat-ai/client-js'),
     import('@voqalize/client-transport'),
   ])
-  return new PipecatClient({ transport: createVoqalizeTransport(), enableMic: true })
+  const mediaManager = new VoqalizeMediaManager()
+  const client = new PipecatClient({
+    transport: createVoqalizeTransport({ mediaManager }),
+    enableMic: true,
+  })
+  const speaker = document.createElement('audio')
+  speaker.autoplay = true
+  const unbind = mediaManager.bindOutputElement(speaker)
+  // The agent's track comes with no participant; our own mic's is marked local.
+  client.on('trackStarted', (track, participant) => {
+    if (track.kind === 'audio' && !participant?.local) {
+      speaker.srcObject = new MediaStream([track])
+    }
+  })
+  return {
+    client,
+    silence: () => {
+      unbind()
+      speaker.pause()
+      speaker.srcObject = null
+    },
+  }
 }
 
 export function useVoice(onCommand: (data: WireCommand) => void) {
   const [state, setState] = useState<VoiceState>('off')
   const [speaking, setSpeaking] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const client = useRef<PipecatClient | null>(null)
+  const call = useRef<Call | null>(null)
   const handler = useRef(onCommand)
 
   useEffect(() => {
@@ -60,49 +92,56 @@ export function useVoice(onCommand: (data: WireCommand) => void) {
   }, [onCommand])
 
   const stop = useCallback(async () => {
-    const current = client.current
-    client.current = null
+    const current = call.current
+    call.current = null
     setState('off')
     setSpeaking(false)
     if (!current) return
+    current.silence()
     try {
-      current.disconnectBot()
-      await current.disconnect()
+      current.client.disconnectBot()
+      await current.client.disconnect()
     } catch {
       // Already gone; nothing left to close.
     }
   }, [])
 
   const start = useCallback(async () => {
-    if (client.current) return
+    if (call.current) return
     setError(null)
     setState('connecting')
-    let voice: PipecatClient
+    let ours: Call
     try {
-      voice = await connectable()
+      ours = await connectable()
     } catch (caught) {
       setError(errorMessage(caught, 'Voice could not load.'))
       setState('error')
       return
     }
-    if (client.current) return
-    client.current = voice
+    if (call.current) {
+      ours.silence()
+      return
+    }
+    call.current = ours
+    const voice = ours.client
     voice.on('uiCommand', (data) => handler.current(data))
     voice.on('botStartedSpeaking', () => setSpeaking(true))
     voice.on('botStoppedSpeaking', () => setSpeaking(false))
     voice.on('disconnected', () => {
-      if (client.current !== voice) return
-      client.current = null
+      if (call.current !== ours) return
+      call.current = null
+      ours.silence()
       setState('off')
       setSpeaking(false)
     })
     try {
       const params = await request<ConnectParams>('/voice/session', { method: 'POST' })
-      if (client.current !== voice) return // stopped while we waited
+      if (call.current !== ours) return // stopped while we waited
       await voice.connect(withRealHeaders(params))
-      if (client.current === voice) setState('live')
+      if (call.current === ours) setState('live')
     } catch (caught) {
-      if (client.current === voice) client.current = null
+      if (call.current === ours) call.current = null
+      ours.silence()
       setError(errorMessage(caught, 'Voice could not start.'))
       setState('error')
       void voice.disconnect().catch(() => undefined)
@@ -112,7 +151,7 @@ export function useVoice(onCommand: (data: WireCommand) => void) {
   /** Tell the brain something the page did. Dropped, not thrown, when no call is up. */
   const send = useCallback((event: string, payload: Record<string, unknown>) => {
     try {
-      client.current?.sendUIEvent(event, payload)
+      call.current?.client.sendUIEvent(event, payload)
     } catch {
       // Not ready yet, or already ended: the brain asks again if it needs to.
     }
