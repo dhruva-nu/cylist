@@ -186,6 +186,7 @@ Related: `claude mcp list`, `claude mcp get cylist`, `claude mcp remove cylist`.
 | `get_task` | one card with its whole timeline, and the docs its work needs, ranked by jev |
 | `read_task_history` | what has been *done* to one card, and by whom — paged |
 | `create_task` | add a card to the first column |
+| `update_task` | edit a card's title, description, type, assignee, due date, refs or priority in place |
 | `create_subtask` | split a card into owned work of its own, `ATL-41-2` |
 | `finish_subtask` | tick a sub-task off, or reopen one |
 | `add_checklist_item` | add a tick-box sub-task to a card |
