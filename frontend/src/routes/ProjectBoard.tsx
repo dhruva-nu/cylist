@@ -59,6 +59,7 @@ import { useBoardData } from './board/useBoardData'
 import { useBoardDrag } from './board/useBoardDrag'
 import { useBoardMutations } from './board/useBoardMutations'
 import { useBoardView } from './board/useBoardView'
+import { chimeTask } from './board/chimes'
 import { BoardAnnounce } from './CardPromptPopover'
 import { usePermissions } from './usePermissions'
 
@@ -264,7 +265,10 @@ function LoadedBoard({
     tasks,
     byColumn,
     templates,
-    moveTask: moveTask.mutate,
+    moveTask: (move) => {
+      if (move.columnId && move.columnId === doneColumn?.id) chimeTask(move.taskId)
+      moveTask.mutate(move)
+    },
     reorderColumns: reorderColumns.mutate,
     announce,
   })

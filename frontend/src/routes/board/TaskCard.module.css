@@ -510,3 +510,44 @@
 .agentStale .agentLabel {
   color: var(--ink-3);
 }
+
+/* A card just put to done: a ring that swells and fades, and a small bounce. */
+.chime {
+  animation: chime-bounce 600ms ease-out;
+}
+
+.chime::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  animation: chime-ring 1400ms ease-out;
+}
+
+@keyframes chime-bounce {
+  30% {
+    transform: scale(1.04);
+  }
+  60% {
+    transform: scale(0.99);
+  }
+}
+
+@keyframes chime-ring {
+  0% {
+    box-shadow: 0 0 0 0 var(--done, #3a9a5c);
+    opacity: 1;
+  }
+  100% {
+    box-shadow: 0 0 0 16px var(--done, #3a9a5c);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chime,
+  .chime::after {
+    animation: none;
+  }
+}

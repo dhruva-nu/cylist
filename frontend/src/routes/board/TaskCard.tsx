@@ -20,6 +20,7 @@ import { useCardActions } from './cardActions'
 import { AgentLine, AssigneePicker, CardFacts, DueMark, owedDateOf, PriorityMark } from './CardFace'
 import { PrMark, StageMark, SubtaskMark } from './CardMarks'
 import { PrList, StageList, SubtaskList } from './CardSlotLists'
+import { useIsChiming } from './chimes'
 import { useCardFocus } from './useCardFocus'
 import styles from './TaskCard.module.css'
 import layout from './CardLayout.module.css'
@@ -63,6 +64,7 @@ export function TaskCard({ task }: { task: Task }) {
     useCardActions()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id })
   const agent = useAgentIndicator(task.agent_session)
+  const chiming = useIsChiming(task.id)
   // A question or permission waiting on this card opens a popover under it on
   // hover (CYLIST-86) — never while anything on the board is being dragged.
   const prompt = task.agent_session?.prompt ?? null
@@ -138,6 +140,7 @@ export function TaskCard({ task }: { task: Task }) {
           agent && styles[agent.className],
           isDragging && styles.dragging,
           isSelected && styles.selected,
+          chiming && styles.chime,
         )}
       >
         <TaskCardBody
