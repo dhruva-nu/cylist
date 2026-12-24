@@ -189,6 +189,16 @@ class TaskSummary(Schema):
     )
     assignee: PersonRead
     status: TaskStatus
+    status_reason: str | None = Field(
+        default=None,
+        description="Why the task is on hold or blocked, in the words given when it stopped. "
+        "Null in every other status.",
+    )
+    status_since: datetime | None = Field(
+        default=None,
+        description="When the task went on hold or became blocked. Rewriting the reason does "
+        "not move it. Null in every other status.",
+    )
     template_id: UUID | None = Field(
         description="The template this card was created from, if any. Null is unrestricted."
     )

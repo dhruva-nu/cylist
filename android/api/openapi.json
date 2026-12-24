@@ -16640,6 +16640,31 @@
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
           },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason",
+            "description": "Why the task is on hold or blocked, in the words given when it stopped. Null in every other status."
+          },
+          "status_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Since",
+            "description": "When the task went on hold or became blocked. Rewriting the reason does not move it. Null in every other status."
+          },
           "template_id": {
             "anyOf": [
               {
@@ -17231,6 +17256,31 @@
           },
           "status": {
             "$ref": "#/components/schemas/TaskStatus"
+          },
+          "status_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Reason",
+            "description": "Why the task is on hold or blocked, in the words given when it stopped. Null in every other status."
+          },
+          "status_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Since",
+            "description": "When the task went on hold or became blocked. Rewriting the reason does not move it. Null in every other status."
           },
           "template_id": {
             "anyOf": [

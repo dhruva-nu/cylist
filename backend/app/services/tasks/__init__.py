@@ -86,7 +86,7 @@ from app.services.tasks.lookup import (
     subtasks,
 )
 from app.services.tasks.moves import move, set_finished
-from app.services.tasks.status import change_status
+from app.services.tasks.status import Stall, change_status, stalls
 from app.services.tasks.timeline import (
     comment,
     comment_counts,
@@ -103,6 +103,7 @@ __all__ = [
     "ColumnStack",
     "FieldChange",
     "Split",
+    "Stall",
     "Stored",
     "add_checklist_item",
     "all_for_project",
@@ -131,6 +132,7 @@ __all__ = [
     "set_column_due_dates",
     "set_finished",
     "set_sub_status",
+    "stalls",
     "status_counts",
     "store_finished",
     "stored_outcome",

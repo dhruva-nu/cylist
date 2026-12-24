@@ -26,6 +26,8 @@ export interface CardActions {
   selected: ReadonlySet<string>
   /** Adds the card to the selection, or takes it out. */
   toggleSelected: (taskId: string) => void
+  /** Whether the blocked cards are being picked out, and the rest dimmed. */
+  spotlight: boolean
 }
 
 export const CardActionsContext = createContext<CardActions | null>(null)

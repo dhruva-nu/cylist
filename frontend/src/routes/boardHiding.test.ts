@@ -60,6 +60,8 @@ function task(title: string, status: TaskStatus): Task {
     jira_ref: null,
     pr_refs: [],
     waiting_on: [],
+    status_reason: null,
+    status_since: null,
     comment_count: 0,
     checklist: [],
     outcome: null,

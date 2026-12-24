@@ -9,12 +9,14 @@ import { localDate } from '../dates'
 import { GoalChip } from '../GoalMarks'
 import { Markdown } from '../Markdown'
 import { Modal, ModalBody } from '../Modal'
+import { isStalled } from '../stall'
 import { PRIORITIES, STATUS_LABELS } from '../taskLabels'
 import { Avatar, Button, ErrorNotice, PriorityIcon, SubStatusBar, TaskRef, TypeIcon } from '../ui'
 import { CommentComposer, Timeline } from './Comments'
 import type { DialogData, TaskDialogProps } from './dialogProps'
 import { History } from './History'
 import { PrRefsRead } from './PullRequests'
+import { StallPanel } from './StallPanel'
 import { SubtasksRead } from './Subtasks'
 import { useCommentAuthor } from './useCommentAuthor'
 import { useCommentDeleting } from './useCommentDeleting'
@@ -29,10 +31,11 @@ import { handlesOwnErrors } from '../../api/mutationErrors'
  *
  * Deliberately plain markup: a card's own fields are text here, not disabled
  * inputs. A disabled input still looks like somewhere to type and still has to
- * be kept in sync with a form; text cannot be saved by mistake at all. Nothing
- * on this view can alter a field of this card — Edit, Close, the sub-task
- * list, which finishes work that belongs to other cards, and the pull-request
- * list, which records what a forge did. See `SubtasksRead` and `PrRefsRead`.
+ * be kept in sync with a form; text cannot be saved by mistake at all. Four
+ * things here do change something: Edit; the sub-task list, which finishes work
+ * that belongs to other cards; the pull-request list, which records what a
+ * forge did; and, on a stopped card, the panel saying why, which can start it
+ * again. See `SubtasksRead`, `PrRefsRead` and `StallPanel`.
  */
 export function TaskDetailView({
   projectKey,
@@ -96,6 +99,18 @@ export function TaskDetailView({
         <h3 className={styles.readTitle}>{task.title}</h3>
 
         <TaskChips task={task} />
+
+        {/* First of all, because on a stopped card what stopped it is what the
+            card was opened to find out. */}
+        {isStalled(task) ? (
+          <StallPanel
+            projectKey={projectKey}
+            task={task}
+            members={members}
+            announce={announce}
+            onDone={onDone}
+          />
+        ) : null}
 
         {task.archived_at ? (
           <StoredNotice
@@ -165,9 +180,14 @@ export function TaskDetailView({
 
         <div className={styles.readPair}>
           <ColumnOrFinishedReadField task={task} column={column} />
-          <ReadField label="Waiting on">
-            {task.waiting_on.length ? task.waiting_on.map((person) => person.name).join(', ') : '—'}
-          </ReadField>
+          {/* Said by the panel at the top while the card is stopped. */}
+          {isStalled(task) ? null : (
+            <ReadField label="Waiting on">
+              {task.waiting_on.length
+                ? task.waiting_on.map((person) => person.name).join(', ')
+                : '—'}
+            </ReadField>
+          )}
         </div>
 
         {task.jira_ref || task.pr_refs.length ? (

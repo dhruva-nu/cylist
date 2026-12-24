@@ -12,12 +12,22 @@
 import { useDndContext, useDraggable } from '@dnd-kit/core'
 import { useCallback, type CSSProperties, type ReactNode } from 'react'
 import type { AgentPresence, Person, Task } from '../../api/client'
+import { isBlocked, isStalled } from '../../components/stall'
 import { Avatar, TaskRef } from '../../components/ui'
 import { agentIndicator, isAnswerable, type AgentIndicator } from '../agentState'
 import { CardPromptPopover, useCardPopover } from '../CardPromptPopover'
 import { useViewerId } from '../useViewerId'
 import { useCardActions } from './cardActions'
-import { AgentLine, AssigneePicker, CardFacts, DueMark, owedDateOf, PriorityMark } from './CardFace'
+import {
+  AgentLine,
+  AssigneePicker,
+  CardFacts,
+  DueMark,
+  owedDateOf,
+  PriorityMark,
+  StallLine,
+  StallReason,
+} from './CardFace'
 import { PrMark, StageMark, SubtaskMark } from './CardMarks'
 import { PrList, StageList, SubtaskList } from './CardSlotLists'
 import { useCardFocus } from './useCardFocus'
@@ -41,12 +51,12 @@ function useAgentIndicator(session: AgentPresence | null): AgentIndicator | null
  *
  * Filtered rather than joined as they come: an active task has no status
  * class, and a template string would put the word "undefined" in the class
- * list instead of nothing.
+ * list instead of nothing. A finished card wears no hold or blocked either —
+ * see `isStalled`.
  */
 function cardClassName(task: Task, ...extra: (string | false | null | undefined)[]): string {
-  return [styles.task, styles[`type_${task.type}`], styles[task.status], ...extra]
-    .filter(Boolean)
-    .join(' ')
+  const status = task.status === 'cancelled' || isStalled(task) ? styles[task.status] : null
+  return [styles.task, styles[`type_${task.type}`], status, ...extra].filter(Boolean).join(' ')
 }
 
 /**
@@ -59,7 +69,7 @@ function railStyle(task: Task): CSSProperties | undefined {
 }
 
 export function TaskCard({ task }: { task: Task }) {
-  const { members, openTask, moveSubStatus, setAssignee, selected, toggleSelected } =
+  const { members, openTask, moveSubStatus, setAssignee, selected, toggleSelected, spotlight } =
     useCardActions()
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: task.id })
   const agent = useAgentIndicator(task.agent_session)
@@ -138,6 +148,7 @@ export function TaskCard({ task }: { task: Task }) {
           agent && styles[agent.className],
           isDragging && styles.dragging,
           isSelected && styles.selected,
+          spotlight && !isBlocked(task) && styles.dimmed,
         )}
       >
         <TaskCardBody
@@ -191,6 +202,10 @@ export function LiftedTaskCard({ task }: { task: Task }) {
  * stages, the sub-tasks or the pull requests. Nothing that opens ever takes
  * the place of a row, so nothing the pointer is aiming at moves. The goal is
  * the rail down the card's left edge, named when the rail is pointed at.
+ *
+ * A card on hold or blocked is the exception (CYLIST-217): it opens with a
+ * flag, who it waits on and why, because that is the one thing on a board
+ * somebody has to go and do something about.
  */
 function TaskCardBody({
   task,
@@ -211,10 +226,12 @@ function TaskCardBody({
   const { owed, stage } = owedDateOf(task)
   const { focus, arming, opened, mark, slot, letGo } = useCardFocus()
   const staged = task.sub_statuses.length > 0
+  const stalled = isStalled(task)
   // While an agent is on the card, the line saying what it is doing takes the
   // place of the stages: that is the progress worth reading right then, and
-  // the two together were a card made of status lines.
-  const progress = !agent && (staged || task.subtask_count > 0)
+  // the two together were a card made of status lines. A stopped card gives
+  // the slot to its reason instead: how far it had got is not the news.
+  const progress = !agent && !stalled && (staged || task.subtask_count > 0)
 
   return (
     <div
@@ -232,10 +249,14 @@ function TaskCardBody({
         </span>
       ) : null}
 
+      {stalled ? <StallLine task={task} /> : null}
+
       <div className={layout.headLine}>
         <div className={styles.title}>{task.title}</div>
-        <PriorityMark priority={task.priority} />
+        {stalled ? null : <PriorityMark priority={task.priority} />}
       </div>
+
+      {stalled ? <StallReason task={task} /> : null}
 
       {agent ? <AgentLine agent={agent} sessionCount={task.agent_session?.count ?? 0} /> : null}
 
