@@ -1,0 +1,30 @@
+/* The flag on a card that has stopped. Blocked is the one solid block of
+   colour a card can wear, which is what makes it findable from across a board
+   where everything else is a mark or a line. On hold is outlined: it was put
+   down on purpose, and asks for nothing. */
+
+.flag {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.flag_blocked {
+  background: var(--blocked);
+  color: var(--blocked-ink);
+  font-weight: var(--weight-bold);
+}
+
+.flag_hold {
+  border-color: var(--hold);
+  color: var(--hold);
+}

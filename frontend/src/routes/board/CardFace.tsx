@@ -6,6 +6,8 @@
 
 import type { Person, Task } from '../../api/client'
 import { dueBucket, formatDue, formatDueLong } from '../../components/dates'
+import { isStalled, waitingOnShort } from '../../components/stall'
+import { StallFlag } from '../../components/StallFlag'
 import { priorityInFull, STATUS_LABELS } from '../../components/taskLabels'
 import {
   AlertIcon,
@@ -130,6 +132,39 @@ export function DueMark({ iso, column }: { iso: string | null; column: string | 
 }
 
 /**
+ * The row above the title of a card that has stopped: the flag, and who it is
+ * waiting on. The names are shortened to fit; all of them are in the tooltip.
+ */
+export function StallLine({ task }: { task: Task }) {
+  const everyone = task.waiting_on.map((person) => person.name).join(', ')
+
+  return (
+    <div className={styles.stallLine}>
+      <StallFlag task={task} />
+      {everyone ? (
+        <span className={styles.stallWho} title={`Waiting on ${everyone}`}>
+          <span aria-hidden="true">
+            waiting on <b>{waitingOnShort(task.waiting_on)}</b>
+          </span>
+          <span className="visually-hidden">Waiting on {everyone}</span>
+        </span>
+      ) : null}
+      <PriorityMark priority={task.priority} />
+    </div>
+  )
+}
+
+/** Why a stopped card stopped, two lines of it at most; the dialog has the rest. */
+export function StallReason({ task }: { task: Task }) {
+  if (!task.status_reason) return null
+  return (
+    <p className={styles.stallReason} title={task.status_reason}>
+      {task.status_reason}
+    </p>
+  )
+}
+
+/**
  * What an agent on the card is doing. Drawn in the slot the stages take, behind
  * a rule in the colour the card's border is in, so the line and the border can
  * never disagree about what state it is.
@@ -208,6 +243,9 @@ export function AssigneePicker({
  * the icon is the label.
  */
 export function CardFacts({ task }: { task: Task }) {
+  // A stopped card says its status and who it waits on on its face already.
+  const onFace = isStalled(task)
+
   return (
     <div className={styles.facts}>
       {task.comment_count ? (
@@ -217,12 +255,12 @@ export function CardFacts({ task }: { task: Task }) {
           <span className="visually-hidden">{task.comment_count} comments</span>
         </span>
       ) : null}
-      {task.status === 'active' ? null : (
+      {task.status === 'active' || onFace ? null : (
         <span className={`${shared.fact} ${shared.status} ${shared[`status_${task.status}`]}`}>
           {STATUS_LABELS[task.status]}
         </span>
       )}
-      {task.waiting_on.length ? (
+      {task.waiting_on.length && !onFace ? (
         <span className={shared.fact} title="Waiting on">
           <ClockIcon size={13} />
           {task.waiting_on.map((person) => `@${person.name.split(' ')[0]}`).join(' ')}

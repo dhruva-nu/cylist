@@ -162,9 +162,10 @@
 }
 
 /* The name in the middle of the column, the column's own controls at its
-   right. The empty first track is as wide as the last, which is what puts the
+   right. The first track, which holds the
+   blocked count when there is one, is as wide as the last, which is what puts the
    name in the middle of the column rather than the middle of what is left;
-   when the name is too long for that, the empty side gives way first. */
+   when the name is too long for that, that side gives way first. */
 .headRow {
   display: grid;
   grid-template-columns: 1fr minmax(0, auto) 1fr;
@@ -172,8 +173,20 @@
   align-items: center;
 }
 
-.headRow::before {
-  content: '';
+.headLead {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.blockedCount {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--blocked);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
 }
 
 .headRow h3 {

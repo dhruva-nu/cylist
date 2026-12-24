@@ -6991,6 +6991,16 @@ export interface components {
             assignee: components["schemas"]["PersonRead"];
             status: components["schemas"]["TaskStatus"];
             /**
+             * Status Reason
+             * @description Why the task is on hold or blocked, in the words given when it stopped. Null in every other status.
+             */
+            status_reason?: string | null;
+            /**
+             * Status Since
+             * @description When the task went on hold or became blocked. Rewriting the reason does not move it. Null in every other status.
+             */
+            status_since?: string | null;
+            /**
              * Template Id
              * @description The template this card was created from, if any. Null is unrestricted.
              */
@@ -7299,6 +7309,16 @@ export interface components {
             next_due_date: string | null;
             assignee: components["schemas"]["PersonRead"];
             status: components["schemas"]["TaskStatus"];
+            /**
+             * Status Reason
+             * @description Why the task is on hold or blocked, in the words given when it stopped. Null in every other status.
+             */
+            status_reason?: string | null;
+            /**
+             * Status Since
+             * @description When the task went on hold or became blocked. Rewriting the reason does not move it. Null in every other status.
+             */
+            status_since?: string | null;
             /**
              * Template Id
              * @description The template this card was created from, if any. Null is unrestricted.

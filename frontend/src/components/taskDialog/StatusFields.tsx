@@ -110,6 +110,7 @@ export function StallFields({
   tagged,
   onToggleTag,
   members,
+  question = 'Why is the status changing?',
 }: {
   status: TaskStatus
   reason: string
@@ -118,10 +119,12 @@ export function StallFields({
   tagged: string[]
   onToggleTag: (personId: string) => void
   members: Person[]
+  /** What the reason box asks, where the status is not what is changing. */
+  question?: string
 }) {
   return (
     <div className={`${styles.why} ${styles[status]}`}>
-      <Field label="Why is the status changing?" required>
+      <Field label={question} required>
         <textarea
           className={styles.reason}
           value={reason}

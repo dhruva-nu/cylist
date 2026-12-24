@@ -28,6 +28,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Board, BoardColumn, Goal, Person, Task, Template } from '../api/client'
 import { useIdentity, useLoadMoreCards, type ColumnCards } from '../api/queries'
 import { TaskDialog } from '../components/TaskDialog'
+import { isBlocked } from '../components/stall'
 import { TemplateDialog } from '../components/TemplateDialog'
 import { EmptyState, ErrorNotice, useAnnouncer } from '../components/ui'
 import { readStored, writeStored } from '../storage'
@@ -164,6 +165,8 @@ function LoadedBoard({
   const bulk = useBulkActions(refresh)
   /** Cards picked with shift-click (CYLIST-202), in the order they were picked. */
   const [selected, setSelected] = useState<string[]>([])
+  /** Whether the toolbar's blocked count is pressed, dimming every other card. */
+  const [spotlight, setSpotlight] = useState(false)
   const [bulkError, setBulkError] = useState<Error | null>(null)
   const boardRef = useRef<HTMLDivElement>(null)
   const [dialog, setDialog] = useState<BoardDialog | null>(null)
@@ -257,6 +260,12 @@ function LoadedBoard({
     )
   const byColumn = tasksByColumn(columns, visibleTasks)
 
+  // Counted off what is drawn, since those are the cards pressing it dims. Let
+  // go of at none, like the agent chips above and for the same reason: the
+  // button that would release it has gone.
+  const blockedCount = visibleTasks.filter(isBlocked).length
+  if (spotlight && blockedCount === 0) setSpotlight(false)
+
   const drag = useBoardDrag({
     // Every column, not this board's: a column dragged along the row is put
     // back among all of the project's, which is the order the server keeps.
@@ -290,8 +299,9 @@ function LoadedBoard({
       setAssignee: (taskId, taskRef, assigneeId) => mutateAssignee({ taskId, taskRef, assigneeId }),
       selected: selectedSet,
       toggleSelected,
+      spotlight,
     }),
-    [projectKey, members, mutateSubStatus, mutateAssignee, selectedSet, toggleSelected],
+    [projectKey, members, mutateSubStatus, mutateAssignee, selectedSet, toggleSelected, spotlight],
   )
 
   const mayWriteCards = may('tasks')
@@ -421,6 +431,9 @@ function LoadedBoard({
         cancelledCount={cancelledCount}
         hidingCancelled={hidingCancelled}
         agentTally={agentTally}
+        blockedCount={blockedCount}
+        spotlight={spotlight}
+        onSpotlight={setSpotlight}
         peopleTally={peopleTally}
         shaping={
           may('board')

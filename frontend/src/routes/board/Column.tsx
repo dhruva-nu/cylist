@@ -19,7 +19,8 @@ import {
   type DraggableSyntheticListeners,
 } from '@dnd-kit/core'
 import type { BoardColumn, Task } from '../../api/client'
-import { Button } from '../../components/ui'
+import { Button, StatusIcon } from '../../components/ui'
+import { isBlocked } from '../../components/stall'
 import { splitOnHold } from '../boardHiding'
 import { ColumnCards, countedCards } from './ColumnCards'
 import { columnDragId } from './dropTargets'
@@ -124,6 +125,7 @@ export function Column({
    * is never a surprise.
    */
   const { shown, onHold } = splitOnHold(tasks, hidingHold)
+  const blocked = tasks.filter(isBlocked).length
 
   const setRefs = (node: HTMLElement | null) => {
     setDropRef(node)
@@ -162,6 +164,7 @@ export function Column({
           key="rail"
           column={column}
           count={tasks.length}
+          blocked={blocked}
           onExpand={onToggleCollapse}
           // The first column is where new work lands, so its "+" survives the
           // fold: otherwise tidying the board away takes the add button with
@@ -173,6 +176,7 @@ export function Column({
           <ColumnHead
             column={column}
             count={tasks.length}
+            blocked={blocked}
             dragAttributes={attributes}
             dragListeners={listeners}
             onCollapse={onToggleCollapse}
@@ -231,11 +235,13 @@ export function Column({
 function ColumnRail({
   column,
   count,
+  blocked,
   onExpand,
   onAddTask,
 }: {
   column: BoardColumn
   count: number
+  blocked: number
   onExpand: () => void
   /** Null unless the rail keeps the column's "+". */
   onAddTask: (() => void) | null
@@ -246,11 +252,17 @@ function ColumnRail({
         type="button"
         className={styles.railBody}
         aria-expanded={false}
-        aria-label={`Expand ${column.name}`}
+        aria-label={`Expand ${column.name}${blocked ? `, ${blocked} blocked` : ''}`}
         onClick={onExpand}
       >
         <span aria-hidden="true">›</span>
         <span className={styles.count}>{count}</span>
+        {blocked ? (
+          <span className={styles.blockedCount}>
+            <StatusIcon status="blocked" size={12} />
+            {blocked}
+          </span>
+        ) : null}
         <span className={styles.railName}>{column.name}</span>
       </button>
       {onAddTask ? (
@@ -273,6 +285,7 @@ function ColumnRail({
 function ColumnHead({
   column,
   count,
+  blocked,
   dragAttributes,
   dragListeners,
   onCollapse,
@@ -281,6 +294,8 @@ function ColumnHead({
 }: {
   column: BoardColumn
   count: number
+  /** How many of them are blocked, said at the start of the heading. */
+  blocked: number
   dragAttributes: DraggableAttributes
   dragListeners: DraggableSyntheticListeners
   onCollapse: () => void
@@ -290,6 +305,16 @@ function ColumnHead({
   return (
     <div className={styles.head}>
       <div className={styles.headRow}>
+        {/* Always drawn, empty or not: it is the track that keeps the name in
+            the middle. */}
+        <span className={styles.headLead}>
+          {blocked ? (
+            <span className={styles.blockedCount}>
+              <StatusIcon status="blocked" size={12} />
+              {blocked} blocked
+            </span>
+          ) : null}
+        </span>
         {/* The name is the handle: there is nothing else in the heading worth
             aiming at to move a column, and a grip beside it was one more mark
             on every column saying what the name could say itself. */}
