@@ -12,6 +12,7 @@
 
 import { ApiError } from '../api/http'
 import { announce } from '../components/announcements'
+import { showToast } from '../components/toasts'
 import { readStored, writeStored } from '../storage'
 import type { OpenTarget, Proposal, ProposalOutcome, VoiceCommand } from './commands'
 import {
@@ -90,6 +91,7 @@ function mayRetry(error: unknown): boolean {
 export class VoiceController {
   readonly session: VoiceSession
   readonly #proposals: VoiceServices['proposals']
+  readonly #liveMeeting: () => string | null
   readonly #listeners = new Set<() => void>()
   readonly #openListeners = new Set<OpenListener>()
   /** A yes given with the button whose answer is not back yet. */
@@ -101,9 +103,14 @@ export class VoiceController {
   #context: PageMessage | null = null
   #state: VoiceState
 
-  constructor(services: VoiceServices) {
+  /** `liveMeeting` is the title of the one this tab is listening to, if it is. */
+  constructor(
+    services: Pick<VoiceServices, 'createSession' | 'proposals'>,
+    liveMeeting: () => string | null = () => null,
+  ) {
     this.session = services.createSession()
     this.#proposals = services.proposals
+    this.#liveMeeting = liveMeeting
     this.#state = {
       phase: 'idle',
       heard: '',
@@ -155,6 +162,13 @@ export class VoiceController {
 
   start(): void {
     if (this.#state.phase !== 'idle') return
+    const title = this.#liveMeeting()
+    if (title !== null) {
+      // There is one microphone, and the meeting has it. Said in a toast,
+      // because the mic and its bubble give way to the meeting's own controls.
+      showToast(failureLine({ reason: 'meeting-live', title }))
+      return
+    }
     this.#run += 1
     if (this.#state.tucked) this.setTucked(false)
     this.#set({ trouble: null, notice: null, lookup: null, look: null, heard: '' })

@@ -1,0 +1,1186 @@
+/* --- The list ----------------------------------------------------------- */
+
+.meetings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.meeting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 16px;
+  align-items: center;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.meeting:hover {
+  border-color: var(--line-2);
+}
+
+.meetingTitle {
+  overflow: hidden;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meetingFacts {
+  grid-row: 2;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.meetingState {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / 3;
+  grid-column: 2;
+  gap: 3px;
+  align-items: flex-end;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin-top: 16px;
+}
+
+/* What a card, or a meeting, says of itself. */
+[data-tone='hold'] {
+  color: var(--hold);
+}
+
+[data-tone='blocked'] {
+  color: var(--blocked);
+}
+
+[data-tone='agent'] {
+  color: var(--agent);
+}
+
+[data-tone='ok'] {
+  color: var(--ok);
+}
+
+[data-tone='voice'] {
+  color: var(--voice-ring);
+}
+
+/* --- The page ------------------------------------------------------------- */
+
+/* Exactly the height that is left, so that the lines and the cards each scroll
+   by themselves and the controls stay where they are. */
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  align-items: center;
+  min-height: 40px;
+  margin-bottom: 16px;
+}
+
+.head h1 {
+  overflow: hidden;
+  max-width: min(100%, 46ch);
+  margin: 0;
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleInput {
+  flex: 1;
+  min-width: 200px;
+  max-width: 46ch;
+  min-height: 40px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-3xl);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.01em;
+}
+
+.when {
+  color: var(--ink-3);
+  font-size: var(--text-base);
+}
+
+.faces {
+  display: flex;
+  align-items: center;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.faces > * {
+  border-radius: var(--radius-round);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.faces > * + * {
+  margin-left: -4px;
+}
+
+/* Not a face, so not one of the overlapping ones. */
+.faces > :last-child:not([aria-hidden]) {
+  margin-left: 6px;
+  box-shadow: none;
+}
+
+.controls {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-left: auto;
+}
+
+/* As wide as the most it says while it listens, or Pause would move under the
+   pointer that is about to press it. */
+.status {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 200px;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-align: right;
+}
+
+.controls [role='timer'] {
+  min-width: 5ch;
+  margin-right: 8px;
+}
+
+.controls .control {
+  min-height: 40px;
+}
+
+.notice {
+  margin: 0 0 12px;
+  color: var(--hold);
+  font-weight: var(--weight-semibold);
+}
+
+.quietNote {
+  margin: 0;
+  padding: 16px 0;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+/* --- Before ----------------------------------------------------------------- */
+
+.scrolls {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* The last line clears the mic that stands in the corner. */
+  padding-bottom: 76px;
+}
+
+.here {
+  min-width: 0;
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+}
+
+.here legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.person {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.person > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.person[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.examples {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  text-align: left;
+}
+
+.examples th {
+  padding: 0 14px 8px 0;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.examples td {
+  padding: 20px 28px 20px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-xl);
+  line-height: 1.5;
+  vertical-align: top;
+}
+
+.examples td b {
+  display: block;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.examples td span {
+  display: block;
+  margin-top: 3px;
+  color: var(--ink-2);
+  font-size: var(--text-base);
+}
+
+.promises {
+  margin-top: 18px;
+  color: var(--ink-3);
+  line-height: 1.5;
+}
+
+.promises p {
+  margin: 0 0 8px;
+}
+
+/* --- What was said, and what came of it --------------------------------------- */
+
+.talk {
+  display: flex;
+  flex: 1;
+  gap: 32px;
+  min-height: 0;
+}
+
+.table {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.columns,
+.line {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+}
+
+.columns {
+  flex: none;
+  margin-right: 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 17px;
+}
+
+/* Over the words and not over the time. */
+.columns > :first-child {
+  padding-left: 64px;
+}
+
+.lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-color: var(--line-2) transparent;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+.lines:focus-visible {
+  outline-offset: -2px;
+}
+
+/* An hour is hundreds of these, and all but a screenful are out of sight. */
+.line {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+  content-visibility: auto;
+  contain-intrinsic-size: auto 80px;
+  transition: background-color 0.3s ease;
+}
+
+.line[data-shown] {
+  background: var(--brand-soft);
+  outline: none;
+}
+
+.said {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.time {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+}
+
+.said p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-lg);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.said p[data-led] {
+  color: var(--ink);
+}
+
+.said mark {
+  border-radius: var(--radius-xs);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  box-decoration-break: clone;
+  box-shadow: 0 0 0 2px var(--brand-soft);
+}
+
+.did {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.checking {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  line-height: 22px;
+}
+
+.end {
+  height: 1px;
+}
+
+.behind {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-pill);
+  background: var(--paper);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+/* --- One change ------------------------------------------------------------- */
+
+.block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 8px 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+
+.blockHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 30px;
+}
+
+.newCard {
+  flex: none;
+  color: var(--ok);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+}
+
+.ref {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.blockCard {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+}
+
+.blockTitle {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.blockCard,
+.recapHead h3 button,
+.about {
+  cursor: pointer;
+}
+
+button.blockCard:hover .blockTitle,
+.recapHead h3 button:hover,
+.about:hover {
+  text-decoration: underline;
+}
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+}
+
+.rows > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 10px;
+  padding-right: 8px;
+  line-height: 1.45;
+}
+
+.rows dt {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+
+.rows dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+[data-status='undone'] .blockTitle,
+[data-status='undone'] .rows dd {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+
+[data-status='not_changed'] .rows dd {
+  color: var(--ink-3);
+}
+
+.refused,
+.why {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.45;
+}
+
+.why {
+  color: var(--ink-3);
+}
+
+.quiet {
+  flex: none;
+  min-height: 30px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--link);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.quiet:hover {
+  background: var(--paper-2);
+}
+
+.quiet[aria-disabled='true'],
+.choice[aria-disabled='true'] {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* --- One question -------------------------------------------------------------- */
+
+.slot {
+  min-width: 0;
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--hold);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+
+.asks {
+  min-width: 0;
+}
+
+.kicker {
+  margin: 0 0 3px;
+  color: var(--hold);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.about {
+  overflow: hidden;
+  max-width: 100%;
+  margin-bottom: 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asked {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.asks .rows {
+  margin-top: 8px;
+}
+
+.answers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.choice {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper-2);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.choice:hover:not([aria-disabled='true']) {
+  border-color: var(--ink-3);
+}
+
+.choiceTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.someone {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.someone select {
+  max-width: 100%;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.leftOut {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.answered {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  line-height: 1.5;
+}
+
+.sent {
+  display: block;
+  color: var(--ink-2);
+}
+
+/* --- The cards beside it ---------------------------------------------------------- */
+
+.rail {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 290px;
+  min-height: 0;
+}
+
+.railToggle {
+  display: none;
+}
+
+.railList {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 76px;
+  scrollbar-color: var(--line-2) transparent;
+  scrollbar-width: thin;
+}
+
+.railList h2 {
+  margin: 0;
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  line-height: 17px;
+}
+
+.railList ul {
+  margin: 0 0 18px;
+  padding: 0;
+  list-style: none;
+}
+
+.railCard {
+  /* The ring is drawn inside, where the list's own edge cannot cut it. */
+  --voice-ring-gap: -2px;
+
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 8px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: none;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+
+.railCard:hover {
+  background: var(--paper);
+}
+
+.railCard:focus-visible {
+  outline-offset: -2px;
+}
+
+.railTitle {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.railFacts {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.railFacts [data-tone] {
+  overflow: hidden;
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.railEmpty,
+.railMore {
+  display: block;
+  margin: 0;
+  padding: 10px 8px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.railMore {
+  color: var(--link);
+}
+
+.waiting {
+  flex: none;
+  min-height: 40px;
+  margin-bottom: 14px;
+  padding: 0 14px;
+  border: 1px solid var(--hold);
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--hold);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  cursor: pointer;
+}
+
+/* --- Afterwards ------------------------------------------------------------------- */
+
+.recap {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 76px;
+  scrollbar-color: var(--line-2) transparent;
+  scrollbar-width: thin;
+}
+
+/* It is taller than its box on purpose, and scrolls. */
+.recap > * {
+  flex: none;
+}
+
+.recap > h2 {
+  margin: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-2);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.question[data-wide] {
+  flex-flow: row wrap;
+  gap: 12px 20px;
+  align-items: center;
+  padding: 14px 16px;
+}
+
+.question[data-wide] .asks {
+  flex: 1 1 280px;
+}
+
+/* Columns and not a grid, so that a card with one change does not stand as
+   tall as the card beside it with eight. */
+.recapCards {
+  columns: 2;
+  column-gap: 16px;
+}
+
+.recapCard {
+  margin-bottom: 16px;
+  padding: 14px 8px 10px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  break-inside: avoid;
+}
+
+.recapHead {
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+  margin-bottom: 6px;
+  padding-right: 8px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.recapHead [data-tone] {
+  flex: none;
+  font-weight: var(--weight-semibold);
+}
+
+.recapHead h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.recapHead h3 button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.recapChange {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+
+.recapBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 4px;
+}
+
+.source {
+  padding-left: 84px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.source button {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@media (max-width: 1080px) {
+  .recapCards {
+    columns: 1;
+  }
+}
+
+/* --- Narrow ---------------------------------------------------------------------- */
+
+/*
+ * Under 900px the whole frame scrolls (`Shell.module.css`), so nothing here
+ * may: what was said, what came of it and the cards are one column. The
+ * controls are what must never scroll away, so they stand along the bottom.
+ */
+@media (max-width: 899px) {
+  .page {
+    padding-bottom: 72px;
+  }
+
+  .scrolls,
+  .lines,
+  .recap,
+  .railList {
+    overflow: visible;
+    padding-right: 0;
+    padding-bottom: 0;
+  }
+
+  .talk {
+    flex-direction: column-reverse;
+    justify-content: flex-end;
+    gap: 16px;
+  }
+
+  .columns {
+    display: none;
+  }
+
+  .line {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .table {
+    border-top: 1px solid var(--line);
+  }
+
+  .said {
+    gap: 8px;
+  }
+
+  .rail {
+    width: auto;
+  }
+
+  .waiting {
+    width: 100%;
+    margin-bottom: 8px;
+  }
+
+  .railToggle {
+    display: block;
+    width: 100%;
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--line-2);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .rail:not([data-open]) .railList {
+    display: none;
+  }
+
+  .railList {
+    padding-top: 14px;
+  }
+
+  .controls[data-meeting-controls] {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: var(--layer-raised);
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+  }
+
+  .controls[data-meeting-controls] .control {
+    min-height: 44px;
+  }
+
+  .controls .status {
+    flex: 1;
+    justify-content: flex-start;
+    min-width: 0;
+    text-align: left;
+  }
+
+  /* The one thing to do on the page, so all of the bar is it. */
+  .controls .control:only-child {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .controls [role='timer'] {
+    margin-right: 0;
+  }
+
+  /* Why nobody is being heard, beside the button that puts it right: at the
+     top it would be a transcript's length away. */
+  .told {
+    position: fixed;
+    right: 16px;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: var(--layer-raised);
+    border-radius: var(--radius-control);
+    background: var(--paper);
+    box-shadow: var(--shadow-lg);
+  }
+
+  .told > p {
+    max-width: none;
+    margin: 0;
+  }
+
+  .told > .notice {
+    padding: 10px 14px;
+  }
+
+  .page:has(.told) {
+    padding-bottom: 140px;
+  }
+
+  .page:has(.told) .end {
+    scroll-margin-bottom: 150px;
+  }
+
+  .behind {
+    position: fixed;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    z-index: var(--layer-raised);
+  }
+
+  /* The last line stops above the controls. */
+  .end {
+    scroll-margin-bottom: 88px;
+  }
+
+  .examples td {
+    padding: 14px 14px 14px 0;
+    font-size: var(--text-base);
+  }
+
+  .source {
+    padding-left: 0;
+  }
+
+  /* The mic, the bar and the toasts stand on the controls. */
+  :global(body:has([data-meeting-controls])) {
+    --voice-dock-lift: 60px;
+  }
+
+  :global(body:has([data-meeting-told])) {
+    --voice-dock-lift: 124px;
+  }
+}
+
+@media (max-width: 480px) {
+  .whole {
+    display: none;
+  }
+
+  .examples,
+  .examples tbody,
+  .examples tr,
+  .examples td {
+    display: block;
+  }
+
+  .examples thead {
+    display: none;
+  }
+
+  .examples tr {
+    padding: 14px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .examples td {
+    padding: 0;
+    border: 0;
+  }
+
+  .examples td + td {
+    margin-top: 6px;
+  }
+
+  .meeting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .meetingState {
+    flex-direction: row;
+    gap: 12px;
+    grid-row: auto;
+    grid-column: 1;
+    align-items: center;
+  }
+
+  .meetingState:empty {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .line {
+    transition: none;
+  }
+}

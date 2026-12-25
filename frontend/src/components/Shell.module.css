@@ -202,6 +202,26 @@
   font-weight: var(--weight-semibold);
 }
 
+.crumbTitle {
+  overflow: hidden;
+  min-width: 0;
+  max-width: 32ch;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crumbs:has(.crumbTitle) > :not(.crumbTitle) {
+  flex: none;
+}
+
+/* Four crumbs do not fit across a phone. The first goes, because the wordmark
+   above it leads to the same page. */
+@media (max-width: 719px) {
+  .crumbs:has(.crumbTitle) > :nth-child(-n + 2) {
+    display: none;
+  }
+}
+
 .separator {
   display: inline-block;
   color: var(--ink-3);

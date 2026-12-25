@@ -90,7 +90,7 @@ export function VoiceDock({ controller }: { controller: VoiceController }) {
  * Keep the dock usable beside an open dialog, and tell its neighbours how much
  * of the corner it takes.
  */
-function useBesideDialogs(dock: RefObject<HTMLDivElement>): void {
+export function useBesideDialogs(dock: RefObject<HTMLDivElement>): void {
   useLayoutEffect(() => {
     const element = dock.current
     const overlay = document.getElementById(OVERLAY_ID)

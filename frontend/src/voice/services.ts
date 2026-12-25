@@ -22,8 +22,30 @@ export interface ProposalActions {
   cancel(proposalId: string): Promise<ProposalOutcome>
 }
 
+/** What to connect a session with: the voice client's business, and nobody else's. */
+export type VoiceConnection = Record<string, unknown>
+
+/** What a meeting's session is made with. */
+export interface MeetingSessionOptions {
+  /**
+   * Ask the server for a session, once the microphone is live and not before:
+   * asking is what creates the meeting. If it rejects, the session releases the
+   * microphone and ends as `unavailable`, and the reason is this caller's to
+   * tell. The page may have called `stop` by the time it answers.
+   */
+  open(): Promise<VoiceConnection>
+  /**
+   * Nothing is ever played. Whatever sound arrives must not be attached to
+   * anything: the voice service has lines of its own that it says when an
+   * answer is slow, and a room full of people is no place to find out.
+   */
+  silent: true
+}
+
 export interface VoiceServices {
   createSession(): VoiceSession
+  /** One session for one stretch of listening. Resuming a meeting makes another. */
+  createMeetingSession(options: MeetingSessionOptions): VoiceSession
   proposals: ProposalActions
 }
 
@@ -51,6 +73,7 @@ export function unavailableSession(): VoiceSession {
 
 let services: VoiceServices = {
   createSession: unavailableSession,
+  createMeetingSession: unavailableSession,
   proposals: {
     confirm: () => Promise.reject(new Error('Voice isn’t available right now.')),
     cancel: () => Promise.resolve('cancelled'),

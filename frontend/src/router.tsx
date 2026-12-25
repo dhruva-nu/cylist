@@ -125,6 +125,31 @@ const projectAgentsRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/agents/Agents'), 'Agents'),
 })
 
+const projectMeetingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings',
+  component: lazyRouteComponent(
+    () => import('./routes/meetings/ProjectMeetings'),
+    'ProjectMeetings',
+  ),
+})
+
+// A page of its own and not a dialog that makes an empty meeting: until the
+// microphone is on there is no meeting to have an address.
+const newMeetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/new',
+  component: lazyRouteComponent(() => import('./routes/meetings/NewMeeting'), 'NewMeeting'),
+})
+
+// By id, because two meetings can share a title and most of them do. All three
+// answer whether or not voice is on: what was said stays readable without it.
+const meetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/$meetingId',
+  component: lazyRouteComponent(() => import('./routes/meetings/MeetingPage'), 'MeetingPage'),
+})
+
 const projectVaultRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/vault',
@@ -144,6 +169,9 @@ const routeTree = rootRoute.addChildren([
   projectRolesRoute,
   projectHooksRoute,
   projectAgentsRoute,
+  projectMeetingsRoute,
+  newMeetingRoute,
+  meetingRoute,
 ])
 
 // Every route above is relative to the base path, so `/p/ATL/board` is

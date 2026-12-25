@@ -1,5 +1,6 @@
 /** Everything the voice shell says on screen, in one place to read it through. */
 
+import type { MeetingPauseReason } from '../api/meetingTypes'
 import type { Proposal, ProposalKind, ProposalOutcome } from './commands'
 import type { VoiceFailure, VoicePhase } from './session'
 
@@ -76,6 +77,21 @@ export function settledLine(outcome: ProposalOutcome | null, proposal: Proposal 
   return proposal?.cardRef
     ? `Open ${proposal.cardRef} to see whether the change was made.`
     : 'Check the board to see whether the card was created.'
+}
+
+/** The state of a meeting's microphone. The same words on its page and away from it. */
+export const MEETING_LABELS: Record<Exclude<VoicePhase, 'idle' | 'speaking'>, string> = {
+  connecting: 'Connecting',
+  listening: 'Listening',
+  hearing: 'Listening',
+  thinking: 'Updating the board',
+}
+
+/** Why a meeting is paused, where nobody pressed Pause. */
+export function meetingLostLine(reason: Exclude<MeetingPauseReason, 'pressed'>): string {
+  return reason === 'connection_lost'
+    ? 'Connection lost. Nothing is being heard.'
+    : 'Listening stopped after an hour.'
 }
 
 /** Notices the brain may put in the bubble, by code. A code not here is ignored. */
