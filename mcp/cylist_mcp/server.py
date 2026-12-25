@@ -96,6 +96,12 @@ moved into the board's last column, and `move_task` refuses that too, naming
 what is still outstanding. Once the parent is there, no sub-task can be added,
 reopened or uncancelled under it: move the parent back out first.
 
+A card can be edited after it is created: `update_task` changes its title,
+description, type, assignee, due date, Jira key, pull requests or priority in
+place, and only the fields you pass change. Reach for it instead of creating a
+replacement card and cancelling the old one — that loses the card's number and
+history. Every edit is recorded in `read_task_history` with old and new values.
+
 Each project carries what its agents work from. `list_skills` and `read_skill`
 give you the procedures somebody has already written down for this project —
 worth a look before improvising one.

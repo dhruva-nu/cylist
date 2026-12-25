@@ -22,6 +22,8 @@ from cylist_mcp.tools.common import (
 
 TASK_TYPES = ("feature", "bug", "chore")
 
+TASK_PRIORITIES = ("p0", "p1", "p2", "p3")
+
 CHECKLIST_STATES = ("open", "done", "cancelled")
 
 
@@ -271,7 +273,10 @@ def register(server: MCPServer, client: Api) -> None:
             "whoever you name must already be a member of the project. `goal` "
             "puts the card under one of the project's epics — "
             "see list_goals — which is what colours it on the board. Returns "
-            "the created task, including its new reference."
+            "the created task, including its new reference. A task already "
+            "exists? Change its description, title, type, owner or date with "
+            "update_task rather than creating a duplicate and cancelling the "
+            "original."
         ),
     )
     async def create_task(
@@ -370,6 +375,101 @@ def register(server: MCPServer, client: Api) -> None:
                     client, assignee, project_ref=project_of(parent)
                 )
             return {"task": await client.post(f"/tasks/{task}/subtasks", body)}
+
+        return await as_tool_result(call)
+
+    @server.tool(
+        name="update_task",
+        description=(
+            "Edit a card in place: its title, description, type, assignee, due "
+            "date, Jira key, pull requests or priority. Only the fields you pass "
+            "change; everything else is left alone, so to rewrite a description "
+            "pass the description and nothing more. Use this rather than "
+            "creating a new card and cancelling the old one, which loses the "
+            "card's number and history. Each change is written to the card's "
+            "history (read_task_history) with the old and new value. The "
+            "assignee must be a project member and the type one of 'feature', "
+            "'bug' or 'chore'. To take the due date off pass clear_due_date; to "
+            "take the Jira key off pass clear_jira_ref. 'pr_refs' replaces the "
+            "whole list. Works on sub-tasks too. Status, column and goal have "
+            "their own tools: set_task_status, move_task, set_task_goal. "
+            "Returns the task."
+        ),
+    )
+    async def update_task(
+        task: TaskRef,
+        title: Annotated[str | None, Field(description="New one-line title.")] = None,
+        description: Annotated[str | None, Field(description="New description.")] = None,
+        task_type: Annotated[
+            str | None, Field(description="One of 'feature', 'bug' or 'chore'.")
+        ] = None,
+        assignee: Annotated[
+            str | None, Field(description="New owner: a project member's name or id.")
+        ] = None,
+        due_date: Annotated[
+            str | None, Field(description="New ISO date, e.g. '2026-03-31'.")
+        ] = None,
+        clear_due_date: Annotated[
+            bool, Field(description="True to take the due date off the card.")
+        ] = False,
+        jira_ref: Annotated[str | None, Field(description="New Jira issue key.")] = None,
+        clear_jira_ref: Annotated[
+            bool, Field(description="True to take the Jira key off the card.")
+        ] = False,
+        pr_refs: Annotated[
+            list[PullRequest] | None,
+            Field(
+                description=(
+                    "The card's whole list of pull requests, replacing what it "
+                    "had; an empty list takes them all off."
+                )
+            ),
+        ] = None,
+        priority: Annotated[
+            str | None, Field(description="One of 'p0' (most urgent) to 'p3'.")
+        ] = None,
+    ) -> CallToolResult:
+        async def call() -> dict[str, Any]:
+            if due_date and clear_due_date:
+                raise CylistError(
+                    "Pass due_date or clear_due_date, not both.", code="validation_failed"
+                )
+            if jira_ref and clear_jira_ref:
+                raise CylistError(
+                    "Pass jira_ref or clear_jira_ref, not both.", code="validation_failed"
+                )
+            body: dict[str, Any] = {}
+            if title is not None:
+                body["title"] = title
+            if description is not None:
+                body["description"] = description
+            if task_type is not None:
+                check_choice("task_type", task_type, TASK_TYPES)
+                body["type"] = task_type
+            if priority is not None:
+                check_choice("priority", priority, TASK_PRIORITIES)
+                body["priority"] = priority
+            if due_date:
+                body["due_date"] = due_date
+            elif clear_due_date:
+                body["due_date"] = None
+            if jira_ref:
+                body["jira_ref"] = jira_ref
+            elif clear_jira_ref:
+                body["jira_ref"] = None
+            if pr_refs is not None:
+                body["pr_refs"] = [ref.model_dump() for ref in pr_refs]
+            if assignee:
+                current = await client.get(f"/tasks/{task}")
+                body["assignee_id"] = await resolve.person_id(
+                    client, assignee, project_ref=project_of(current)
+                )
+            if not body:
+                raise CylistError(
+                    "Nothing to change: pass at least one field to update.",
+                    code="validation_failed",
+                )
+            return {"task": await client.patch(f"/tasks/{task}", body)}
 
         return await as_tool_result(call)
 
