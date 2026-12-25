@@ -28,7 +28,7 @@ from app.auth.throttle import SignInThrottle
 from app.config import VOQALIZE_ORIGIN, Settings, get_settings
 from app.core.base_path import BasePathMiddleware
 from app.core.body_limit import BodyLimitMiddleware
-from app.core.clock import epoch
+from app.core.clock import epoch, now
 from app.core.crypto import configured_cipher
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging, describe_destination
@@ -53,7 +53,7 @@ from app.services import agent_prompts, agent_reports, blobs, consequences
 from app.services.doc_engine import engine_for
 from app.services.docs import CorpusCache
 from app.services.hook_delivery import Courier
-from app.services.meetings import meetings
+from app.services.meetings import hearing, meetings
 from app.services.push.delivery import Pusher
 from app.services.push.fcm import PushSender, sender_for
 from app.services.retention import Retention
@@ -236,6 +236,9 @@ async def _reap_forever(app: FastAPI) -> None:
             # through them. The worker sweeps too, unless it is what died.
             async with app.state.database.session() as session:
                 await voice_sessions.sweep_lost(session)
+                await hearing.give_up_on_abandoned(
+                    session, over_before=now() - 2 * voice_sessions.FINISH_WITHIN
+                )
             # Meetings a dead process left live, and ones somebody paused and walked
             # away from. After the lease has been let go of, because each is a
             # transaction of its own: another process doing the same finds it done.

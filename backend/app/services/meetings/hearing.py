@@ -33,7 +33,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
@@ -56,6 +56,7 @@ from app.models.meeting import (
     QuestionKind,
     QuestionStatus,
 )
+from app.models.voice import VoiceSession
 from app.services import projects
 from app.services.commands.meetings import (
     AgentQuestion,
@@ -139,6 +140,31 @@ async def mark_not_checked(session: AsyncSession, line_id: UUID, revision: int) 
 MAX_OPEN_QUESTIONS = 20
 """How many open questions a line is read beside. Nobody answers one from an hour
 ago in passing, and what a reader is given has to stay small."""
+
+
+async def give_up_on_abandoned(session: AsyncSession, *, over_before: datetime) -> int:
+    """Mark every line still being checked in a voice session that was over by then.
+
+    Whoever reads the lines marks what it does not get to, unless its process died
+    with them in its hands. Returns how many.
+    """
+    left = await session.execute(
+        update(MeetingLine)
+        .where(
+            MeetingLine.state == LineState.CHECKING,
+            MeetingLine.voice_session_id.in_(
+                select(VoiceSession.id).where(VoiceSession.ended_at < over_before)
+            ),
+        )
+        .values(state=LineState.NOT_CHECKED)
+        .returning(MeetingLine.meeting_id)
+        .execution_options(synchronize_session=False)
+    )
+    found = list(left.scalars())
+    if found:
+        for meeting in await session.scalars(select(Meeting).where(Meeting.id.in_(found))):
+            meetings.announce(session, meeting)
+    return len(found)
 
 
 @dataclass(frozen=True)

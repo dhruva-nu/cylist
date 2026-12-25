@@ -647,10 +647,9 @@ import asyncio, sys
 from app.models.person import Person, PersonKind
 from app.models.voice import VoiceKind
 from app.voice import worker
-from app.voice.listening import Unheard
 from app.voice.voqalize.meeting import MeetingBrain
 
-class Slow(Unheard):
+class Slow:
     def __init__(self, call):
         self.call = call
 
@@ -660,7 +659,7 @@ class Slow(Unheard):
             session.add(Person(name="Written at the last", kind=PersonKind.TEAM, title="",
                                responsibilities="", colour="#000000"))
 
-worker.BRAINS[VoiceKind.MEETING] = lambda call: MeetingBrain(call, Slow)
+worker.brains_for = lambda _: {VoiceKind.MEETING: lambda call: MeetingBrain(call, Slow)}
 sys.exit(worker.main())
 """
 """The worker, with a meeting that needs longer than a goodbye to finish."""

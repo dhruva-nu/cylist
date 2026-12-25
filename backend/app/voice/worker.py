@@ -38,7 +38,10 @@ from app.realtime.events import Event, HooksQueued, PushQueued
 from app.realtime.hub import Hub
 from app.services import consequences
 from app.voice.calls import Calls
-from app.voice.listening import Unheard
+from app.voice.gemini.client import client_for
+from app.voice.gemini.meeting import GeminiReader
+from app.voice.meeting.listener import MeetingListener
+from app.voice.meeting.reading import PatientReader
 from app.voice.voqalize.board import BoardBrain
 from app.voice.voqalize.meeting import MeetingBrain
 from app.voice.voqalize.sdk_logging import forward_sdk_logs
@@ -55,11 +58,17 @@ HEARTBEAT_EVERY_SECONDS: Final = 10.0
 GOODBYE_SECONDS: Final = 2.0
 """How long a notice and a hang-up get to leave before the connection closes."""
 
-BRAINS: Final[dict[VoiceKind, BrainFor]] = {
-    VoiceKind.BOARD: BoardBrain,
-    VoiceKind.MEETING: lambda call: MeetingBrain(call, Unheard),
-}
-"""Which brain answers which kind of session."""
+
+def brains_for(settings: Settings) -> dict[VoiceKind, BrainFor]:
+    """Which brain answers which kind of session."""
+    client = client_for(settings)
+    reader = PatientReader(GeminiReader(client, settings.voice_model))
+    return {
+        VoiceKind.BOARD: BoardBrain,
+        VoiceKind.MEETING: lambda call: MeetingBrain(
+            call, lambda call: MeetingListener(call, reader)
+        ),
+    }
 
 
 async def run(settings: Settings, stop: asyncio.Event) -> int:
@@ -72,10 +81,11 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
     database.publish_to(_publisher(bus))
     consequences.subscribe_all()
     calls = Calls(database)
+    brains = brains_for(settings)
 
     relay = asyncio.create_task(
         serve(
-            lambda: Switchboard(calls, BRAINS),
+            lambda: Switchboard(calls, brains),
             version=VERSION,
             cortex_url=settings.voqalize_cortex_url,
             api_key=settings.voqalize_api_key,

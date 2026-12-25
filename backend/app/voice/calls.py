@@ -101,6 +101,10 @@ class OpenCall:
         return self._call.kind
 
     @property
+    def database(self) -> Database:
+        return self._calls.database
+
+    @property
     def facts(self) -> Call:
         """Whose it is, which meeting, and the time zone they are in."""
         return self._call
@@ -133,11 +137,20 @@ class OpenCall:
             CallOverError: in a board call that is over or not; once that time
                 is up; after a sign-out; or if they are off the project.
         """
-        async with self._calls.database.session() as session:
-            principal = await sessions.principal_to_finish(session, self.id)
-            if principal is None:
-                raise CallOverError
-            yield session, principal
+        async with self.database.session() as session:
+            yield session, await self.finishing_as(session)
+
+    async def finishing_as(self, session: AsyncSession) -> Principal:
+        """Who :meth:`finishing` acts as, for a service that opens transactions of
+        its own and asks again in each.
+
+        Raises:
+            CallOverError: as :meth:`finishing` does.
+        """
+        principal = await sessions.principal_to_finish(session, self.id)
+        if principal is None:
+            raise CallOverError
+        return principal
 
     def when_over(self, finish: Callable[[], Awaitable[None]]) -> None:
         """Have ``finish`` run once the call has ended, however it ends.

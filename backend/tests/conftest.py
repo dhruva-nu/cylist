@@ -483,7 +483,7 @@ def voice(app: FastAPI) -> Iterator[PretendVoice]:
     pretend = PretendVoice()
     app.dependency_overrides[meeting_voice] = lambda: pretend
     yield pretend
-    del app.dependency_overrides[meeting_voice]
+    app.dependency_overrides.pop(meeting_voice, None)
 
 
 @pytest.fixture
