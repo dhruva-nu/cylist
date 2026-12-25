@@ -196,6 +196,11 @@
   --chip-soft: var(--agent-soft);
 }
 
+.blockedChip {
+  --chip-live: var(--blocked);
+  --chip-soft: var(--blocked-soft);
+}
+
 .agentChipDot {
   width: 7px;
   height: 7px;

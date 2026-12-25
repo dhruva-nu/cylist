@@ -56,6 +56,7 @@ def _task_read(
     comment_count: int,
     split: tasks.Split,
     owners: list[Person],
+    stall: tasks.Stall | None,
     board: list[BoardColumn],
     presence: AgentPresence | None,
 ) -> TaskSummary:
@@ -88,6 +89,8 @@ def _task_read(
         next_due_date=dates.next_due,
         assignee=PersonRead.model_validate(task.assignee),
         status=task.status,
+        status_reason=stall.reason if stall else None,
+        status_since=stall.since if stall else None,
         template_id=task.template_id,
         template_name=task.template.name if task.template else None,
         goal_id=task.goal_id,
@@ -118,7 +121,7 @@ def _task_read(
 async def read_tasks(session: AsyncSession, found: list[Task]) -> list[TaskSummary]:
     """Render a set of cards, with the counts a card cannot answer alone.
 
-    Comment counts, sub-task progress, sub-task owners and the boards the cards
+    Comment counts, sub-task progress, sub-task owners, stall reasons and the boards the cards
     sit on each take one query for the whole set rather than one per card.
     Public because the goals router draws the same cards on a goal's page: a
     card should read identically wherever it is listed, which it only does if
@@ -128,6 +131,7 @@ async def read_tasks(session: AsyncSession, found: list[Task]) -> list[TaskSumma
     comment_counts = await tasks.comment_counts(session, ids)
     splits = await tasks.subtask_counts(session, ids)
     owners = await tasks.subtask_owners(session, ids)
+    stalls = await tasks.stalls(session, found)
     boards = await columns.boards_by_project(session, {task.project_id for task in found})
     # One query for the agents on every card, and one for what they are asking.
     agents = await agent_sessions.for_tasks(session, ids)
@@ -140,6 +144,7 @@ async def read_tasks(session: AsyncSession, found: list[Task]) -> list[TaskSumma
             comment_count=comment_counts.get(task.id, 0),
             split=splits.get(task.id, tasks.NOT_SPLIT),
             owners=owners.get(task.id, []),
+            stall=stalls.get(task.id),
             board=boards.get(task.project_id, []),
             presence=agent_sessions.presence(agents.get(task.id, []), shown),
         )
@@ -153,6 +158,7 @@ async def task_detail(session: AsyncSession, task: Task) -> TaskDetail:
     counts = await tasks.comment_counts(session, [task.id])
     splits = await tasks.subtask_counts(session, [task.id])
     owners = await tasks.subtask_owners(session, [task.id])
+    stalls = await tasks.stalls(session, [task])
     board = await columns.list_for_project(session, task.project)
     agents = await agent_sessions.list_for_task(session, task)
     shown = await agent_prompts.shown_for(session, agents)
@@ -161,6 +167,7 @@ async def task_detail(session: AsyncSession, task: Task) -> TaskDetail:
         comment_count=counts.get(task.id, 0),
         split=splits.get(task.id, tasks.NOT_SPLIT),
         owners=owners.get(task.id, []),
+        stall=stalls.get(task.id),
         board=board,
         presence=agent_sessions.presence(agents, shown),
     )

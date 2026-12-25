@@ -37,6 +37,9 @@ export function BoardToolbar({
   cancelledCount,
   hidingCancelled,
   agentTally,
+  blockedCount,
+  spotlight,
+  onSpotlight,
   peopleTally,
   shaping,
 }: {
@@ -58,6 +61,11 @@ export function BoardToolbar({
   cancelledCount: number
   hidingCancelled: boolean
   agentTally: { needsYou: number; working: number }
+  /** How many of the cards being shown are blocked. */
+  blockedCount: number
+  /** Whether those are being picked out, with every other card dimmed. */
+  spotlight: boolean
+  onSpotlight: (on: boolean) => void
   peopleTally: Map<string, number>
   /**
    * Templates and columns. Both change the shape of the board rather than what
@@ -87,6 +95,32 @@ export function BoardToolbar({
         onPeople={(people) => onFiltersChange({ people })}
         tally={peopleTally}
       />
+      {/* Drawn like the agent counts and beside them, but it dims rather than
+          filters: a blocked card is read by where on the board it is stuck. */}
+      {blockedCount > 0 ? (
+        <div className={styles.agentChips}>
+          <button
+            type="button"
+            aria-pressed={spotlight}
+            className={[
+              styles.agentChip,
+              styles.blockedChip,
+              styles.agentChipLive,
+              spotlight ? styles.agentChipOn : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            title={
+              spotlight ? 'Stop dimming the other cards' : 'Dim every card that is not blocked'
+            }
+            onClick={() => onSpotlight(!spotlight)}
+          >
+            <span className={styles.agentChipDot} aria-hidden="true" />
+            <span className={styles.agentChipCount}>{blockedCount}</span>
+            blocked
+          </button>
+        </div>
+      ) : null}
       {/* Only while an agent is on a card this board is showing, or while a
           chip is pressed — a pressed chip is a filter in force, and hiding
           it would leave the board narrowed with no way to let go. Otherwise

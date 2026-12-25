@@ -652,3 +652,55 @@ class TestDeletingAComment:
 
         assert refused.status_code == 403
         assert (await signed_in.delete(f"/comments/{entry['id']}")).status_code == 200
+
+
+class TestWhyACardHasStopped:
+    """The board draws the reason and how long, so every listing carries both."""
+
+    async def test_the_board_carries_the_reason_and_when_it_stopped(
+        self, signed_in: AsyncClient
+    ) -> None:
+        task_id, _ = await _board(signed_in)
+        await _set_status(signed_in, task_id, status="blocked", reason=CREDENTIALS)
+
+        [card] = cards_of((await signed_in.get("/projects/ATL/tasks")).json())
+        detail = (await signed_in.get(f"/tasks/{task_id}")).json()
+
+        assert card["status_reason"] == CREDENTIALS
+        assert card["status_since"] == _status_changes(detail)[0]["created_at"]
+        assert detail["status_reason"] == CREDENTIALS
+        assert detail["status_since"] == card["status_since"]
+
+    async def test_a_card_that_is_moving_has_neither(self, signed_in: AsyncClient) -> None:
+        task_id, _ = await _board(signed_in)
+        await _set_status(signed_in, task_id, status="blocked", reason=CREDENTIALS)
+        await _set_status(signed_in, task_id, status="active")
+
+        [card] = cards_of((await signed_in.get("/projects/ATL/tasks")).json())
+
+        assert card["status_reason"] is None
+        assert card["status_since"] is None
+
+    async def test_rewriting_the_reason_does_not_restart_the_clock(
+        self, signed_in: AsyncClient
+    ) -> None:
+        task_id, _ = await _board(signed_in)
+        await _set_status(signed_in, task_id, status="blocked", reason=CREDENTIALS)
+        first = (await signed_in.get(f"/tasks/{task_id}")).json()["status_since"]
+        await _set_status(signed_in, task_id, status="blocked", reason="Finance is on leave.")
+
+        task = (await signed_in.get(f"/tasks/{task_id}")).json()
+
+        assert task["status_reason"] == "Finance is on leave."
+        assert task["status_since"] == first
+
+    async def test_stopping_again_starts_a_new_clock(self, signed_in: AsyncClient) -> None:
+        task_id, _ = await _board(signed_in)
+        await _set_status(signed_in, task_id, status="blocked", reason=CREDENTIALS)
+        await _set_status(signed_in, task_id, status="hold", reason="Parked.")
+        await _set_status(signed_in, task_id, status="blocked", reason="Stuck again.")
+
+        task = (await signed_in.get(f"/tasks/{task_id}")).json()
+
+        assert task["status_reason"] == "Stuck again."
+        assert task["status_since"] == _status_changes(task)[-1]["created_at"]

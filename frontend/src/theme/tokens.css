@@ -57,6 +57,9 @@
   --blocked: #a5433b;
   --blocked-soft: #f8ebe9;
 
+  /* What is written on a solid --blocked: the flag on a blocked card. */
+  --blocked-ink: #ffffff;
+
   /* An agent on a card — the card's border while a session is working. A
      muted teal, so it stays distinct beside every other colour a card can
      wear without being the loudest thing on the board. */
@@ -221,6 +224,7 @@
   --dark-hold-soft: #2d281d;
   --dark-blocked: #dc8f86;
   --dark-blocked-soft: #2f2422;
+  --dark-blocked-ink: #2a1412;
   --dark-agent: #86b5b2;
   --dark-agent-soft: #222b2b;
   --dark-pr-merged: #ab9cc9;
@@ -270,6 +274,7 @@
     --hold-soft: var(--dark-hold-soft);
     --blocked: var(--dark-blocked);
     --blocked-soft: var(--dark-blocked-soft);
+    --blocked-ink: var(--dark-blocked-ink);
     --agent: var(--dark-agent);
     --agent-soft: var(--dark-agent-soft);
     --pr-merged: var(--dark-pr-merged);
@@ -308,6 +313,7 @@
   --hold-soft: var(--dark-hold-soft);
   --blocked: var(--dark-blocked);
   --blocked-soft: var(--dark-blocked-soft);
+  --blocked-ink: var(--dark-blocked-ink);
   --agent: var(--dark-agent);
   --agent-soft: var(--dark-agent-soft);
   --pr-merged: var(--dark-pr-merged);

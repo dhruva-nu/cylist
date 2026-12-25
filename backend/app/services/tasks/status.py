@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from typing import NamedTuple
+from uuid import UUID
+
 from sqlalchemy import delete as sql_delete
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import UnprocessableRequestError
@@ -10,6 +15,56 @@ from app.models.task import CommentKind, Task, TaskComment, TaskStatus, TaskWait
 from app.services import goals, projects
 from app.services.commands.tasks import TaskStatusChange
 from app.services.tasks.parentage import refuse_open_under_finished
+
+STALLED = frozenset({TaskStatus.HOLD, TaskStatus.BLOCKED})
+"""The statuses that mean work has stopped and is expected to start again."""
+
+
+class Stall(NamedTuple):
+    """Why a card has stopped, and since when."""
+
+    reason: str
+    since: datetime
+
+
+async def stalls(session: AsyncSession, found: list[Task]) -> dict[UUID, Stall]:
+    """Why each stalled card in a listing has stopped, in one query.
+
+    Read off the timeline rather than kept on the card, because the timeline is
+    already where the reason is written and a second copy could disagree with
+    it. Cards that are not stalled are not asked about, so a board with nothing
+    blocked costs no query at all.
+
+    ``since`` is when the card entered the status it is in, not when its reason
+    was last rewritten: correcting the words on a card that has been blocked
+    for a week does not make it blocked since today.
+    """
+    stalled = {task.id: task.status.value for task in found if task.status in STALLED}
+    if not stalled:
+        return {}
+
+    rows = await session.execute(
+        select(TaskComment.task_id, TaskComment.meta, TaskComment.created_at)
+        .where(
+            TaskComment.task_id.in_(stalled),
+            TaskComment.kind == CommentKind.STATUS_CHANGE,
+        )
+        .order_by(TaskComment.created_at.desc(), TaskComment.id.desc())
+    )
+
+    why: dict[UUID, Stall] = {}
+    settled: set[UUID] = set()
+    for task_id, meta, created_at in rows.tuples():
+        if task_id in settled:
+            continue
+        if meta.get("to") != stalled[task_id]:
+            # The change before the card came to rest here: nothing older counts.
+            settled.add(task_id)
+            continue
+        latest = why.get(task_id)
+        reason = latest.reason if latest else str(meta.get("reason") or "")
+        why[task_id] = Stall(reason=reason, since=created_at)
+    return why
 
 
 async def change_status(

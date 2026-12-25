@@ -29,6 +29,52 @@
   color: var(--priority-p3);
 }
 
+/* A stopped card's first row: the flag, who it waits on, and the priority,
+   which gives up its place beside the title to stand at the end of this. */
+
+.stallLine {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.stallLine .prio {
+  margin-top: 0;
+  margin-left: auto;
+}
+
+.stallWho {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stallWho b {
+  color: var(--ink);
+  font-weight: var(--weight-semibold);
+}
+
+/* Nearer the title than the rows are to each other: it is the rest of the
+   same sentence. */
+
+.stallReason {
+  display: -webkit-box;
+  margin: -4px 0 0;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
 /* The owner's disc, made a control: the select sits over it and does the
    clicking, so the disc itself stays the only thing drawn. */
 

@@ -191,6 +191,10 @@ export interface Task {
    */
   pr_refs: PrRef[]
   waiting_on: Person[]
+  /** Why the card is on hold or blocked, in the words given. Null otherwise. */
+  status_reason: string | null
+  /** When it went on hold or became blocked. Null otherwise. */
+  status_since: string | null
   comment_count: number
   checklist: ChecklistItem[]
   /**

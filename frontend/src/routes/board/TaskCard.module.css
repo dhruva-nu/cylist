@@ -117,16 +117,31 @@
   background: var(--ink-3);
 }
 
-/* Held or blocked: said on the card's line of facts, and here only as an
-   edge. A card washed amber or red read as an alarm from across the room
+/* Held or blocked: said by the flag at the head of the card, and here only as
+   an edge — a full one for blocked, which is the one to find first. A card washed amber or red read as an alarm from across the room
    whatever was wrong with it, and a column of them was a column of noise. */
 
 .hold {
   border-color: color-mix(in srgb, var(--hold) 40%, var(--line));
 }
 
-.blocked {
-  border-color: color-mix(in srgb, var(--blocked) 45%, var(--line));
+.blocked,
+.task.blocked:hover {
+  border-width: 2px;
+  border-color: var(--blocked);
+}
+
+/* Everything that is not blocked, while the toolbar's count is pressed. Dimmed
+   rather than taken away, so a blocked card is still read where it stands. */
+
+.dimmed {
+  opacity: 0.3;
+}
+
+.dimmed:hover,
+.dimmed:has(:focus-visible),
+.dimmed:focus-visible {
+  opacity: 1;
 }
 
 .cancelled {

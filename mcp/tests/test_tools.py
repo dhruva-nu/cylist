@@ -23,6 +23,7 @@ EXPECTED_TOOLS = {
     "read_task_history",
     "create_task",
     "create_subtask",
+    "update_task",
     "finish_subtask",
     "add_checklist_item",
     "set_checklist_item",
@@ -337,6 +338,56 @@ async def test_create_subtask_omits_a_due_date_it_was_not_given(
     )
     assert not result.is_error
     assert "due_date" not in recorder.body("POST", "/tasks/ATL-2/subtasks")
+
+
+async def test_update_task_sends_only_the_fields_passed(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "update_task", task="ATL-2", description="The real spec.")
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2") == {"description": "The real spec."}
+
+
+async def test_update_task_resolves_the_assignee_and_type(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "update_task", task="ATL-2", assignee="Aditi K", task_type="bug")
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2") == {
+        "assignee_id": fake_api.ADITI_ID,
+        "type": "bug",
+    }
+
+
+async def test_update_task_clears_a_due_date_with_null(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "update_task", task="ATL-2", clear_due_date=True)
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2") == {"due_date": None}
+
+
+async def test_update_task_rejects_a_non_member_assignee(server: MCPServer) -> None:
+    result = await call(server, "update_task", task="ATL-2", assignee="Nobody Here")
+    assert result.is_error
+
+
+async def test_update_task_rejects_an_invented_type(server: MCPServer) -> None:
+    result = await call(server, "update_task", task="ATL-2", task_type="epic")
+    assert result.is_error
+
+
+async def test_update_task_with_nothing_to_change_is_refused(server: MCPServer) -> None:
+    result = await call(server, "update_task", task="ATL-2")
+    assert result.is_error
+
+
+async def test_update_task_works_on_a_subtask(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "update_task", task="ATL-2-1", title="Drain the queue")
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2-1") == {"title": "Drain the queue"}
 
 
 async def test_create_task_rejects_an_invented_type(server: MCPServer) -> None:

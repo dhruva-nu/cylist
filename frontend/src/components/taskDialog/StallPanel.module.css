@@ -1,0 +1,64 @@
+/* What is holding the card up, at the head of its detail view. Edged in the
+   status's own colour, like the card on the board, and not washed in it. */
+
+.panel {
+  --stall-ink: var(--hold);
+
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--stall-ink);
+  border-radius: var(--radius-card);
+}
+
+.panel_blocked {
+  --stall-ink: var(--blocked);
+
+  border-width: 2px;
+}
+
+.head,
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.since,
+.who {
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+}
+
+.since {
+  font-size: var(--text-md);
+}
+
+.who {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--text-base);
+}
+
+.who b {
+  color: var(--ink);
+  font-weight: var(--weight-semibold);
+}
+
+.reason {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: var(--text-xl);
+  line-height: 1.5;
+  white-space: pre-line;
+}
+
+.actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
