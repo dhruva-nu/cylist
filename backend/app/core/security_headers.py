@@ -59,7 +59,7 @@ IMAGE_HEADERS: Final[dict[str, str]] = {
 """What a description image adds: a download's headers, cacheable by its reader."""
 
 
-def spa_policy(*, allow_plain_sockets: bool) -> str:
+def spa_policy(*, allow_plain_sockets: bool, voice_origin: str | None = None) -> str:
     """The Content-Security-Policy for the SPA, and so for everything else.
 
     Its scripts and styles are the built bundle, served from here; nothing
@@ -72,7 +72,11 @@ def spa_policy(*, allow_plain_sockets: bool) -> str:
       inlines, ``blob:`` for anything the page draws itself;
     * the board's WebSocket, which ``'self'`` covers in current browsers and
       ``wss:`` covers in the ones that read ``'self'`` as HTTP only. Plain
-      ``ws:`` only off a deployment, where the page itself is plain HTTP.
+      ``ws:`` only off a deployment, where the page itself is plain HTTP;
+    * ``voice_origin``, only where voice is configured: the page sends its
+      WebRTC offer there. That one request is all of it, as measured on real
+      sessions — the audio itself is UDP and TURN, which this policy does not
+      govern, and it is played from a stream rather than a URL.
     """
     sockets = "wss: ws:" if allow_plain_sockets else "wss:"
     return "; ".join(
@@ -82,7 +86,7 @@ def spa_policy(*, allow_plain_sockets: bool) -> str:
             "style-src 'self' https://fonts.googleapis.com",
             "font-src 'self' https://fonts.gstatic.com",
             "img-src 'self' data: blob: https:",
-            f"connect-src 'self' {sockets}",
+            " ".join(filter(None, ("connect-src 'self'", sockets, voice_origin))),
             "object-src 'none'",
             "base-uri 'self'",
             "form-action 'self'",
@@ -118,9 +122,18 @@ class SecurityHeadersMiddleware:
             stack, which is only ever reached over HTTPS.
         docs_paths: The paths of the API's own docs pages, which get
             :data:`DOCS_POLICY` in place of the SPA's.
+        voice_origin: Where voice sessions connect, or ``None`` where voice is
+            off and the policy stays closed to it.
     """
 
-    def __init__(self, app: ASGIApp, *, hsts: bool, docs_paths: frozenset[str]) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        hsts: bool,
+        docs_paths: frozenset[str],
+        voice_origin: str | None = None,
+    ) -> None:
         self.app = app
         self._docs_paths = docs_paths
         common = {
@@ -131,7 +144,7 @@ class SecurityHeadersMiddleware:
         if hsts:
             common["Strict-Transport-Security"] = HSTS
         self._common = common
-        self._spa_policy = spa_policy(allow_plain_sockets=not hsts)
+        self._spa_policy = spa_policy(allow_plain_sockets=not hsts, voice_origin=voice_origin)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":

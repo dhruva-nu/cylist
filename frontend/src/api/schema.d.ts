@@ -3075,6 +3075,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Is there voice, and am I in a session?
+         * @description Whether to offer voice at all, and the caller's live session if they have one.
+         */
+        get: operations["read_voice_api_v1_voice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start board voice
+         * @description Open a session to talk to the board in, ending the caller's last one.
+         *
+         *     Ask for the microphone before calling this: a session that nothing
+         *     connects to within a minute is over.
+         */
+        post: operations["start_board_voice_api_v1_voice_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/sessions/{voice_session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a voice session
+         * @description End one of the caller's sessions, from any tab. A change waiting for a yes
+         *     is dropped. Ending a session that is already over is not an error.
+         */
+        delete: operations["end_voice_api_v1_voice_sessions__voice_session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3625,6 +3689,15 @@ export interface components {
              * @description One per column, left to right — empty columns included, so a client can draw the board from this alone.
              */
             columns: components["schemas"]["ColumnTasks"][];
+        };
+        /** BoardVoiceStart */
+        BoardVoiceStart: {
+            /**
+             * Tz
+             * @description The browser's IANA time zone, which "today" and "Tuesday" are read in.
+             * @example Asia/Kolkata
+             */
+            tz: string;
         };
         /**
          * CardTodos
@@ -5611,6 +5684,43 @@ export interface components {
             added_by?: string | null;
             /** @description How far this may travel. Omit to take the folder's default, which is how a folder of contracts stays restricted without anybody remembering to say so on each upload. */
             sensitivity?: components["schemas"]["Sensitivity"] | null;
+        };
+        /** LiveMeeting */
+        LiveMeeting: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Title
+             * @description Null when the meeting has since been deleted.
+             */
+            title: string | null;
+        };
+        /**
+         * LiveVoiceSession
+         * @description The voice session the caller is in, whichever tab it was started from.
+         */
+        LiveVoiceSession: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["VoiceKind"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Project Id
+             * @description The meeting's project; null for board voice.
+             */
+            project_id: string | null;
+            /** @description Null for board voice. */
+            meeting: components["schemas"]["LiveMeeting"] | null;
         };
         /**
          * LoginRequest
@@ -7977,6 +8087,44 @@ export interface components {
             /** Position */
             position?: number | null;
             default_sensitivity?: components["schemas"]["Sensitivity"] | null;
+        };
+        /**
+         * VoiceKind
+         * @description What the session is for, which decides which brain answers it.
+         * @enum {string}
+         */
+        VoiceKind: "board" | "meeting";
+        /** VoiceSessionStarted */
+        VoiceSessionStarted: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Cylist's id for the session. End it with this.
+             */
+            id: string;
+            kind: components["schemas"]["VoiceKind"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Connect
+             * @description What Voqalize answered, to hand to its browser client as it is: `webrtc_request_params`, `ice_config` and its own `session_id`. Holds a short-lived token for this session alone; do not store or log it.
+             */
+            connect: {
+                [key: string]: unknown;
+            };
+        };
+        /** VoiceStatus */
+        VoiceStatus: {
+            /**
+             * Enabled
+             * @description Whether the caller can use voice here: this server has its keys, and the caller is a person rather than the bootstrap session. While false, offer none of it.
+             */
+            enabled: boolean;
+            /** @description Starting board voice ends a live `board` session. A live `meeting` refuses it. */
+            live: components["schemas"]["LiveVoiceSession"] | null;
         };
         /** WrapUp */
         WrapUp: {
@@ -13758,6 +13906,118 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_voice_api_v1_voice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceStatus"];
+                };
+            };
+        };
+    };
+    start_board_voice_api_v1_voice_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardVoiceStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceSessionStarted"];
+                };
+            };
+            /** @description The bootstrap session is nobody to talk to. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `meeting_live`: the caller is in a meeting, named in `details`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `voice_off`: this server has no voice. `voice_unavailable`: it has, and Voqalize did not open a session; try again in a minute. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    end_voice_api_v1_voice_sessions__voice_session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                voice_session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description No such session of yours. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

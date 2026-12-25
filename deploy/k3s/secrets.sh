@@ -3,11 +3,19 @@
 # machine, so nothing secret is committed.
 #
 #   deploy/k3s/secrets.sh prod|staging|dev
+#   deploy/k3s/secrets.sh dev N        and dev slot N's own, below
 #
 #   source dir           namespace        secrets
 #   ~/cylist-prod        cylist-prod      cylist-app, cylist-postgres, cylist-fcm
 #   ~/cylist-staging     cylist-staging   cylist-app, cylist-postgres
 #   ~/cylist-dev-shared  cylist-dev       cylist-app, cylist-postgres
+#
+# With a slot, cylist-slot-N-voice too, from voice-slot-N.env in the same
+# directory: the keys that switch voice on in that slot. No file, no voice: the
+# Secret is deleted if there was one. They are refused in an app.env, of any
+# environment. All five slots share dev's, and an agent at Voqalize has one
+# brain, so slots sharing it would answer each other's calls; and nothing runs
+# a worker in the others, so voice would be on there with nobody to answer.
 #
 # The directories can be moved with CYLIST_PROD_DIR, CYLIST_STAGING_DIR and
 # CYLIST_DEV_DIR. Re-running replaces the Secrets with what the files hold
@@ -28,16 +36,54 @@ case "${1:-}" in
   staging) dir="${CYLIST_STAGING_DIR:-$HOME/cylist-staging}" ns=cylist-staging ;;
   dev) dir="${CYLIST_DEV_DIR:-$HOME/cylist-dev-shared}" ns=cylist-dev ;;
   *)
-    echo "usage: ${0##*/} prod|staging|dev" >&2
+    echo "usage: ${0##*/} prod|staging|dev [slot 1-5]" >&2
     exit 2
     ;;
 esac
+slot="${2:-}"
+if [[ -n "$slot" && ( "$ns" != cylist-dev || ! "$slot" =~ ^[1-5]$ ) ]]; then
+  echo "usage: ${0##*/} prod|staging|dev [slot 1-5]" >&2
+  exit 2
+fi
 
 for f in app.env postgres.env; do
   [[ -f "$dir/$f" ]] || { echo "missing $dir/$f" >&2; exit 1; }
 done
 grep -q '^CYLIST_DATABASE_URL=.' "$dir/app.env" ||
   { echo "no CYLIST_DATABASE_URL in $dir/app.env" >&2; exit 1; }
+
+VOICE_REQUIRED=(CYLIST_VOQALIZE_API_KEY CYLIST_VOQALIZE_AGENT_ID CYLIST_VOQALIZE_CORTEX_URL CYLIST_GEMINI_API_KEY)
+voice_names="$(IFS='|'; echo "${VOICE_REQUIRED[*]}|CYLIST_VOICE_MODEL")"
+if grep -qE "^($voice_names)=" "$dir/app.env"; then
+  echo "$dir/app.env has voice keys; a dev slot's belong in voice-slot-N.env, and no other environment has voice" >&2
+  exit 1
+fi
+
+# Checked here, before anything is applied, and by name only: a value never
+# reaches the output. A file with some of the keys would deploy a worker that
+# cannot start; one with a setting that is not voice's could quietly move the
+# slot to another database. Quotes would arrive as part of the value, and the
+# worker be turned away for a key that looks right to whoever reads the file.
+voice_env="$dir/voice-slot-$slot.env"
+if [[ -n "$slot" && -f "$voice_env" ]]; then
+  for name in "${VOICE_REQUIRED[@]}"; do
+    grep -qE "^$name=[^[:space:]]" "$voice_env" || { echo "no $name in $voice_env" >&2; exit 1; }
+  done
+  for name in "${VOICE_REQUIRED[@]}" CYLIST_VOICE_MODEL; do
+    if grep -qE "^$name=.*[\"']" "$voice_env"; then
+      echo "$name in $voice_env has quotes; write the value without them" >&2
+      exit 1
+    fi
+  done
+  if ! grep -qE '^CYLIST_VOQALIZE_CORTEX_URL=wss?://[^[:space:]/]' "$voice_env"; then
+    echo "CYLIST_VOQALIZE_CORTEX_URL in $voice_env is not a ws:// or wss:// address" >&2
+    exit 1
+  fi
+  if grep -qvE "^(($voice_names)=.*|[[:space:]]*(#.*)?)$" "$voice_env"; then
+    echo "$voice_env has a line that is not one of the voice settings" >&2
+    exit 1
+  fi
+fi
 
 # Applied rather than created, so a re-run updates. The values only ever pass
 # through pipes and process substitution, never a file or an argument list.
@@ -76,4 +122,13 @@ if [[ "$ns" == cylist-prod ]]; then
   kubectl -n "$ns" create secret generic cylist-fcm \
     --from-file=fcm-service-account.json="$dir/fcm-service-account.json" \
     --dry-run=client -o yaml | apply cylist-fcm
+fi
+
+if [[ -n "$slot" ]]; then
+  if [[ -f "$voice_env" ]]; then
+    kubectl -n "$ns" create secret generic "cylist-slot-$slot-voice" \
+      --from-env-file="$voice_env" --dry-run=client -o yaml | apply "cylist-slot-$slot-voice"
+  else
+    kubectl -n "$ns" delete secret "cylist-slot-$slot-voice" --ignore-not-found > /dev/null
+  fi
 fi

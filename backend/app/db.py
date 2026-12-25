@@ -16,6 +16,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -61,6 +62,29 @@ def publish_into(session: AsyncSession | Session, event: Event) -> None:
     two share one ``info`` dict, so it is the same outbox.
     """
     session.info.setdefault(OUTBOX, []).append(event)
+
+
+@asynccontextmanager
+async def attempt(session: AsyncSession) -> AsyncIterator[None]:
+    """Run part of a transaction so that it can fail without the rest.
+
+    A savepoint, and ``session.info`` with it: news queued by work that was
+    undone must not be told when the transaction round it commits. Whatever was
+    raised is raised on, for the caller to decide what it means.
+    """
+    # Opening a savepoint writes what was already pending, outside it. Done
+    # first, so that the news of those rows is kept as they are.
+    await session.flush()
+    # All of it and in one copy: a queued push is rewritten in place, and is
+    # found both on the outbox and by what keeps it up to date.
+    before = deepcopy(dict(session.info))
+    try:
+        async with session.begin_nested():
+            yield
+    except BaseException:
+        session.info.clear()
+        session.info.update(before)
+        raise
 
 
 async def flush_or_refuse(session: AsyncSession, refusal: AppError) -> None:

@@ -7,3 +7,7 @@ app:
     CYLIST_CLIENT_URLS: '["https://dev1.cylist.in"]'
   extraSecrets:
     - cylist-slot-1-db
+
+# The one slot with voice, once ~/cylist-dev-shared/voice-slot-1.env exists.
+voice:
+  secret: cylist-slot-1-voice

@@ -32,6 +32,7 @@ from app.routers import (
     today,
     tokens,
     vault,
+    voice,
 )
 
 api_router = APIRouter()
@@ -67,6 +68,7 @@ api_router.include_router(files.router)
 api_router.include_router(docs.router)
 # After `files`, whose blob store and `clean_name` a skill upload shares.
 api_router.include_router(agents.router)
+api_router.include_router(voice.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —

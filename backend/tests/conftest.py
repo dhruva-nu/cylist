@@ -57,6 +57,7 @@ from app.services.doc_engine import engine_for
 from app.services.docs import CorpusCache
 from app.services.hook_delivery import Courier
 from app.services.push.delivery import Pusher
+from app.services.voice.gateway import voqalize_for
 from app.storage import LocalBlobStore
 
 # Before anything below hashes a password. The deployed parameters cost ~70 ms
@@ -239,6 +240,7 @@ APP_STATE = {
     "mcp",
     "sign_in_throttle",
     "vault_cipher",
+    "voqalize",
 }
 """Everything ``create_app`` hangs on ``app.state``, which :func:`as_new` must
 know how to put back. Checked, so a new one cannot be added and quietly carry
@@ -271,6 +273,7 @@ def as_new(app: FastAPI, settings: Settings, database: Database) -> FastAPI:
     app.state.push_sender = None
     app.state.doc_engine = engine_for(settings)
     app.state.doc_corpora = CorpusCache()
+    app.state.voqalize = voqalize_for(settings)
     # Fresh buckets, so one test's sign-in attempts are not another's.
     app.state.sign_in_throttle = SignInThrottle()
     # In place, not replaced: MetricsMiddleware holds this object.

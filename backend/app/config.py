@@ -46,6 +46,12 @@ SESSION_COOKIE = "cylist_session"
 carries a suffix — see :attr:`Settings.session_cookie_name`."""
 
 
+VOQALIZE_ORIGIN = "https://signal.voqalize.com"
+"""Where a voice session is asked for, by the server, and where the browser
+then sends its WebRTC offer. The one host the content policy opens for voice —
+see :func:`app.core.security_headers.spa_policy`."""
+
+
 class Settings(BaseSettings):
     """Runtime configuration.
 
@@ -245,6 +251,27 @@ class Settings(BaseSettings):
     before the answer is ``ok`` rather than ``unverified``. jev-docs' calibrated
     cut: its correct routes score 0.86 and up, its wrong ones 0.5 to 0.65."""
 
+    # --- Voice ------------------------------------------------------------
+    # Talking to the board, and Cylist listening to a meeting
+    # (docs/specs/voice-layer.md). Voqalize carries the audio and turns speech
+    # into text; Gemini is the language model. All four of these or none of
+    # it: see `voice_enabled`. An agent at Voqalize has one brain address, so
+    # two environments must never share one agent's key.
+    voqalize_api_key: str = Field(default="", repr=False)
+    """The agent's secret ``sk_…`` key: starts sessions, and lets the worker
+    answer them. Never leaves the server; a browser is handed only its own
+    session's short-lived token."""
+
+    voqalize_agent_id: str = ""
+
+    voqalize_cortex_url: str = ""
+    """The relay the voice worker dials out to, as Voqalize gave it:
+    ``wss://…/agent``."""
+
+    gemini_api_key: str = Field(default="", repr=False)
+
+    voice_model: str = "gemini-2.5-flash"
+
     # --- Push notifications ---------------------------------------------
     fcm_service_account_file: Path | None = None
     """A Firebase service-account key (JSON), for pushing to the phone app.
@@ -386,6 +413,30 @@ class Settings(BaseSettings):
     working any more.
     """
 
+    meeting_line_retention_days: int = Field(default=90, ge=0)
+    """How long what was said in a meeting is kept, counted from the meeting's
+    end; zero keeps it. The list of what the meeting changed stays."""
+
+    @field_validator("voqalize_api_key", "voqalize_agent_id", "gemini_api_key")
+    @classmethod
+    def _strip_voice_values(cls, value: str) -> str:
+        """A key pasted with a space or newline round it, or one that is only
+        that, would otherwise count as present and be refused at every use."""
+        return value.strip()
+
+    @field_validator("voqalize_cortex_url")
+    @classmethod
+    def _require_relay_address(cls, value: str) -> str:
+        """Refuse a relay address that is not a WebSocket's at startup, where
+        the worker would otherwise retry it forever."""
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        parts = urlsplit(cleaned)
+        if parts.scheme not in ("ws", "wss") or not parts.netloc:
+            raise ValueError("voqalize_cortex_url is not a WebSocket address such as wss://…/agent")
+        return cleaned
+
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:
@@ -452,6 +503,21 @@ class Settings(BaseSettings):
                 "Keep one of them."
             )
         return self
+
+    @property
+    def voice_enabled(self) -> bool:
+        """Whether this deployment has voice: every key it takes is here.
+
+        The whole off switch. With any of them missing the app runs as if the
+        feature had never been written — no mic, no Meetings, no wider content
+        policy — rather than offering something that fails when pressed.
+        """
+        return bool(
+            self.voqalize_api_key
+            and self.voqalize_agent_id
+            and self.voqalize_cortex_url
+            and self.gemini_api_key
+        )
 
     @property
     def agent_socket_idle_after(self) -> timedelta:
