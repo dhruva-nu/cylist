@@ -1,0 +1,75 @@
+/**
+ * What the voice shell needs of a voice session, and nothing about how one is
+ * carried.
+ *
+ * The shell (the mic, the glow, the bubble, the outline) is drawn from this
+ * interface alone, so it can be built and tested without audio, a network or
+ * the package that provides both. The transport implements it; the tests and
+ * the development page implement it too, in `testing/fakeSession.ts`.
+ *
+ * There is deliberately no field for what the voice *said*. Its reply is only
+ * ever heard, and a shell that is never given the words cannot caption them.
+ */
+
+import type { VoiceCommand } from './commands'
+
+/**
+ * - `idle` — no session. The microphone is off.
+ * - `connecting` — asked for, but the microphone is not live yet.
+ * - `listening` — live, and nobody is speaking.
+ * - `hearing` — live, and the person is speaking.
+ * - `thinking` — the person has finished and an answer is on its way.
+ * - `speaking` — the answer is being said.
+ */
+export type VoicePhase = 'idle' | 'connecting' | 'listening' | 'hearing' | 'thinking' | 'speaking'
+
+/** Why a session is over, or never began, when nobody asked it to end. */
+export type VoiceFailure =
+  | { reason: 'microphone' }
+  | { reason: 'unavailable' }
+  | { reason: 'connection-lost' }
+  | { reason: 'time-limit' }
+  | { reason: 'silence' }
+  | { reason: 'moved' }
+  /** Refused because this meeting is still being listened to. */
+  | { reason: 'meeting-live'; title: string }
+
+export interface VoiceSnapshot {
+  phase: VoicePhase
+  /** The person's own last words, once they are known. Empty until then. */
+  heard: string
+  /** Set only while `phase` is `idle`, and cleared by the next `start`. */
+  failure: VoiceFailure | null
+}
+
+/** What the page tells the brain. */
+export type PageMessage =
+  | { type: 'context'; path: string; project_key: string | null }
+  | { type: 'proposal_decided'; proposal_id: string }
+
+export type Unsubscribe = () => void
+
+export interface VoiceSession {
+  /**
+   * Begin. Returns at once and never throws: what comes of it arrives in the
+   * snapshot, as a phase or as a failure, so there is one place to look.
+   */
+  start(): void
+  /** End, and release the microphone. The snapshot says `idle` before this returns. */
+  stop(): void
+  /** The same object until something changes, so it can back `useSyncExternalStore`. */
+  snapshot(): VoiceSnapshot
+  subscribe(listener: () => void): Unsubscribe
+  /** How loud the person is this instant, 0 to 1. Polled every frame, never pushed. */
+  inputLevel(): number
+  /** How loud the voice is this instant, 0 to 1. */
+  outputLevel(): number
+  /** Commands from the brain, already through `parseCommand`. */
+  onCommand(listener: (command: VoiceCommand) => void): Unsubscribe
+  send(message: PageMessage): void
+}
+
+/** Whether the microphone is live, which is exactly when the edge may be lit. */
+export function isLive(phase: VoicePhase): boolean {
+  return phase !== 'idle' && phase !== 'connecting'
+}

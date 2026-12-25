@@ -6,6 +6,7 @@ import { useMutation } from '@tanstack/react-query'
 import { api, type PrRef, type PrState, type TaskDetail } from '../../api/client'
 import { addPrRef, removePrRefAt, setPrRefAt, setPrStateAt } from '../prRefs'
 import { Button, ErrorNotice, prRefLabel, TaskRef } from '../ui'
+import { voiceTarget } from '../../voice/targets'
 import { useRefreshTask } from './useRefreshTask'
 import styles from './PullRequests.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
@@ -21,6 +22,12 @@ const PR_STATES: { value: PrState; label: string }[] = [
   { value: 'approved', label: 'Approved' },
   { value: 'merged', label: 'Merged' },
 ]
+
+/** What the voice calls a pull request: its number, where it has one. */
+function prTarget(url: string): string | null {
+  const number = /\d+$/.exec(prRefLabel(url))
+  return number ? `pr:${number[0]}` : null
+}
 
 /**
  * The state a `<select>` just reported, as one of the three.
@@ -99,7 +106,7 @@ export function PrRefsRead({
       <ErrorNotice error={move.error} />
       <ul className={styles.prRefs}>
         {task.pr_refs.map((ref, index) => (
-          <li key={ref.url} className={styles.prRefRow}>
+          <li key={ref.url} className={styles.prRefRow} {...voiceTarget(prTarget(ref.url))}>
             <TaskRef kind="pr" value={ref.url} state={ref.state} />
             <select
               className={styles.prStateSelect}

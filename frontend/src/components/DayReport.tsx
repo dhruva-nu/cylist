@@ -54,6 +54,7 @@ import { OpenCard } from './OpenCard'
 import { SidebarAction } from './SidebarSection'
 import { useProjectFiles } from './projectFiles'
 import { Button, EmptyState, ErrorNotice, Tagged } from './ui'
+import { voiceTarget } from '../voice/targets'
 import styles from './DayReport.module.css'
 
 /**
@@ -246,7 +247,7 @@ function ReportContents({
             {report.tasks
               .filter((card) => card.finished)
               .map((card) => (
-                <li key={card.reference}>
+                <li key={card.reference} {...voiceTarget(`card:${card.reference}`)}>
                   {stillThere(card) ? (
                     <button
                       type="button"
@@ -395,7 +396,10 @@ function ReportCard({ card, onOpen }: { card: TaskDay; onOpen: (reference: strin
   )
 
   return (
-    <div className={styles.card}>
+    <div
+      className={styles.card}
+      {...voiceTarget(`report:${card.reference}`, `card:${card.reference}`)}
+    >
       {/* The head opens the card and the lines beneath it stay text. The head
           is what names the card — reference, title and where it is — so it is
           the part of the block that is *about* the card rather than about a
@@ -441,7 +445,7 @@ function ReportEntry({ entry }: { entry: TaskHistoryEntry }) {
   })
 
   return (
-    <p className={styles.entry}>
+    <p className={styles.entry} {...voiceTarget(`report-entry:${entry.id}`)}>
       <time className={styles.at} dateTime={entry.occurred_at}>
         {time}
       </time>

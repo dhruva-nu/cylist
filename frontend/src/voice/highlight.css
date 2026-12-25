@@ -1,0 +1,25 @@
+/* The outline round what the voice is talking about, on whatever that is.
+   Global, because the elements belong to screens that know nothing of it.
+
+   Drawn as a shadow and not as an outline: an element has only one outline,
+   and the same card can be focused or picked while it is being talked about.
+   The attribute is written twice so that it outweighs a shadow the element
+   already has. The ground and the corner are the other way round, in
+   `:where()`, and give way to any the element has of its own. */
+
+[data-voice-looking][data-voice-looking] {
+  box-shadow:
+    0 0 0 var(--voice-ring-gap, 2px) var(--voice-ring-ground, var(--paper)),
+    0 0 0 calc(var(--voice-ring-gap, 2px) + 2px) var(--voice-ring);
+
+  /* Room for the ring when it is scrolled to the edge of what it is in. */
+  scroll-margin: 12px;
+  transition:
+    box-shadow 150ms ease,
+    background-color 150ms ease;
+}
+
+:where([data-voice-looking]) {
+  border-radius: var(--radius-xs);
+  background-color: color-mix(in srgb, var(--voice) 10%, transparent);
+}

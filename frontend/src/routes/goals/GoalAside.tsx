@@ -1,6 +1,7 @@
 import type { FiledItem, GoalDetail, Person } from '../../api/client'
 import { GoalProgressBar, GoalTargetMark } from '../../components/GoalMarks'
 import { Avatar, Tagged } from '../../components/ui'
+import { voiceTarget } from '../../voice/targets'
 import styles from './GoalPage.module.css'
 
 /** Where the reason an open goal cannot be closed yet is written out in full. */
@@ -24,7 +25,10 @@ export function GoalAside({
 
   return (
     <aside className={styles.side} aria-label="About this goal">
-      <section className={styles.summary}>
+      <section
+        className={styles.summary}
+        {...voiceTarget(`goal:${goal.reference}`, `goal-progress:${goal.reference}`)}
+      >
         <GoalProgressBar goal={goal} large />
         <div className={styles.stats}>
           <Stat label="Cards" value={total} />

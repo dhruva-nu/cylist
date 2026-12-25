@@ -26,6 +26,7 @@ import { MentionBox } from '../Mentions'
 import { STATUS_LABELS } from '../taskLabels'
 import { Avatar, Button, ErrorNotice, Tagged } from '../ui'
 import { CHECKLIST_LABELS, useSubtaskTicking } from './useSubtaskTicking'
+import { voiceTarget } from '../../voice/targets'
 import shared from './shared.module.css'
 import styles from './Subtasks.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
@@ -269,7 +270,10 @@ function SubtaskCardRow({
   const cancelled = child.status === 'cancelled'
 
   return (
-    <div className={`${styles.subtaskRow} ${finished || cancelled ? styles.settled : ''}`}>
+    <div
+      className={`${styles.subtaskRow} ${finished || cancelled ? styles.settled : ''}`}
+      {...voiceTarget(`subtask:${child.reference}`, `card:${child.reference}`)}
+    >
       <input
         type="checkbox"
         checked={finished}
@@ -371,7 +375,10 @@ function ChecklistRow({
   const settled = item.state !== 'open'
 
   return (
-    <div className={`${styles.checkRow} ${settled ? styles.settled : ''}`}>
+    <div
+      className={`${styles.checkRow} ${settled ? styles.settled : ''}`}
+      {...voiceTarget(`check:${item.id}`)}
+    >
       <label className={styles.checkLabel}>
         <input
           type="checkbox"

@@ -27,6 +27,7 @@ import { skillsApi } from './skills'
 import { tasksApi } from './tasks'
 import { todayApi } from './today'
 import { vaultApi } from './vault'
+import { voiceApi } from './voice'
 import { webhooksApi } from './webhooks'
 
 export { ApiError, errorMessage } from './http'
@@ -45,6 +46,7 @@ export * from './skills'
 export * from './tasks'
 export * from './today'
 export * from './vault'
+export * from './voice'
 export * from './webhooks'
 
 export const api = {
@@ -58,6 +60,7 @@ export const api = {
   ...docsApi,
   ...skillsApi,
   ...boardApi,
+  ...voiceApi,
   ...webhooksApi,
   ...goalsApi,
   ...tasksApi,

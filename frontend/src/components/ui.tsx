@@ -19,9 +19,11 @@ export {
   FolderIcon,
   JiraIcon,
   MailIcon,
+  MicIcon,
   PrIcon,
   PriorityIcon,
   StatusIcon,
+  StopIcon,
   TypeIcon,
 } from './primitives/icons'
 export { LevelPicker } from './primitives/LevelPicker'
