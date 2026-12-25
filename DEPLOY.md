@@ -742,7 +742,8 @@ tunnel config — see *Serving it* — and nothing per deploy.
 
 Voice (`docs/specs/voice-layer.md`) is on in a slot that has keys of its own,
 and only slot 1 is set up to be given any. Put them in
-`~/cylist-dev-shared/voice-slot-1.env`, `chmod 600`, with no quotes:
+`~/cylist-dev-shared/voice-slot-1.env`, `chmod 600`. `secrets.sh` refuses the
+file if a key is missing, a value has quotes, or the relay is not `ws(s)://`:
 
 ```
 CYLIST_VOQALIZE_API_KEY=     the agent's sk_ key
@@ -756,12 +757,15 @@ The next deploy of slot 1 makes the Secret `cylist-slot-1-voice` from it and
 adds a second Deployment, `cylist-1-voice`, the worker that answers the calls.
 Delete the file and deploy again to switch voice off. After changing a key,
 restart both: `kubectl -n cylist-dev rollout restart deploy/cylist-1
-deploy/cylist-1-voice`.
+deploy/cylist-1-voice`. A deploy that fails puts the slot's old keys back, or
+takes away the new ones if it had none.
 
-- **Never put these in `app.env`.** All five slots read that, and an agent at
-  Voqalize has one brain, so slots sharing one would answer each other's calls.
-  `secrets.sh` refuses to deploy if it finds them there. To give another
-  environment voice, make it an agent of its own first.
+- **Never put these in an `app.env`.** All five slots read dev's, and an agent
+  at Voqalize has one brain, so slots sharing one would answer each other's
+  calls. `secrets.sh` refuses to deploy if it finds them in any environment's.
+  To give another environment voice, make it an agent of its own first.
+- **Restarting the worker during a meeting** can take 45 seconds: it writes
+  down what the meeting had already heard before it goes.
 - **`deploy/cylist-1-voice` keeps restarting**: `kubectl -n cylist-dev logs
   deploy/cylist-1-voice`. "The voice relay closed for good" means Voqalize
   turned the key away. A deploy in that state fails and rolls back.
