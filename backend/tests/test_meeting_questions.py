@@ -7,10 +7,11 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import Engine, event
 
 from app.core.clock import now
 from app.services.commands.meetings import AgentQuestion, CardQuestion, OwnerQuestion
-from tests.meetings import Room, comment, due
+from tests.meetings import Room, blocked, comment, due
 
 YEAR = now().year
 
@@ -190,6 +191,38 @@ class TestWhichCard:
         [question] = await room.questions()
 
         assert [card["reference"] for card in question["cards"]] == [second]
+
+
+async def test_a_page_of_questions_looks_people_up_once(room: Room) -> None:
+    ref = await room.card()
+
+    async def looked_up() -> int:
+        """How many statements a read makes, whatever they are."""
+        ran: list[str] = []
+
+        def note(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+            ran.append(statement)
+
+        event.listen(Engine, "before_cursor_execute", note)
+        try:
+            await room.questions()
+        finally:
+            event.remove(Engine, "before_cursor_execute", note)
+        return len(ran)
+
+    async def ask() -> None:
+        stuck = blocked("No reply.", [room.aditi, room.rahul])
+        await room.say(
+            "It's stuck.", CardQuestion(candidates=[await room.task_id(ref)], parts=[stuck])
+        )
+
+    await ask()
+    one = await looked_up()
+    for _ in range(3):
+        await ask()
+
+    assert await looked_up() == one
+    assert (await room.questions())[-1]["parts"][0]["waiting_on"] == ["Aditi K", "Rahul"]
 
 
 class TestAnAgentThatIsWaiting:

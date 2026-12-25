@@ -92,6 +92,21 @@ async def lock_card(session: AsyncSession, meeting: Meeting, task_id: UUID) -> T
     return task
 
 
+async def lock_checklist(session: AsyncSession, task: Task) -> None:
+    """Hold every tick box of a card that is held.
+
+    A tick writes to its own row and nothing else, so holding the card does not
+    keep one out. Whoever is about to decide by them has to wait for one under way,
+    or would not see it.
+    """
+    await session.execute(
+        select(TaskChecklistItem.id)
+        .where(TaskChecklistItem.task_id == task.id)
+        .order_by(TaskChecklistItem.id)
+        .with_for_update()
+    )
+
+
 async def standing(session: AsyncSession, task: Task) -> Standing:
     """The card's status now, with its reason and who it is waiting on."""
     stall = (await tasks.stalls(session, [task])).get(task.id)
@@ -146,7 +161,11 @@ async def allow_taking_back(
 
 async def planned(session: AsyncSession, meeting: Meeting, parts: Sequence[Part]) -> list[CardPart]:
     """The parts as they will be written: the meeting named, people by name."""
-    named = await _people(session, parts)
+    return plan(meeting, parts, await people_in(session, parts))
+
+
+def plan(meeting: Meeting, parts: Sequence[Part], named: dict[UUID, Named]) -> list[CardPart]:
+    """:func:`planned`, for a caller with many blocks and :func:`people_in` all of them."""
     return [_planned(meeting, part, named) for part in parts]
 
 
@@ -308,6 +327,16 @@ async def put(
     return written
 
 
+async def nobody_to_return_to(
+    session: AsyncSession, task: Task, parts: Sequence[CardPart]
+) -> Named | None:
+    """Who the card would go back to, if they are not on the project any more."""
+    was = next((part.before for part in parts if isinstance(part, AssigneeSet)), None)
+    if was is None or await _still_members(session, task.project_id, [was.id]):
+        return None
+    return was
+
+
 async def take_back(
     session: AsyncSession, principal: Principal, task: Task, parts: Sequence[CardPart]
 ) -> None:
@@ -424,7 +453,8 @@ async def _comment(session: AsyncSession, part: CommentWritten) -> TaskComment |
     return await session.get(TaskComment, part.comment_id, populate_existing=True)
 
 
-async def _people(session: AsyncSession, parts: Sequence[Part]) -> dict[UUID, Named]:
+async def people_in(session: AsyncSession, parts: Sequence[Part]) -> dict[UUID, Named]:
+    """Everybody these parts name."""
     wanted: list[UUID] = []
     for part in parts:
         if isinstance(part, AssigneePart):

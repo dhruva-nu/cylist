@@ -21,7 +21,6 @@ speaking stops being able to write with the words that follow.
 
 from __future__ import annotations
 
-from collections import Counter
 from collections.abc import Awaitable, Callable, Hashable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -42,6 +41,7 @@ from app.models.meeting import (
     MeetingChange,
     MeetingLine,
     MeetingQuestion,
+    QuestionKind,
     QuestionStatus,
 )
 from app.services import projects
@@ -150,8 +150,7 @@ async def settle(
     for ordinal, outcome in enumerate(outcomes):
         try:
             async with database.session() as session:
-                principal = await acting(session)
-                if not await _do(session, principal, line_id, revision, ordinal, outcome):
+                if not await _do(session, acting, line_id, revision, ordinal, outcome):
                     return False
         except _OutOfReachError as gone:
             raise gone.refusal from gone
@@ -174,7 +173,7 @@ class _OutOfReachError(Exception):
 
 async def _do(
     session: AsyncSession,
-    principal: Principal,
+    acting: Acting,
     line_id: UUID,
     revision: int,
     ordinal: int,
@@ -182,6 +181,9 @@ async def _do(
 ) -> bool:
     """Do or ask one thing, unless it has been already. False if the line went on."""
     try:
+        # Asked again for each one: a session can end, or a person lose their
+        # account, between two things that were said in one breath.
+        principal = await acting(session)
         place = await _hold(session, line_id, revision, adding_card=isinstance(outcome, NewCard))
         if place is None:
             return False
@@ -274,7 +276,8 @@ async def _reconcile(
     before anything new is done, each thing already there is either
 
     * kept, because it is the same, or because somebody has undone or answered it
-      since, or because it can no longer be taken back; or
+      since, or because it can no longer be taken back. A question that has been
+      answered goes on saying what it asked, whatever it stands for now; or
     * brought up to date, if it is a new card whose details are what changed; or
     * taken back, to be done as it is said now — or not at all, if the longer
       version does not say it.
@@ -292,19 +295,16 @@ async def _reconcile(
         row.ordinal = None
     await session.flush()
 
-    wanted = {
-        slot: (ordinal, outcome)
-        for slot, (ordinal, outcome) in zip(
-            _slots([outcome.asked() for outcome in outcomes]), enumerate(outcomes), strict=True
-        )
-    }
-    for row, slot in zip(already, _slots([row.asks or {} for row in already]), strict=True):
-        ordinal, outcome = wanted.get(slot, (None, None))
+    stands_for = await _matched(session, meeting, already, outcomes)
+    for row in already:
+        ordinal = stands_for.get(row.id)
+        outcome = outcomes[ordinal] if ordinal is not None else None
         stays = await _stays(session, principal, meeting, row, outcome)
         if stays and outcome is not None:
             row.revision, row.ordinal = line.revision, ordinal
-            row.asks = outcome.asked()
             row.quote_start, row.quote_end = lines.find(line.text, outcome.quote)
+            if isinstance(row, MeetingChange):
+                row.asks = outcome.asked()
     await session.flush()
     meetings.announce(session, meeting)
 
@@ -360,29 +360,82 @@ async def _led_to(
     )
 
 
-def _slots(asked: Sequence[dict[str, Any]]) -> list[Hashable]:
-    """What each outcome is *about*, for matching two readings of the same words.
+async def _matched(
+    session: AsyncSession,
+    meeting: Meeting,
+    already: Sequence[MeetingChange | MeetingQuestion],
+    outcomes: Sequence[Outcome],
+) -> dict[UUID, int]:
+    """Which outcome of the longer version each thing already there stands for.
+
+    The surest matches are made first, each outcome going to one row at most, and
+    the first mentioned to the first. A question about which card was meant, once
+    somebody has answered it, also stands for the same words said to a card: the
+    rest of the sentence often names it. Written again they would be there twice,
+    or be there although the answer was none of these.
+    """
+    left = {ordinal: outcome.asked() for ordinal, outcome in enumerate(outcomes)}
+    found: dict[UUID, int] = {}
+
+    def match[Row: MeetingChange | MeetingQuestion](
+        rows: Sequence[Row], fits: Callable[[Row, dict[str, Any]], bool]
+    ) -> None:
+        for row in rows:
+            if row.id in found:
+                continue
+            for ordinal, asked in left.items():
+                if fits(row, asked):
+                    found[row.id] = ordinal
+                    del left[ordinal]
+                    break
+
+    which = [
+        row for row in already if isinstance(row, MeetingQuestion) and row.kind is QuestionKind.CARD
+    ]
+    settled = [row for row in which if row.status is not QuestionStatus.OPEN]
+    picked = {row.id: await questions.picked_card(session, meeting, row) for row in settled}
+
+    match(already, lambda row, asked: row.asks == asked)
+    match(
+        settled,
+        lambda row, asked: _says_to_a_card(row, asked) and asked["task_id"] == picked[row.id],
+    )
+    match(
+        [row for row in already if row not in which],
+        lambda row, asked: _about(row.asks or {}) == _about(asked),
+    )
+    match(settled, _says_to_a_card)
+    match(which, lambda row, asked: _asks_which(asked) and asked["parts"] == row.asks["parts"])
+    match(which, lambda _, asked: _asks_which(asked))
+    return found
+
+
+def _says_to_a_card(question: MeetingQuestion, asked: dict[str, Any]) -> bool:
+    """Whether this is what a question about which card was meant would have written."""
+    return bool(asked["outcome"] == "card_change" and asked["parts"] == question.asks["parts"])
+
+
+def _asks_which(asked: dict[str, Any]) -> bool:
+    return bool(asked["outcome"] == "card_question")
+
+
+def _about(asked: dict[str, Any]) -> Hashable:
+    """What an outcome is about, for matching two readings of the same words.
 
     A change is about its card, and an answer about its agent's question. A task is
-    about nothing that exists yet, so the first one mentioned is matched with the
-    first — whether or not anybody had been named for it by then, which is often
-    just what the rest of the sentence adds.
+    about nothing that exists yet, so any two may be the same one — whether or not
+    anybody had been named for it by then, which is often just what the rest of the
+    sentence adds.
     """
-    seen: Counter[Hashable] = Counter()
-    slots: list[Hashable] = []
-    for one in asked:
-        match one.get("outcome"):
-            case "card_change":
-                about: Hashable = ("card", one["task_id"])
-            case "agent_question":
-                about = ("agent", one["prompt_id"])
-            case "card_question":
-                about = ("which", None)
-            case _:
-                about = ("task", None)
-        slots.append((about, seen[about]))
-        seen[about] += 1
-    return slots
+    match asked.get("outcome"):
+        case "card_change":
+            return ("card", asked["task_id"])
+        case "agent_question":
+            return ("agent", asked["prompt_id"])
+        case "card_question":
+            return ("which", None)
+        case _:
+            return ("task", None)
 
 
 async def _is_done(session: AsyncSession, line: MeetingLine, ordinal: int) -> bool:

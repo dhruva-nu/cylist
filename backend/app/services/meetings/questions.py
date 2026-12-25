@@ -6,9 +6,10 @@ and nothing is done twice.
 
 from __future__ import annotations
 
+from typing import Any
 from uuid import UUID
 
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,7 +53,7 @@ from app.services.readmodels.meetings import (
 SENT = "Sent"
 """What an answer sent to an agent is recorded as: the words are on the card."""
 
-_asked: TypeAdapter[Question] = TypeAdapter(Question)
+_asked: TypeAdapter[Question] = TypeAdapter(Question, config=ConfigDict(hide_input_in_errors=True))
 
 _TAKES = {
     QuestionKind.OWNER: AnswerChoice.PERSON,
@@ -60,6 +61,11 @@ _TAKES = {
     QuestionKind.AGENT: AnswerChoice.SEND,
 }
 """The one choice each kind takes, beside leaving it out."""
+
+
+def asked_in(kept: dict[str, Any]) -> Question:
+    """What a question asks, from how it is kept."""
+    return _asked.validate_python(kept)
 
 
 async def reachable(
@@ -177,7 +183,7 @@ async def answer(
     if question.status is not QuestionStatus.OPEN:
         raise _already_answered(question)
 
-    asked = _asked.validate_python(question.asks)
+    asked = asked_in(question.asks)
     await _allow(session, principal, meeting, asked)
     if given.choice is AnswerChoice.LEAVE_OUT:
         question.status, question.answer = QuestionStatus.LEFT_OUT, None
@@ -245,6 +251,17 @@ async def _do(
             return SENT
 
 
+async def picked_card(
+    session: AsyncSession, meeting: Meeting, question: MeetingQuestion
+) -> UUID | None:
+    """The card a question was answered with. ``None`` if it was with none of them,
+    or the card has gone."""
+    if question.status is not QuestionStatus.ANSWERED:
+        return None
+    cards = await _cards(session, meeting, _about(asked_in(question.asks)))
+    return next((task.id for task in cards if task.reference == question.answer), None)
+
+
 async def _allow(
     session: AsyncSession, principal: Principal, meeting: Meeting, asked: Question
 ) -> None:
@@ -271,7 +288,7 @@ async def ask_again(
     if question.status is QuestionStatus.ANSWERED:
         raise _already_answered(question)
     if question.status is QuestionStatus.LEFT_OUT:
-        await _allow(session, principal, meeting, _asked.validate_python(question.asks))
+        await _allow(session, principal, meeting, asked_in(question.asks))
         question.status = QuestionStatus.OPEN
         question.answered_by_id = None
         question.answered_at = None
@@ -330,7 +347,7 @@ async def _read_all(
     session: AsyncSession, meeting: Meeting, found: list[MeetingQuestion]
 ) -> list[MeetingQuestionRead]:
     quoted = await lines.quotes(session, found)
-    asked = {question.id: _asked.validate_python(question.asks) for question in found}
+    asked = {question.id: asked_in(question.asks) for question in found}
     cards = {
         task.id: task
         for task in await _cards(
@@ -344,14 +361,14 @@ async def _read_all(
     )
     came_of = dict(rows.tuples().all())
     people = [MeetingPersonRead.model_validate(person) for person in meeting.people]
+    named = await writing.people_in(
+        session,
+        [part for asks in asked.values() if isinstance(asks, CardQuestion) for part in asks.parts],
+    )
     reads = []
     for question in found:
         asks = asked[question.id]
-        plan = (
-            await writing.planned(session, meeting, asks.parts)
-            if isinstance(asks, CardQuestion)
-            else []
-        )
+        plan = writing.plan(meeting, asks.parts, named) if isinstance(asks, CardQuestion) else []
         reads.append(
             MeetingQuestionRead(
                 id=question.id,

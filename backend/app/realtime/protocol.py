@@ -233,8 +233,10 @@ def answer(
 
 
 FEED_CHANGED = "agent.feed"
-MEETING_CHANGED = "meeting.changed"
 """The event type a new feed line is published as, and the doorbell it rings."""
+
+MEETING_CHANGED = "meeting.changed"
+"""The same, for anything new in a meeting."""
 
 
 CHANGED_MAX = 25

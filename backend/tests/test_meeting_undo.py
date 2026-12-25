@@ -17,11 +17,15 @@ from sqlalchemy import select, update
 
 from app.core.clock import now
 from app.models import Activity, ActivityArchive
+from app.models.task import ChecklistState, TaskChecklistItem
 from app.services import retention
 from app.services.commands.meetings import Part
+from app.services.commands.tasks import ChecklistItemUpdate
+from app.services.tasks import acts
 from tests.conftest import put_members
 from tests.meetings import (
     Room,
+    acting_as,
     assign,
     blocked,
     checklist,
@@ -305,6 +309,50 @@ class TestRefusals:
 
         await _refused(room, await room.undo(change), change, f"Not undone. Aditi K {did} since.")
         assert len((await room.task(ref))["checklist"]) == 1
+
+    @pytest.mark.parametrize("on_a_new_card", [False, True])
+    async def test_a_box_being_ticked_as_undo_is_pressed(
+        self, room: Room, on_a_new_card: bool
+    ) -> None:
+        """Undo waits to see how the tick comes out. Reading past it would delete the
+        box with the tick in it."""
+        made = await _new_card(room) if on_a_new_card else None
+        ref = made["task_reference"] if made else await room.card()
+        box = await _said(room, ref, checklist("Chase finance"))
+        change = made or box
+
+        async with room.database.session() as session:
+            item = await session.scalar(select(TaskChecklistItem))
+            assert item is not None
+            await acts.update_checklist_item(
+                session,
+                await acting_as(room.started_by)(session),
+                item,
+                ChecklistItemUpdate(state=ChecklistState.DONE),
+            )
+            undone = asyncio.create_task(room.undo(change))
+            waited, _ = await asyncio.wait({undone}, timeout=0.5)
+            assert waited == set()
+
+        did = f"changed {ref}" if on_a_new_card else "ticked off 'Chase finance'"
+        await _refused(room, await undone, change, f"Not undone. Dhruva N {did} since.")
+        assert (await room.task(ref))["checklist"][0]["state"] == "done"
+
+    async def test_an_assignee_whose_predecessor_has_left(self, room: Room) -> None:
+        """There is nobody to give it back to, so none of the block goes back."""
+        ref = await room.card(assignee_id=str(room.aditi))
+        change = await _said(room, ref, assign(room.rahul), comment("Rahul has it."))
+        await put_members(room.starter, "ATL", [str(room.rahul)])
+        board = _state(await room.task(ref))
+
+        response = await room.undo(change)
+
+        assert response.status_code == 409, response.text
+        error = response.json()["error"]
+        assert error["message"] == "Not undone. Aditi K is no longer on this project."
+        assert error["reason"] == "assignee_gone"
+        assert _state(await room.task(ref)) == board
+        assert (await room.changes())[0]["status"] == "applied"
 
     async def test_a_value_changed_and_changed_back_is_still_the_one_it_set(
         self, room: Room

@@ -4,20 +4,31 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from collections.abc import Callable
 from datetime import timedelta
+from itertools import count
 from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.principal import Principal
 from app.auth.scopes import Scope
 from app.core.clock import now
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.models import HookDelivery
 from app.services import hooks
-from app.services.commands.meetings import CardChange, NewCard, OwnerQuestion
-from app.services.meetings import hearing
+from app.services.commands.meetings import (
+    CardChange,
+    CardQuestion,
+    CommentPart,
+    NewCard,
+    OwnerQuestion,
+)
+from app.services.meetings import hearing, parts, questions
 from tests.conftest import put_members
 from tests.meetings import (
     Room,
@@ -288,6 +299,33 @@ class TestRefused:
         board = (await room.starter.get("/projects/ATL/tasks")).json()
         assert board["columns"][0]["total"] == 1
 
+    async def test_a_session_that_ends_between_two_changes_stops_there(self, room: Room) -> None:
+        """Its ending is not something the server would not do to the board."""
+        ref = await room.card()
+        heard = await room.hear("One. Two.")
+        assert heard is not None
+        usual, asked = acting_as(room.started_by), count(1)
+
+        async def acting(session: AsyncSession) -> Principal:
+            if next(asked) > 2:
+                raise ConflictError("That voice session is over.")
+            return await usual(session)
+
+        with pytest.raises(ConflictError, match="is over"):
+            await hearing.settle(
+                room.database,
+                acting,
+                heard.line_id,
+                heard.revision,
+                [
+                    await room.change(ref, comment("One.")),
+                    await room.change(ref, comment("Two.")),
+                ],
+            )
+
+        assert [change["status"] for change in await room.changes()] == ["applied"]
+        assert (await room.lines())[0]["state"] == "checking"
+
     async def test_a_session_that_may_only_read_writes_nothing(self, room: Room) -> None:
         reader = acting_as(room.started_by, frozenset({Scope.READ}))
 
@@ -414,6 +452,114 @@ class TestTheSameWordsAgain:
         assert await room.questions() == []
         assert len(await room.changes()) == 1
 
+    @pytest.mark.parametrize("choice", ["person", "leave_out"])
+    async def test_a_name_that_comes_after_the_answer_changes_nothing(
+        self, room: Room, choice: str
+    ) -> None:
+        """The question was settled by somebody, and still says what it asked."""
+        asked = OwnerQuestion(title="Load test")
+        await room.say("Someone should test it.", asked, turn="one")
+        [question] = await room.questions()
+        picked = {"person_id": str(room.aditi)} if choice == "person" else {}
+        answered = room.body(await room.answer(question, choice=choice, **picked))
+        made = len(await room.changes())
+
+        for more in ("Rahul, can you?", "Rahul, can you? Thanks."):
+            await room.say(
+                f"Someone should test it. {more}", new_card("Load test", room.rahul), turn="one"
+            )
+
+        [shown] = await room.questions()
+        assert (shown["status"], shown["text"]) == (answered["status"], question["text"])
+        assert len(await room.changes()) == made
+
+    async def test_naming_the_card_after_it_was_picked_writes_it_once(self, room: Room) -> None:
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        await _which(room, "It works.", first, second)
+        [question] = await room.questions()
+        picked = str(await room.task_id(second))
+        room.body(await room.answer(question, choice="card", task_id=picked))
+
+        for more in ("The second one.", "The second one, I mean."):
+            await room.say(
+                f"It works. {more}", await room.change(second, comment("It works.")), turn="one"
+            )
+
+        assert (await room.task(second))["comment_count"] == 1
+        assert len(await room.changes()) == 1
+        assert (await room.questions())[0]["answer"] == second
+
+    async def test_none_of_these_holds_when_the_card_is_named_later(self, room: Room) -> None:
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        await _which(room, "It works.", first, second)
+        await room.answer((await room.questions())[0], choice="leave_out")
+
+        await room.say(
+            "It works. The second one.",
+            await room.change(second, comment("It works.")),
+            turn="one",
+        )
+
+        assert await room.changes() == []
+        assert (await room.questions())[0]["status"] == "left_out"
+
+    async def test_each_answer_stands_for_the_card_it_picked(self, room: Room) -> None:
+        """Two questions about the same words, and the cards named in the other order."""
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        ids = [await room.task_id(first), await room.task_id(second)]
+        ask = CardQuestion(candidates=ids, parts=[comment("It works.")])
+        await room.say("It works. It works.", ask, ask, turn="one")
+        for question, card in zip(await room.questions(), ids, strict=True):
+            room.body(await room.answer(question, choice="card", task_id=str(card)))
+
+        await room.say(
+            "It works. It works. And a third.",
+            await room.change(second, comment("It works.")),
+            await room.change(first, comment("It works.")),
+            await room.change(first, comment("A third.")),
+            turn="one",
+        )
+
+        assert (await room.task(first))["comment_count"] == 2
+        assert (await room.task(second))["comment_count"] == 1
+
+    async def test_an_answer_does_not_swallow_something_else_about_the_card(
+        self, room: Room
+    ) -> None:
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        await _which(room, "It works.", first, second)
+        picked = str(await room.task_id(first))
+        await room.answer((await room.questions())[0], choice="card", task_id=picked)
+
+        await room.say(
+            "It works. Due on the ninth.",
+            await room.change(first, due(f"{YEAR}-12-09")),
+            turn="one",
+        )
+
+        task = await room.task(first)
+        assert (task["comment_count"], task["due_date"]) == (1, f"{YEAR}-12-09")
+
+    async def test_a_question_left_open_is_still_asked_beside_a_settled_one(
+        self, room: Room
+    ) -> None:
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        ids = [await room.task_id(first), await room.task_id(second)]
+        works = CardQuestion(candidates=ids, parts=[comment("It works.")])
+        late = CardQuestion(candidates=ids, parts=[due(f"{YEAR}-12-09")])
+        await room.say("It works. By the ninth.", works, late, turn="one")
+        await room.answer((await room.questions())[0], choice="card", task_id=str(ids[0]))
+
+        await room.say(
+            "It works. By the ninth. The first.",
+            late,
+            await room.change(first, comment("It works.")),
+            turn="one",
+        )
+
+        assert [question["status"] for question in await room.questions()] == ["answered", "open"]
+        assert (await room.task(first))["comment_count"] == 1
+
     async def test_what_somebody_has_undone_is_not_done_again(self, room: Room) -> None:
         ref = await room.card()
         said = await room.change(ref, comment("It works."))
@@ -484,6 +630,42 @@ async def test_hooks_fire_as_for_any_write_and_again_for_an_undo(room: Room) -> 
     before = await delivered()
     await room.undo((await room.changes())[0])
     assert "task.status_changed" in await added(before)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda: CommentPart.model_validate({"text": ["pineapple"]}),
+        lambda: NewCard.model_validate({"title": "pineapple"}),
+        lambda: CardChange.model_validate(
+            {"task_id": str(uuid4()), "parts": [{"kind": "due_date", "due_date": "pineapple"}]}
+        ),
+        lambda: parts.load([{"kind": "comment", "text": ["pineapple"]}]),
+        lambda: questions.asked_in({"outcome": "new_card", "title": "pineapple"}),
+        lambda: questions.asked_in({"outcome": "owner_question", "title": ["pineapple"]}),
+    ],
+)
+def test_words_that_do_not_fit_are_not_in_the_error(broken: Callable[[], object]) -> None:
+    """AC34: an error is logged as it prints, and logs are kept by other rules."""
+    with pytest.raises(ValidationError) as refused:
+        broken()
+
+    assert "pineapple" not in str(refused.value)
+
+
+async def test_words_the_database_will_not_take_are_not_in_the_error(room: Room) -> None:
+    with pytest.raises(DBAPIError) as refused:
+        await room.hear("pineapple \x00")
+
+    assert "pineapple" not in str(refused.value)
+
+
+async def _which(room: Room, said: str, *refs: str) -> None:
+    await room.say(
+        said,
+        CardQuestion(candidates=[await room.task_id(ref) for ref in refs], parts=[comment(said)]),
+        turn="one",
+    )
 
 
 async def _aditis_meeting(room: Room, *, permissions: list[str] | None = None) -> Room:

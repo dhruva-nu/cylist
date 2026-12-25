@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import Integer, func, select
+from sqlalchemy import ColumnElement, Integer, Select, exists, func, select
 from sqlalchemy import cast as sql_cast
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,7 +28,7 @@ from app.models.meeting import (
     QuestionStatus,
 )
 from app.models.person import Person
-from app.models.project import Project
+from app.models.project import Project, ProjectMember
 from app.realtime.events import MeetingChanged
 from app.services import activity, projects, roles
 from app.services.commands.meetings import MeetingStart
@@ -34,8 +36,18 @@ from app.services.meetings.voice import MeetingVoiceSessions
 from app.services.paging import PageRequest, keyset
 from app.services.readmodels.meetings import MeetingPersonRead, MeetingRead, MeetingStarted
 
+logger = logging.getLogger(__name__)
+
 FORGOTTEN_AFTER = timedelta(hours=12)
 """How long a meeting may stay paused before it is taken to be over."""
+
+LISTENS_FOR = timedelta(hours=1)
+"""The longest a meeting is listened to without being resumed, which is the longest
+a voice session lasts. Its clock counts no further."""
+
+OVERDUE_AFTER = LISTENS_FOR + timedelta(minutes=5)
+"""When a meeting still live has been left that way: the voice session it is heard
+through has been over for minutes, and whoever should have said so has gone."""
 
 
 # --- Finding one ---------------------------------------------------------------
@@ -93,13 +105,23 @@ async def live_for(session: AsyncSession, person_id: UUID) -> Meeting | None:
     """The meeting this person is being listened to in, wherever it is.
 
     There is at most one. Whoever starts any other voice session asks this first.
+    One on a project they have been taken off is not theirs to be told about, and
+    nothing said in it is being written down any more, so it does not count.
     """
     found: Meeting | None = await session.scalar(
         select(Meeting).where(
-            Meeting.started_by_id == person_id, Meeting.phase == MeetingPhase.LIVE
+            Meeting.started_by_id == person_id,
+            Meeting.phase == MeetingPhase.LIVE,
+            _is_on_its_project(person_id),
         )
     )
     return found
+
+
+def _is_on_its_project(person_id: UUID) -> ColumnElement[bool]:
+    return exists().where(
+        ProjectMember.project_id == Meeting.project_id, ProjectMember.person_id == person_id
+    )
 
 
 def provenance(meeting: Meeting) -> Via:
@@ -119,10 +141,11 @@ def listened_ms(meeting: Meeting, at: datetime) -> int:
     """Where the meeting's clock stood at a moment, counting only time listened.
 
     For a moment before listening last stopped it runs backwards from there, which
-    is where words that arrive just after a pause belong. It never goes below zero.
+    is where words that arrive just after a pause belong. It never goes below zero,
+    and a meeting left live counts no more than the hour it can have been heard for.
     """
     if meeting.listening_since is not None:
-        since = _ms(at - meeting.listening_since)
+        since = _ms(min(at - meeting.listening_since, LISTENS_FOR))
     elif meeting.stopped_at is not None and at < meeting.stopped_at:
         since = -_ms(meeting.stopped_at - at)
     else:
@@ -137,6 +160,7 @@ def _ms(span: timedelta) -> int:
 def _stop_listening(meeting: Meeting, at: datetime) -> None:
     if meeting.listening_since is None:
         return
+    at = min(at, meeting.listening_since + LISTENS_FOR)
     meeting.listened_ms = listened_ms(meeting, at)
     meeting.listening_since = None
     meeting.stopped_at = at
@@ -168,7 +192,7 @@ async def start(
     person_id = _somebody(principal)
     people = await projects.require_members(session, project.id, list(dict.fromkeys(data.people)))
     zone = zone_for(data.timezone).key
-    await _refuse_second(session, person_id)
+    await _refuse_second(database, session, voice, person_id)
 
     meeting_id = uuid7()
     connection = await voice.open(
@@ -226,7 +250,7 @@ async def resume(
     person_id = _somebody(principal)
     _only_the_starter(principal, meeting, "resume")
     _refuse_unpaused(meeting)
-    await _refuse_second(session, person_id)
+    await _refuse_second(database, session, voice, person_id)
 
     connection = await voice.open(
         database,
@@ -310,32 +334,74 @@ async def end(
     return await read(session, meeting)
 
 
-async def end_forgotten(session: AsyncSession, *, at: datetime | None = None) -> int:
+async def pause_overdue(database: Database, *, at: datetime | None = None) -> int:
+    """Pause every meeting still live after its voice session must have ended.
+
+    Whoever notices a voice session ending says so (:func:`voice_ended`), unless
+    their process has died. Its meeting would then be live for good: never ended,
+    its words never deleted, and in the way of the next one. Returns how many.
+    """
+    since = (at or now()) - OVERDUE_AFTER
+
+    async def act(session: AsyncSession, meeting: Meeting) -> bool:
+        if meeting.listening_since is None or meeting.listening_since > since:
+            return False
+        await _pause(session, meeting, PauseReason.TIME_LIMIT)
+        return True
+
+    overdue = select(Meeting.id).where(
+        Meeting.phase == MeetingPhase.LIVE, Meeting.listening_since <= since
+    )
+    return await _one_by_one(database, overdue, act)
+
+
+async def end_forgotten(database: Database, *, at: datetime | None = None) -> int:
     """End every meeting that has been paused for twelve hours. Returns how many.
 
     Recorded under whoever started it, since the trail names a person for
-    everything on a project, in a sentence that says it ended itself. Each is
-    looked at again once it is held: one that is resumed at this moment is not
-    forgotten.
+    everything on a project, in a sentence that says it ended itself.
     """
-    moment = at or now()
-    paused_before = moment - FORGOTTEN_AFTER
-    forgotten = await session.scalars(
-        select(Meeting.id).where(
-            Meeting.phase == MeetingPhase.PAUSED, Meeting.paused_at <= paused_before
-        )
+    since = (at or now()) - FORGOTTEN_AFTER
+
+    async def act(session: AsyncSession, meeting: Meeting) -> bool:
+        if meeting.paused_at is None or meeting.paused_at > since:
+            return False
+        await _end(session, _as_the_starter(meeting), meeting, forgotten=True)
+        return True
+
+    forgotten = select(Meeting.id).where(
+        Meeting.phase == MeetingPhase.PAUSED, Meeting.paused_at <= since
     )
-    ended = 0
-    for meeting_id in forgotten.all():
+    return await _one_by_one(database, forgotten, act)
+
+
+async def _one_by_one(
+    database: Database,
+    which: Select[tuple[UUID]],
+    act: Callable[[AsyncSession, Meeting], Awaitable[bool]],
+) -> int:
+    """Do something to each of these meetings nobody is looking after.
+
+    A transaction each, so that no two are held at once and one that fails is
+    tried again next time without keeping the rest. ``act`` is given the meeting
+    held and read again, and says whether it still wanted doing: somebody may
+    have come back to it at this moment.
+    """
+    async with database.session() as session:
+        found = list(await session.scalars(which))
+    done = 0
+    for meeting_id in found:
         try:
-            meeting = await lock(session, meeting_id)
+            async with database.session() as session:
+                done += await act(session, await lock(session, meeting_id))
         except NotFoundError:
             continue
-        if meeting.paused_at is None or meeting.paused_at > paused_before:
-            continue
-        await _end(session, _as_the_starter(meeting), meeting, forgotten=True)
-        ended += 1
-    return ended
+        except Exception:
+            logger.exception(
+                "A meeting left behind could not be stopped",
+                extra={"context": {"meeting_id": str(meeting_id)}},
+            )
+    return done
 
 
 async def delete(
@@ -475,10 +541,43 @@ def _refuse_unpaused(meeting: Meeting) -> None:
         raise _still_listening(meeting)
 
 
-async def _refuse_second(session: AsyncSession, person_id: UUID) -> None:
+async def _refuse_second(
+    database: Database, session: AsyncSession, voice: MeetingVoiceSessions, person_id: UUID
+) -> None:
+    """Refuse somebody who is being listened to in a meeting already.
+
+    Raises:
+        ConflictError: naming the meeting, which is one they can see and stop.
+    """
     live = await live_for(session, person_id)
     if live is not None:
         raise _still_listening(live)
+    # One on a project they have been taken off they can neither see nor stop, so
+    # it is stopped for them.
+    left = await session.scalar(
+        select(Meeting.id).where(
+            Meeting.started_by_id == person_id, Meeting.phase == MeetingPhase.LIVE
+        )
+    )
+    if left is not None:
+        await _let_go(database, voice, left, person_id)
+
+
+async def _let_go(
+    database: Database, voice: MeetingVoiceSessions, meeting_id: UUID, person_id: UUID
+) -> None:
+    """Pause a meeting whose starter is not on its project any more, in a transaction
+    of its own: nothing may be held or unsaved while a voice session is opened."""
+    async with database.session() as session:
+        try:
+            meeting = await lock(session, meeting_id)
+        except NotFoundError:
+            return
+        if meeting.phase is MeetingPhase.LIVE and not await projects.is_member(
+            session, meeting.project_id, person_id
+        ):
+            await _close_voice(session, meeting, voice)
+            await _pause(session, meeting, PauseReason.CONNECTION_LOST)
 
 
 def _still_listening(meeting: Meeting) -> ConflictError:

@@ -19,7 +19,7 @@ from app.services.readmodels.meetings import MeetingPartRead, PartKind
 
 
 class _Stored(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, hide_input_in_errors=True)
 
 
 class Named(_Stored):
@@ -92,7 +92,9 @@ type CardPart = CommentWritten | ChecklistWritten | DueDateSet | AssigneeSet | S
 type Written = CardPart | CardMade
 
 _stored: TypeAdapter[list[Written]] = TypeAdapter(
-    list[Annotated[Written, Field(discriminator="kind")]]
+    list[Annotated[Written, Field(discriminator="kind")]],
+    # Made of what somebody said, and errors are logged.
+    config=ConfigDict(hide_input_in_errors=True),
 )
 
 

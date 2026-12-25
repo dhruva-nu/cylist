@@ -70,6 +70,7 @@ class Reason(StrEnum):
     CHANGED_SINCE = "changed_since"
     LATER_CHANGE_FIRST = "later_change_first"
     CARD_GONE = "card_gone"
+    ASSIGNEE_GONE = "assignee_gone"
 
 
 class AppError(Exception):

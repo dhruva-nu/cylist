@@ -140,6 +140,7 @@ the same block again. Both are ordinary writes by whoever presses them.
 | Comment | Deletes the comment | – |
 | Checklist item | Removes it | It was ticked, renamed or cancelled since |
 | Due date, assignee | Restores the previous value | It is no longer the value this change set |
+| Assignee, when the previous one has left the project | – | Always, with the whole block: "Not undone. Aditi is no longer on this project." |
 | Blocked / active | Restores the previous status, reason and people waited on | The status, reason or people changed since |
 | New card | Deletes the card. This meeting's later changes to it are struck through with it | Anything outside this meeting has touched the card |
 

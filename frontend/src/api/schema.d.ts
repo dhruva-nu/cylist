@@ -13078,7 +13078,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Nothing was undone: somebody has changed the same thing since (`changed_since`), or a later change in this meeting has to be undone first (`later_change_first`). */
+            /** @description Nothing was undone: somebody has changed the same thing since (`changed_since`), a later change in this meeting has to be undone first (`later_change_first`), or whoever the card was assigned to before is no longer on the project (`assignee_gone`). */
             409: {
                 headers: {
                     [name: string]: unknown;

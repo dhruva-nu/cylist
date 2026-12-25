@@ -12,7 +12,7 @@ from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import AfterValidator, Field, StringConstraints, model_validator
+from pydantic import AfterValidator, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models.meeting import TITLE_MAX_LENGTH
 from app.services.commands.base import Command
@@ -94,34 +94,41 @@ class MeetingAnswer(Command):
 # deleting cards are not, so there is nothing to ask for them with.
 
 
-class CommentPart(Command):
+class _Heard(Command):
+    """Something made of what somebody said, which an error must not repeat: errors
+    are logged, and what was said is kept only in the meeting's lines."""
+
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
+class CommentPart(_Heard):
     kind: Literal["comment"] = "comment"
     text: _Said
     """What was said about the card. The meeting's name is put in front of it."""
 
 
-class ChecklistPart(Command):
+class ChecklistPart(_Heard):
     kind: Literal["checklist"] = "checklist"
     title: _Title
 
 
-class DueDatePart(Command):
+class DueDatePart(_Heard):
     kind: Literal["due_date"] = "due_date"
     due_date: date
 
 
-class AssigneePart(Command):
+class AssigneePart(_Heard):
     kind: Literal["assignee"] = "assignee"
     person_id: UUID
 
 
-class BlockedPart(Command):
+class BlockedPart(_Heard):
     kind: Literal["blocked"] = "blocked"
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
     waiting_on: list[UUID] = Field(default_factory=list)
 
 
-class UnblockedPart(Command):
+class UnblockedPart(_Heard):
     kind: Literal["unblocked"] = "unblocked"
 
 
@@ -147,7 +154,7 @@ def _set_once(parts: list[Part]) -> list[Part]:
 Parts = Annotated[list[Part], Field(min_length=1, max_length=20), AfterValidator(_set_once)]
 
 
-class _Outcome(Command):
+class _Outcome(_Heard):
     quote: str | None = None
     """The words in the line this came from, exactly as they are in it. Words that
     are not in it highlight nothing."""

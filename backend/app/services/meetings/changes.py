@@ -250,7 +250,8 @@ async def undo(
     Raises:
         ForbiddenError: if the caller could not have made the change by hand.
         ConflictError: if it no longer stands as it was left, if a later change in
-            the meeting set the same thing, or if nothing was changed to begin with.
+            the meeting set the same thing, if whoever had the card before has left
+            the project, or if nothing was changed to begin with.
     """
     meeting = await meetings.lock(session, change.meeting_id)
     change = await _read_again(session, change.id)
@@ -277,6 +278,7 @@ async def retract(
 
     task = await _card_of(session, meeting, change)
     if task is not None:
+        await writing.lock_checklist(session, task)
         # The card being gone is not a refusal: there is nothing of the block left
         # on it to take back.
         if change.is_new_card:
@@ -292,6 +294,14 @@ async def retract(
                 did = await since.moved_on(session, task, part, standing)
                 if did is not None:
                     raise since.refusal("Not undone", did, change)
+            left = await writing.nobody_to_return_to(session, task, on_card)
+            if left is not None:
+                raise ConflictError(
+                    f"Not undone. {left.name} is no longer on this project.",
+                    details={"change_id": str(change.id), "person_id": str(left.id)},
+                    log_message=f"Meeting change {change.id}: its former assignee has left.",
+                    reason=Reason.ASSIGNEE_GONE,
+                )
             await writing.take_back(session, principal, task, on_card)
 
     undone = [change]
@@ -334,6 +344,7 @@ async def amend_card(
     task = await _card_of(session, meeting, change)
     if task is None:
         raise _card_gone(change, "Its card has been deleted.")
+    await writing.lock_checklist(session, task)
     touched = await since.touched_by_others(session, meeting, task)
     if touched is not None:
         raise since.refusal("Not changed", touched, change)

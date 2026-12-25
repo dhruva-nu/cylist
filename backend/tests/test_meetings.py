@@ -15,14 +15,18 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.principal import Principal
+from app.config import Settings
 from app.core.clock import now
 from app.db import Database
+from app.main import create_app
 from app.models import Activity, Meeting, MeetingChange, MeetingLine, PauseReason, Person
 from app.services import activity
 from app.services.commands.meetings import OwnerQuestion
 from app.services.meetings import meetings
-from tests.conftest import INVITEE_PASSWORD, bootstrap_sign_in, client_on, open_account
+from tests.conftest import INVITEE_PASSWORD, bootstrap_sign_in, client_on, open_account, put_members
 from tests.meetings import PretendVoice, Room, comment, new_card
 from tests.test_realtime import cookie_of
 from tests.ws import RECEIVE_TIMEOUT, WebSocketSession, connect
@@ -290,10 +294,10 @@ class TestEnding:
     async def test_one_paused_for_twelve_hours_ends_itself(self, room: Room) -> None:
         await room.starter.post(f"/meetings/{room.meeting_id}/pause")
 
-        async with room.database.session() as session:
-            early = await meetings.end_forgotten(session, at=now() + timedelta(hours=11))
-        async with room.database.session() as session:
-            late = await meetings.end_forgotten(session, at=now() + timedelta(hours=12, minutes=1))
+        early = await meetings.end_forgotten(room.database, at=now() + timedelta(hours=11))
+        late = await meetings.end_forgotten(
+            room.database, at=now() + timedelta(hours=12, minutes=1)
+        )
 
         assert (early, late) == (0, 1)
         assert (await room.meeting())["phase"] == "ended"
@@ -302,8 +306,141 @@ class TestEnding:
         assert feed[0]["actor_label"] == "Dhruva N"
 
     async def test_a_live_one_is_never_forgotten(self, room: Room) -> None:
+        assert await meetings.end_forgotten(room.database, at=now() + timedelta(days=9)) == 0
+
+    async def test_one_that_cannot_be_ended_does_not_keep_the_rest(
+        self, room: Room, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        hers = await room.run_by_the_member("Aditi's sync")
+        for meeting in (room, hers):
+            await meeting.starter.post(f"/meetings/{meeting.meeting_id}/pause")
+        real = meetings._end
+
+        async def stuck(
+            session: AsyncSession, principal: Principal, meeting: Meeting, *, forgotten: bool
+        ) -> None:
+            if meeting.id == room.meeting_id:
+                raise RuntimeError("no")
+            await real(session, principal, meeting, forgotten=forgotten)
+
+        monkeypatch.setattr(meetings, "_end", stuck)
+        ended = await meetings.end_forgotten(room.database, at=now() + timedelta(hours=13))
+
+        assert ended == 1
+        assert (await hers.meeting())["phase"] == "ended"
+        assert (await room.meeting())["phase"] == "paused"
+
+
+class TestLeftListening:
+    """A process that dies says nothing, and its meeting would be live for good."""
+
+    async def test_one_past_the_hour_is_paused_with_an_hour_on_its_clock(self, room: Room) -> None:
+        await _rewind(room.database, room.meeting_id, timedelta(days=26))
+
+        assert await meetings.pause_overdue(room.database) == 1
+
+        meeting = await room.meeting()
+        assert (meeting["phase"], meeting["pause_reason"]) == ("paused", "time_limit")
+        assert meeting["listened_ms"] == 3600 * SECOND
+        assert await meetings.pause_overdue(room.database) == 0
+
+    async def test_one_that_is_only_just_past_it_is_left_to_the_voice_service(
+        self, room: Room
+    ) -> None:
+        await _rewind(room.database, room.meeting_id, timedelta(minutes=62))
+
+        assert await meetings.pause_overdue(room.database) == 0
+        assert (await room.meeting())["phase"] == "live"
+
+    async def test_one_resumed_since_it_was_noticed_is_let_be(
+        self, room: Room, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        await _rewind(room.database, room.meeting_id, timedelta(hours=2))
+        real = meetings.lock
+
+        async def after_a_resume(session: AsyncSession, meeting_id: UUID) -> Meeting:
+            monkeypatch.setattr(meetings, "lock", real)
+            await room.starter.post(f"/meetings/{meeting_id}/pause")
+            await room.starter.post(f"/meetings/{meeting_id}/resume")
+            return await real(session, meeting_id)
+
+        monkeypatch.setattr(meetings, "lock", after_a_resume)
+
+        assert await meetings.pause_overdue(room.database) == 0
+        assert (await room.meeting())["phase"] == "live"
+
+    @pytest.mark.parametrize("act", ["pause", "end"])
+    async def test_it_can_still_be_stopped_by_hand(self, room: Room, act: str) -> None:
+        await _rewind(room.database, room.meeting_id, timedelta(days=26))
+
+        stopped = room.body(await room.starter.post(f"/meetings/{room.meeting_id}/{act}"))
+
+        assert stopped["listened_ms"] == 3600 * SECOND
+
+
+async def test_a_running_app_sees_to_both(room: Room, settings: Settings) -> None:
+    """The one left live, and the one paused and walked away from."""
+    hers = await room.run_by_the_member("Aditi's sync")
+    await hers.starter.post(f"/meetings/{hers.meeting_id}/pause")
+    await _rewind(room.database, room.meeting_id, timedelta(hours=2))
+    async with room.database.session() as session:
+        await session.execute(
+            update(Meeting)
+            .where(Meeting.id == hers.meeting_id)
+            .values(paused_at=now() - timedelta(hours=13))
+        )
+
+    async def phases() -> tuple[str, str]:
+        return (await room.meeting())["phase"], (await hers.meeting())["phase"]
+
+    running = create_app(settings.model_copy(update={"agent_reap_every_seconds": 0.2}))
+    async with running.router.lifespan_context(running):
+        for _ in range(200):
+            if await phases() == ("paused", "ended"):
+                break
+            await asyncio.sleep(0.05)
+
+    assert await phases() == ("paused", "ended")
+
+
+class TestTakenOffTheProject:
+    async def _removed(self, room: Room) -> Room:
+        """Aditi's live meeting, on a project she is not on any more. She is on another."""
+        hers = await room.run_by_the_member("Aditi's sync")
+        other = await room.starter.post("/projects", json={"key": "OTH", "name": "Other"})
+        assert other.status_code == 201, other.text
+        await put_members(room.starter, "OTH", [str(room.aditi)])
+        await put_members(room.starter, "ATL", [])
+        return hers
+
+    async def test_they_can_start_elsewhere_at_once(self, room: Room) -> None:
+        hers = await self._removed(room)
+        through = room.voice.opened[-1]
+
+        started = await room.member.post("/projects/OTH/meetings", json={"title": "New"})
+
+        assert started.status_code == 201, started.text
+        assert room.voice.closed == [through]
+        left = room.body(await room.starter.get(f"/meetings/{hers.meeting_id}"))
+        assert (left["phase"], left["pause_reason"]) == ("paused", "connection_lost")
+
+    async def test_and_resume_elsewhere(self, room: Room) -> None:
+        other = await room.starter.post("/projects", json={"key": "OTH", "name": "Other"})
+        assert other.status_code == 201, other.text
+        await put_members(room.starter, "OTH", [str(room.aditi)])
+        begun = await room.member.post("/projects/OTH/meetings", json={"title": "New"})
+        waiting = begun.json()["meeting"]["id"]
+        await room.member.post(f"/meetings/{waiting}/pause")
+        await room.run_by_the_member("Aditi's sync")
+        await put_members(room.starter, "ATL", [])
+
+        assert (await room.member.post(f"/meetings/{waiting}/resume")).status_code == 200
+
+    async def test_nothing_else_is_told_of_it(self, room: Room) -> None:
+        await self._removed(room)
+
         async with room.database.session() as session:
-            assert await meetings.end_forgotten(session, at=now() + timedelta(days=9)) == 0
+            assert await meetings.live_for(session, room.aditi) is None
 
 
 class TestWhoMay:

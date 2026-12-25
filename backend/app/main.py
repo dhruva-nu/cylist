@@ -200,8 +200,9 @@ async def _reap_forever(app: FastAPI) -> None:
     """End open rows that have gone quiet and hold no socket.
 
     Also closes the prompts nothing else will — see
-    :func:`app.services.agent_prompts.sweep` — and ends the meetings nobody came
-    back to: :func:`app.services.meetings.meetings.end_forgotten`.
+    :func:`app.services.agent_prompts.sweep` — and stops the meetings nobody is
+    looking after: :func:`app.services.meetings.meetings.pause_overdue` and
+    :func:`app.services.meetings.meetings.end_forgotten`.
 
     The backstop for a client that reports over HTTP and then dies, and for a
     session whose socket went down with its process: a socket closing says so
@@ -233,8 +234,11 @@ async def _reap_forever(app: FastAPI) -> None:
                 # Questions and permissions whose time ran out with nobody
                 # looking, and questions whose tool is no longer polling.
                 await agent_prompts.sweep(session)
-                # Meetings somebody paused and walked away from.
-                await meetings.end_forgotten(session)
+            # Meetings a dead process left live, and ones somebody paused and walked
+            # away from. After the lease has been let go of, because each is a
+            # transaction of its own: another process doing the same finds it done.
+            await meetings.pause_overdue(app.state.database)
+            await meetings.end_forgotten(app.state.database)
             # After a pass that did the work, not one that found the lease
             # taken: the timestamp is for noticing that reaping has stopped.
             prometheus: Prometheus | None = app.state.prometheus

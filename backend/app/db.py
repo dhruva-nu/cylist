@@ -183,6 +183,9 @@ class Database:
         self._engine: AsyncEngine = create_async_engine(
             url,
             echo=echo,
+            # A statement that fails is logged as it prints, and would print what it
+            # was writing: a comment, a password, what somebody said in a meeting.
+            hide_parameters=True,
             pool_pre_ping=True,  # survive a Postgres restart without a failed request
             pool_size=pool_size,
             max_overflow=max_overflow,
