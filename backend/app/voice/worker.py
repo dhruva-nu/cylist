@@ -1,0 +1,163 @@
+"""The voice worker's process: ``python -m app.voice.worker``.
+
+It accepts nothing and listens on no port. It dials out to Voqalize's relay
+with the agent's key and is handed this deployment's calls over that one
+connection. **Run one of it**: which of two would be handed a call is not
+something Voqalize says.
+
+Exits 1 when the relay turns the key away or it has no keys to run with, which
+is for a person to fix; a dropped connection it re-dials by itself. On SIGTERM
+it takes no more calls, ends the ones it has, telling each page why, and goes.
+
+It proves it is alive by touching :data:`HEARTBEAT_FILE`, from the same event
+loop the calls run on, so a worker stuck in one of them looks as dead as it is.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import sys
+import tempfile
+from collections.abc import Callable
+from contextlib import suppress
+from pathlib import Path
+from typing import Final
+
+from voqalize.sdk import serve
+
+from app.config import Settings, get_settings
+from app.core.logging import configure_logging
+from app.db import Database
+from app.models.voice import VoiceKind
+from app.realtime.bus import Bus
+from app.realtime.events import Event, HooksQueued, PushQueued
+from app.realtime.hub import Hub
+from app.services import consequences
+from app.voice.calls import Calls
+from app.voice.listening import Unheard
+from app.voice.voqalize.board import BoardBrain
+from app.voice.voqalize.meeting import MeetingBrain
+from app.voice.voqalize.sdk_logging import forward_sdk_logs
+from app.voice.voqalize.switchboard import BrainFor, Switchboard
+
+logger = logging.getLogger(__name__)
+
+VERSION: Final = "cylist"
+"""What the relay calls this brain in its own logs."""
+
+HEARTBEAT_FILE: Final = Path(tempfile.gettempdir()) / "cylist-voice-worker.alive"
+HEARTBEAT_EVERY_SECONDS: Final = 10.0
+
+GOODBYE_SECONDS: Final = 2.0
+"""How long a notice and a hang-up get to leave before the connection closes."""
+
+BRAINS: Final[dict[VoiceKind, BrainFor]] = {
+    VoiceKind.BOARD: BoardBrain,
+    VoiceKind.MEETING: lambda call: MeetingBrain(call, Unheard),
+}
+"""Which brain answers which kind of session."""
+
+
+async def run(settings: Settings, stop: asyncio.Event) -> int:
+    """Answer calls until ``stop`` is set or the relay will not have us.
+
+    Returns the exit status.
+    """
+    database = Database.configured(settings)
+    bus = Bus(Hub())
+    database.publish_to(_publisher(bus))
+    consequences.subscribe_all()
+    calls = Calls(database)
+
+    relay = asyncio.create_task(
+        serve(
+            lambda: Switchboard(calls, BRAINS),
+            version=VERSION,
+            cortex_url=settings.voqalize_cortex_url,
+            api_key=settings.voqalize_api_key,
+        ),
+        name="cylist-voice-relay",
+    )
+    stopping = asyncio.create_task(stop.wait(), name="cylist-voice-stop")
+    background = [
+        asyncio.create_task(bus.run(settings.database_url), name="cylist-bus"),
+        asyncio.create_task(calls.watch(), name="cylist-voice-watch"),
+        asyncio.create_task(_beat(), name="cylist-voice-heartbeat"),
+    ]
+    logger.info("Voice worker started", extra={"context": {"model": settings.voice_model}})
+    try:
+        await asyncio.wait({relay, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        if relay.done():
+            _log_relay_end(relay)
+            return 1
+        held = len(calls)
+        await calls.stop()
+        if held:
+            await asyncio.sleep(GOODBYE_SECONDS)
+        return 0
+    finally:
+        for task in (relay, stopping, *background):
+            task.cancel()
+        # The relay's cancellation closes every call still open, which writes
+        # to the database, so the pool goes last.
+        await asyncio.gather(relay, stopping, *background, return_exceptions=True)
+        await database.dispose()
+        HEARTBEAT_FILE.unlink(missing_ok=True)
+        logger.info("Voice worker stopped")
+
+
+def _publisher(bus: Bus) -> Callable[[Event], None]:
+    """Where this process's commits are told: to the boards, through the app.
+
+    Hook deliveries and pushes are each sent by a loop the app runs and this
+    process does not. A delivery is a row, which the app's courier finds on
+    its next look, seconds later. A push is not: it is let go here, and the
+    agent's next report sends one that is up to date.
+    """
+
+    def publish(event: Event) -> None:
+        if not isinstance(event, HooksQueued | PushQueued):
+            bus.publish(event)
+
+    return publish
+
+
+async def _beat() -> None:
+    while True:
+        HEARTBEAT_FILE.touch()
+        await asyncio.sleep(HEARTBEAT_EVERY_SECONDS)
+
+
+def _log_relay_end(relay: asyncio.Task[None]) -> None:
+    """Say why the relay let go. Its exceptions name a status, never the key."""
+    error = None if relay.cancelled() else relay.exception()
+    logger.error(
+        "The voice relay closed for good",
+        extra={"context": {"error": type(error).__name__ if error else None, "said": str(error)}},
+    )
+
+
+async def _main(settings: Settings) -> int:
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for wanted in (signal.SIGTERM, signal.SIGINT):
+        loop.add_signal_handler(wanted, stop.set)
+    return await run(settings, stop)
+
+
+def main() -> int:
+    settings = get_settings()
+    configure_logging(settings)
+    forward_sdk_logs()
+    if not settings.voice_enabled:
+        logger.error("Voice is off: set all four of its keys to run the voice worker")
+        return 1
+    with suppress(KeyboardInterrupt):
+        return asyncio.run(_main(settings))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

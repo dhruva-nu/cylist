@@ -1,0 +1,531 @@
+"""The voice worker, with a stand-in for Voqalize on the other end of the line.
+
+The stand-in is the SDK's own: it speaks the real wire to a real socket, so
+what these say about a call is what a call does, short of the audio.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import signal
+import sys
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
+from datetime import timedelta
+from http import HTTPStatus
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import pytest
+from loguru import logger as loguru_logger
+from sqlalchemy import func, select, update
+from voqalize.conformance.driver import VoqalizeDriver
+from voqalize.conformance.host import brain_server
+from voqalize.conformance.wire_voqalize import DirectConnection
+from voqalize.sdk import Brain, Session, Speech, SpeechStart, UserMessage
+from voqalize.sdk.wire import WIRE_VERSION, EndFrame, SessionStartFrame
+from voqalize.sdk.wire.serializer import WireSerializer
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.http11 import Request, Response
+
+from app.auth.tokens import hash_token
+from app.config import Settings
+from app.core.clock import now
+from app.db import Database
+from app.models.api_token import ApiToken, TokenKind
+from app.models.person import Person, PersonKind
+from app.models.voice import VoiceEndReason, VoiceKind, VoiceSession
+from app.voice import calls as calls_module
+from app.voice.calls import CallOverError, Calls, OpenCall
+from app.voice.voqalize.board import NOT_YET, BoardBrain
+from app.voice.voqalize.meeting import MeetingBrain
+from app.voice.voqalize.sdk_logging import forward_sdk_logs
+from app.voice.voqalize.switchboard import BrainFor, Switchboard
+from tests.voice import API_KEY, GEMINI_KEY
+
+SECRET_WORDS = "we are letting Rahul go on Tuesday"
+
+
+@pytest.fixture
+async def person_id(database: Database) -> UUID:
+    async with database.session() as session:
+        person = Person(
+            name="Dhruva N", kind=PersonKind.TEAM, title="", responsibilities="", colour="#000000"
+        )
+        session.add(person)
+        await session.flush()
+        return person.id
+
+
+async def open_session(
+    database: Database, person_id: UUID, kind: VoiceKind = VoiceKind.BOARD
+) -> VoiceSession:
+    """A session as the app leaves it for the worker: asked for, not yet answered."""
+    async with database.session() as session:
+        token = ApiToken(
+            name="Web session",
+            kind=TokenKind.SESSION,
+            token_hash=hash_token(str(uuid4())),
+            scopes=["read", "write"],
+            person_id=person_id,
+        )
+        session.add(token)
+        await session.flush()
+        row = VoiceSession(
+            person_id=person_id,
+            token_id=token.id,
+            kind=kind,
+            meeting_id=uuid4() if kind is VoiceKind.MEETING else None,
+            voqalize_session_id=str(uuid4()),
+            scopes=["read", "write"],
+            tz="Asia/Kolkata",
+        )
+        session.add(row)
+        return row
+
+
+async def end_reason(database: Database, row: VoiceSession) -> VoiceEndReason | None:
+    async with database.session() as session:
+        return await session.scalar(
+            select(VoiceSession.end_reason).where(VoiceSession.id == row.id)
+        )
+
+
+async def until(true: Callable[[], Awaitable[bool]]) -> None:
+    """Wait for something another task does, for up to five seconds."""
+    for _ in range(250):
+        if await true():
+            return
+        await asyncio.sleep(0.02)
+    pytest.fail("it never happened")
+
+
+class Notebook:
+    """A listener that keeps what it hears, for the test to read."""
+
+    def __init__(self) -> None:
+        self.lines: list[tuple[int, str]] = []
+        self.finished = False
+
+    def heard(self, ordinal: int, text: str) -> None:
+        self.lines.append((ordinal, text))
+
+    async def finish(self) -> None:
+        self.finished = True
+
+
+class Worker:
+    """The brains of a worker, on a socket the stand-in can dial."""
+
+    def __init__(self, database: Database) -> None:
+        self.calls = Calls(database)
+        self.notebook = Notebook()
+        self.brains: Mapping[VoiceKind, BrainFor] = {
+            VoiceKind.BOARD: BoardBrain,
+            VoiceKind.MEETING: lambda call: MeetingBrain(call, lambda _: self.notebook),
+        }
+
+    @asynccontextmanager
+    async def call(
+        self, voqalize_session_id: str, init: dict[str, object], *, greeting: float = 0.2
+    ) -> AsyncIterator[VoqalizeDriver]:
+        async with brain_server(
+            lambda: Switchboard(self.calls, self.brains), allow_unverified=True
+        ) as server:
+            driver = VoqalizeDriver(
+                DirectConnection(server.url, voqalize_session_id, token=None),
+                session_id=voqalize_session_id,
+            )
+            await driver.open()
+            try:
+                assert await driver.start_session(init=init, greeting_timeout=greeting) is None
+                yield driver
+            finally:
+                await driver.aclose()
+
+    @asynccontextmanager
+    async def answering(self, row: VoiceSession) -> AsyncIterator[VoqalizeDriver]:
+        assert row.voqalize_session_id is not None
+        init: dict[str, object] = {"voice_session_id": str(row.id)}
+        async with self.call(row.voqalize_session_id, init) as driver:
+            yield driver
+
+
+@pytest.fixture
+def worker(database: Database) -> Worker:
+    return Worker(database)
+
+
+def hung_up(driver: VoqalizeDriver) -> bool:
+    return any(isinstance(entry.frame, EndFrame) for entry in driver.log)
+
+
+async def until_hung_up(driver: VoqalizeDriver) -> list[str]:
+    """Wait for the hang-up; the notices that came before it."""
+
+    async def ended() -> bool:
+        return hung_up(driver)
+
+    await until(ended)
+    assert all(command["command"] == "notice" for command in driver.ui_commands)
+    return [command["payload"]["code"] for command in driver.ui_commands]
+
+
+class TestABoardCall:
+    async def test_is_answered_aloud_and_closed_when_the_page_goes(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id)
+        async with worker.answering(row) as driver:
+            assert (await driver.user_says("What is blocked?")).text == NOT_YET
+            assert len(worker.calls) == 1
+            await driver.end_session()
+
+        async def closed() -> bool:
+            return await end_reason(database, row) is VoiceEndReason.CLOSED
+
+        await until(closed)
+        assert len(worker.calls) == 0
+
+    async def test_ends_after_two_minutes_of_nobody_speaking(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id)
+        async with worker.answering(row) as driver:
+            await driver.user_idle(timeout=0.3)
+            assert await until_hung_up(driver) == ["idle"]
+        assert await end_reason(database, row) is VoiceEndReason.IDLE
+
+
+class TestAMeeting:
+    async def test_hears_everything_and_says_nothing(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id, VoiceKind.MEETING)
+        async with worker.answering(row) as driver:
+            for words in ("Rahul will take the load test.", "By Tuesday."):
+                await driver.user_says(words, timeout=0.1)
+            await driver.user_idle(timeout=0.1)
+
+            assert worker.notebook.lines == [
+                (1, "Rahul will take the load test."),
+                (2, "By Tuesday."),
+            ]
+            assert not any(turn.units for turn in driver.turns.values())
+            assert not hung_up(driver)
+            await driver.end_session()
+
+        async def finished() -> bool:
+            return worker.notebook.finished
+
+        await until(finished)
+
+
+class TestWhoIsAnswered:
+    @pytest.mark.parametrize("init", [{}, {"voice_session_id": "x"}, {"voice_session_id": 7}, None])
+    async def test_a_call_that_names_no_session_is_hung_up_on(
+        self, worker: Worker, init: dict[str, object] | None
+    ) -> None:
+        unknown: dict[str, object] = {"voice_session_id": str(uuid4())}
+        async with worker.call(str(uuid4()), unknown if init is None else init) as driver:
+            assert await until_hung_up(driver) == []
+            # Said nothing about why, and says nothing to whoever is there.
+            assert driver.errors == []
+            assert (await driver.user_says("Hello?", timeout=0.1)).units == []
+            await driver.user_idle(timeout=0.1)
+        assert len(worker.calls) == 0
+
+    async def test_an_ended_session_is_hung_up_on(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id)
+        async with database.session() as session:
+            await session.execute(
+                update(VoiceSession).values(ended_at=now(), end_reason=VoiceEndReason.USER)
+            )
+        async with worker.answering(row) as driver:
+            assert await until_hung_up(driver) == []
+        assert await end_reason(database, row) is VoiceEndReason.USER
+
+    async def test_another_call_naming_a_live_session_is_hung_up_on(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        """Knowing a session's id is not being the call it was started for."""
+        row = await open_session(database, person_id)
+        async with worker.call(str(uuid4()), {"voice_session_id": str(row.id)}) as driver:
+            assert await until_hung_up(driver) == []
+        assert await end_reason(database, row) is None
+
+
+class TestEndingACallFromElsewhere:
+    async def _end(self, database: Database, how: VoiceEndReason) -> None:
+        async with database.session() as session:
+            if how is VoiceEndReason.SIGNED_OUT:
+                await session.execute(update(ApiToken).values(revoked_at=func.now()))
+            else:
+                await session.execute(update(VoiceSession).values(ended_at=now(), end_reason=how))
+
+    @pytest.mark.parametrize(
+        "how", [VoiceEndReason.REPLACED, VoiceEndReason.USER, VoiceEndReason.SIGNED_OUT]
+    )
+    async def test_is_noticed_and_the_page_told_why(
+        self, database: Database, person_id: UUID, worker: Worker, how: VoiceEndReason
+    ) -> None:
+        row = await open_session(database, person_id)
+        watching = asyncio.create_task(worker.calls.watch())
+        try:
+            async with worker.answering(row) as driver:
+                await self._end(database, how)
+                assert await until_hung_up(driver) == [how.value]
+        finally:
+            watching.cancel()
+        assert await end_reason(database, row) is how
+
+    async def test_a_brain_at_work_can_do_nothing_more(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        """Felt at once by the next operation, not at the next look."""
+        row = await open_session(database, person_id)
+        assert row.voqalize_session_id is not None
+        call = await worker.calls.take(row.id, row.voqalize_session_id, Deaf())
+        assert call is not None
+        async with call.acting() as (_, principal):
+            assert principal.person_id == person_id
+
+        await self._end(database, VoiceEndReason.SIGNED_OUT)
+
+        with pytest.raises(CallOverError):
+            async with call.acting():
+                pytest.fail("acted after signing out")
+
+
+class Deaf:
+    """A line that only remembers what it was told."""
+
+    def __init__(self) -> None:
+        self.said: list[str] = []
+
+    def notice(self, code: str) -> None:
+        self.said.append(code)
+
+    def hang_up(self) -> None:
+        self.said.append("(hung up)")
+
+
+class TestTheHour:
+    async def test_warns_five_minutes_before_and_ends_just_short_of_it(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id)
+        assert row.voqalize_session_id is not None
+        line = Deaf()
+        assert await worker.calls.take(row.id, row.voqalize_session_id, line) is not None
+        began = row.started_at
+
+        await worker.calls.look(began + timedelta(minutes=54, seconds=59))
+        assert line.said == []
+        for _ in range(2):
+            await worker.calls.look(began + timedelta(minutes=55))
+        assert line.said == ["stops_soon"]
+        await worker.calls.look(began + calls_module.LIMIT - calls_module.LIMIT_MARGIN)
+        assert line.said == ["stops_soon", "limit", "(hung up)"]
+        assert await end_reason(database, row) is VoiceEndReason.LIMIT
+
+
+class TestStopping:
+    async def test_ends_its_calls_and_takes_no_more(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        row = await open_session(database, person_id)
+        assert row.voqalize_session_id is not None
+        line = Deaf()
+        await worker.calls.take(row.id, row.voqalize_session_id, line)
+
+        await worker.calls.stop()
+
+        assert line.said == ["worker_stopped", "(hung up)"]
+        assert await end_reason(database, row) is VoiceEndReason.WORKER_STOPPED
+        late = await open_session(database, person_id)
+        assert late.voqalize_session_id is not None
+        assert await worker.calls.take(late.id, late.voqalize_session_id, Deaf()) is None
+        assert await end_reason(database, late) is VoiceEndReason.WORKER_STOPPED
+
+
+class TestTheLog:
+    @pytest.fixture(autouse=True)
+    def _forwarding(self) -> object:
+        forward_sdk_logs()
+        yield
+        loguru_logger.remove()
+
+    async def test_has_no_words_in_it_even_when_a_brain_breaks(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        caplog: pytest.LogCaptureFixture,
+        capfd: pytest.CaptureFixture[str],
+    ) -> None:
+        class Breaks(Brain):
+            def __init__(self, _: OpenCall) -> None:
+                pass
+
+            def on_user_message(
+                self, session: Session, msg: UserMessage
+            ) -> AsyncGenerator[Speech, None]:
+                return self._break(msg)
+
+            async def _break(self, msg: UserMessage) -> AsyncGenerator[Speech, None]:
+                yield SpeechStart()
+                raise ValueError(f"cannot understand {msg.text}")
+
+        worker.brains = {VoiceKind.BOARD: Breaks}
+        row = await open_session(database, person_id)
+        with caplog.at_level(logging.DEBUG):
+            async with worker.answering(row) as driver:
+                await driver.user_says(SECRET_WORDS, timeout=0.2)
+
+        logged = "\n".join(f"{record.getMessage()} {record.__dict__}" for record in caplog.records)
+        assert "turn failed" in logged
+        assert "ValueError at" in logged
+        assert SECRET_WORDS not in logged + "".join(capfd.readouterr())
+
+    def test_withholds_the_text_of_lines_that_may_quote_somebody(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def from_module(name: str, function: str) -> None:
+            loguru_logger.patch(lambda record: record.update(name=name, function=function)).warning(
+                SECRET_WORDS
+            )
+
+        with caplog.at_level(logging.DEBUG):
+            from_module("voqalize.sdk.voice", "_run_tool")
+            from_module("voqalize.sdk.app_events", "parse")
+            from_module("voqalize.sdk.voice", "_log_turn")
+
+        texts = [record.getMessage() for record in caplog.records]
+        assert [SECRET_WORDS in text for text in texts] == [False, False, True]
+        assert "voqalize.sdk.voice._run_tool" in texts[0]
+
+
+class Relay:
+    """The far end of the worker's own connection, for the process test."""
+
+    def __init__(self, status: HTTPStatus | None = None) -> None:
+        self.refuse_with = status
+        self.authorization: str | None = None
+        self.connected: asyncio.Future[ServerConnection] = asyncio.Future()
+
+    def check(self, connection: ServerConnection, request: Request) -> Response | None:
+        self.authorization = request.headers.get("Authorization")
+        if self.refuse_with is None:
+            return None
+        return connection.respond(self.refuse_with, "no")
+
+    async def hold(self, connection: ServerConnection) -> None:
+        self.connected.set_result(connection)
+        await connection.wait_closed()
+
+
+class TestTheProcess:
+    """``python -m app.voice.worker``, as a deployment runs it."""
+
+    @asynccontextmanager
+    async def _running(
+        self, settings: Settings, tmp_path: Path, relay: Relay, **without: str
+    ) -> AsyncIterator[asyncio.subprocess.Process]:
+        async with serve(relay.hold, "127.0.0.1", 0, process_request=relay.check) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            environment = {
+                **{k: v for k, v in os.environ.items() if not k.startswith("CYLIST_")},
+                "TMPDIR": str(tmp_path),
+                "CYLIST_DATABASE_URL": settings.database_url,
+                "CYLIST_LOG_FORMAT": "json",
+                "CYLIST_LOG_LEVEL": "DEBUG",
+                "CYLIST_VOQALIZE_API_KEY": API_KEY,
+                "CYLIST_VOQALIZE_AGENT_ID": "agent-for-tests",
+                "CYLIST_VOQALIZE_CORTEX_URL": f"ws://127.0.0.1:{port}/agent",
+                "CYLIST_GEMINI_API_KEY": GEMINI_KEY,
+                **without,
+            }
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-m",
+                "app.voice.worker",
+                cwd=Path(__file__).parents[1],
+                env=environment,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            try:
+                yield process
+            finally:
+                if process.returncode is None:
+                    process.kill()
+                    await process.communicate()
+
+    async def _finished(self, process: asyncio.subprocess.Process) -> tuple[int | None, str]:
+        async with asyncio.timeout(20):
+            _, log = await process.communicate()
+        for line in log.decode().splitlines():
+            json.loads(line)  # everything it says goes through our formatter
+        return process.returncode, log.decode()
+
+    async def test_answers_a_call_and_leaves_cleanly_on_sigterm(
+        self, settings: Settings, database: Database, person_id: UUID, tmp_path: Path
+    ) -> None:
+        row = await open_session(database, person_id)
+        assert row.voqalize_session_id is not None
+        relay = Relay()
+        async with self._running(settings, tmp_path, relay) as process:
+            async with asyncio.timeout(20):
+                connection = await relay.connected
+            start = await WireSerializer().serialize(
+                SessionStartFrame(
+                    session_id=row.voqalize_session_id,
+                    turn_id=1,
+                    init={"voice_session_id": str(row.id)},
+                    wire_version=WIRE_VERSION,
+                    capabilities=frozenset(),
+                )
+            )
+            await connection.send(UUID(row.voqalize_session_id).bytes + start)
+
+            async def answered() -> bool:
+                async with database.session() as session:
+                    return await session.scalar(select(VoiceSession.seen_at)) is not None
+
+            await until(answered)
+            assert (tmp_path / "cylist-voice-worker.alive").exists()
+
+            process.send_signal(signal.SIGTERM)
+            status, log = await self._finished(process)
+
+        assert status == 0, log
+        assert await end_reason(database, row) is VoiceEndReason.WORKER_STOPPED
+        assert not (tmp_path / "cylist-voice-worker.alive").exists()
+        assert relay.authorization == f"Bearer {API_KEY}"
+        assert API_KEY not in log
+        assert GEMINI_KEY not in log
+
+    async def test_gives_up_when_the_relay_refuses_its_key(
+        self, settings: Settings, database: Database, tmp_path: Path
+    ) -> None:
+        relay = Relay(HTTPStatus.UNAUTHORIZED)
+        async with self._running(settings, tmp_path, relay) as process:
+            status, log = await self._finished(process)
+
+        assert status == 1
+        assert "AuthRejected" in log
+        assert API_KEY not in log
+
+    async def test_will_not_run_with_voice_off(self, settings: Settings, tmp_path: Path) -> None:
+        relay = Relay()
+        async with self._running(settings, tmp_path, relay, CYLIST_GEMINI_API_KEY="") as process:
+            status, log = await self._finished(process)
+
+        assert status == 1
+        assert "Voice is off" in log
+        assert not relay.connected.done()
