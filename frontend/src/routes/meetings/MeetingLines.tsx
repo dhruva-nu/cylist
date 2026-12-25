@@ -113,7 +113,7 @@ const Row = memo(
         </div>
         <div className={styles.did}>
           {questions.map((question) => {
-            const change = changes.find(({ question_id: asked }) => asked === question.id)
+            const change = changes.find((change) => answers(change, question))
             return (
               <QuestionBlock key={question.id} question={question}>
                 {change ? <ChangeBlock change={change} /> : undefined}
@@ -121,7 +121,7 @@ const Row = memo(
             )
           })}
           {changes
-            .filter(({ question_id: asked }) => !questions.some(({ id }) => id === asked))
+            .filter((change) => !questions.some((question) => answers(change, question)))
             .map((change) => (
               <ChangeBlock key={change.id} change={change} />
             ))}
@@ -136,6 +136,14 @@ const Row = memo(
     sameItems(before.notes.changes, after.notes.changes) &&
     sameItems(before.notes.questions, after.notes.questions),
 )
+
+/**
+ * Whether the change stands where its question was. One that settled a question
+ * was heard in a line of its own, which may be the same line, and stands there.
+ */
+function answers(change: MeetingChange, question: MeetingQuestion): boolean {
+  return question.status === 'answered' && change.question_id === question.id
+}
 
 /** The things themselves are kept from one read to the next where they have not changed. */
 function sameItems<T>(a: readonly T[], b: readonly T[]): boolean {

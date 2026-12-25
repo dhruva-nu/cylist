@@ -147,6 +147,7 @@ export class FakeMeetings {
       answered_by: null,
       answered_at: null,
       change_id: null,
+      replaced_by: null,
       ...given,
     }
     this.questions.push(question)
@@ -280,11 +281,13 @@ export class FakeMeetings {
 
   #onAnswer(question: MeetingQuestion, given: MeetingAnswer): MeetingQuestion {
     if (question.status !== 'open') {
-      const { answered_by: by, answer } = question
+      const { answered_by: by, answer, status } = question
+      const how =
+        status === 'settled' ? 'settled by what was said later' : `answered by ${by?.name}`
       throw new Refused(
         409,
         'conflict',
-        `Already answered by ${by?.name ?? 'somebody'}: ${answer ?? 'left out'}.`,
+        `Already ${how}: ${answer ?? 'left out'}.`,
         'question_answered',
       )
     }

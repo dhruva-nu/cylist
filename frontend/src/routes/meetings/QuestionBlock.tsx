@@ -13,8 +13,8 @@ import { handlesOwnErrors } from '../../api/mutationErrors'
 import { refreshesItself } from '../../api/queries'
 import { announce } from '../../components/announcements'
 import { ErrorNotice } from '../../components/ui'
-import { ChangeRows } from './ChangeBlock'
-import { mayWrite, useMeetingPage, useRefreshMeeting } from './meetingPageContext'
+import { ChangeRows, changeId } from './ChangeBlock'
+import { mayAnswer, useMeetingPage, useRefreshMeeting } from './meetingPageContext'
 import styles from './Meetings.module.css'
 import { addLine, rowOf } from './meetingText'
 
@@ -75,29 +75,56 @@ export function QuestionBlock({
     act.mutate(given)
   }
 
+  function body(): ReactNode {
+    const { status } = question
+    switch (status) {
+      case 'open':
+        return (
+          <OpenQuestion question={question} wide={wide} busy={act.isPending} onAnswer={answer} />
+        )
+      case 'left_out':
+        return (
+          <LeftOut
+            question={question}
+            named={wide}
+            busy={act.isPending}
+            onChange={() => answer('ask again')}
+          />
+        )
+      case 'answered':
+        return children ?? <Answered question={question} />
+      case 'settled':
+        return <Settled question={question} named={wide} />
+      default:
+        return status satisfies never
+    }
+  }
+
   return (
     <div ref={box} id={questionId(question.id)} className={styles.slot}>
       <ErrorNotice error={act.error} />
-      {question.status === 'open' ? (
-        <OpenQuestion question={question} wide={wide} busy={act.isPending} onAnswer={answer} />
-      ) : question.status === 'left_out' ? (
-        <LeftOut
-          question={question}
-          named={wide}
-          busy={act.isPending}
-          onChange={() => answer('ask again')}
-        />
-      ) : (
-        (children ?? <Answered question={question} />)
-      )}
+      {body()}
     </div>
   )
 }
 
+/** What came of an answer, or of asking again. */
 function outcomeOf(question: MeetingQuestion): string {
-  if (question.status === 'left_out') return 'Left out.'
-  if (question.status === 'open') return 'Asked again.'
-  return question.kind === 'agent' ? 'Sent to the agent.' : `Answered: ${question.answer ?? ''}.`
+  const { status } = question
+  switch (status) {
+    case 'open':
+      return 'Asked again.'
+    case 'left_out':
+      return 'Left out.'
+    case 'answered':
+      return question.kind === 'agent'
+        ? 'Sent to the agent.'
+        : `Answered: ${question.answer ?? ''}.`
+    case 'settled':
+      return settledLine(question)
+    default:
+      return status satisfies never
+  }
 }
 
 function OpenQuestion({
@@ -113,7 +140,6 @@ function OpenQuestion({
 }) {
   const { may, openCard } = useMeetingPage()
   const { kind, cards, parts } = question
-  const allowed = kind === 'card' ? mayWrite(may, parts) : may('tasks')
   const [about] = cards
 
   return (
@@ -128,7 +154,7 @@ function OpenQuestion({
         <p className={styles.asked}>{kind === 'owner' ? addLine(question) : question.text}</p>
         {parts.length > 0 ? <ChangeRows rows={parts.map(rowOf)} /> : null}
       </div>
-      {allowed ? (
+      {mayAnswer(may, question) ? (
         <div className={styles.answers} role="group" aria-label="Answers">
           <Choices question={question} busy={busy} onAnswer={onAnswer} />
           <Choice busy={busy} onPick={() => onAnswer({ choice: 'leave_out' })}>
@@ -295,7 +321,7 @@ function LeftOut({
   return (
     <div className={styles.leftOut}>
       <span>Left out{named && what ? `: ${what}` : ''}</span>
-      {may('tasks') || question.kind === 'card' ? (
+      {mayAnswer(may, question) ? (
         <button
           type="button"
           className={styles.quiet}
@@ -308,6 +334,48 @@ function LeftOut({
           Change
         </button>
       ) : null}
+    </div>
+  )
+}
+
+const settledLine = ({ answer }: MeetingQuestion) =>
+  `Settled by what was said later${answer === null ? '' : `: ${answer}`}.`
+
+/**
+ * Decided by somebody going on talking. Nobody pressed anything, so nobody is
+ * named; and there is nothing to change here, because the change that came of
+ * it stands by the line that decided it, with an Undo of its own.
+ */
+function Settled({
+  question,
+  named,
+}: {
+  question: MeetingQuestion
+  /** Say what was asked, where the line it was heard in is not beside it. */
+  named: boolean
+}) {
+  const { change_id: change } = question
+  const what = question.kind === 'owner' ? question.title : question.text
+  return (
+    <div className={styles.leftOut} tabIndex={-1}>
+      <span>
+        {named && what ? `“${what}” ` : ''}
+        {settledLine(question)}
+        {change === null ? ' The card already said so.' : ''}
+      </span>
+      {change === null ? null : (
+        <button
+          type="button"
+          className={styles.quiet}
+          onClick={() => {
+            const block = document.getElementById(changeId(change))
+            block?.scrollIntoView({ block: 'center', behavior: 'instant' })
+            block?.focus({ preventScroll: true })
+          }}
+        >
+          Show the change
+        </button>
+      )}
     </div>
   )
 }

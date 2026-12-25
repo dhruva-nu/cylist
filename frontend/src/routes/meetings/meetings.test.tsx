@@ -123,7 +123,12 @@ async function open(path: string): Promise<void> {
 }
 
 /** What the project's socket brings about, once it knows of meetings. */
-const nudge = () => act(() => client.invalidateQueries({ queryKey: queryKeys.allMeetings }))
+/** Read the meetings again, and draw what was read: the client tells of it a tick later. */
+const nudge = () =>
+  act(async () => {
+    await client.invalidateQueries({ queryKey: queryKeys.allMeetings })
+    await new Promise((resolve) => setTimeout(resolve))
+  })
 const button = (name: string | RegExp) => screen.findByRole('button', { name })
 const press = async (name: string | RegExp) => userEvent.click(await button(name))
 const absent = (name: string | RegExp) => expect(screen.queryByRole('button', { name })).toBeNull()
@@ -477,6 +482,73 @@ describe('a question', () => {
     absent(/^Undo/)
   })
 
+  it('offers no Change to someone who could not have answered', async () => {
+    answers['/projects/ATL/permissions'] = { mine: ['comments'], may_manage: false, roles: [] }
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const line = fake.say('Move it, and say so.')
+    const left = { status: 'left_out', kind: 'card', title: null } as const
+    fake.ask(line, { ...left, text: 'Move which?', parts: [part('due_date')] })
+    fake.ask(line, { ...left, text: 'Say it where?', parts: [part('comment')] })
+    await open('/p/ATL/meetings/m1')
+    await button('Change: Say it where?')
+    absent('Change: Move which?')
+  })
+
+  it('that was settled later names nobody, offers nothing, and leads to the change', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const asked = fake.ask(fake.say('Someone should check the certificate.'))
+    const change = fake.change(fake.say('Rahul will.'), { is_new_card: true })
+    Object.assign(asked, { status: 'settled', answer: 'Rahul', change_id: change.id })
+    await open('/p/ATL/meetings/m1')
+
+    expect(await screen.findByText(/Settled by what was said later: Rahul\./)).toBeTruthy()
+    expect(screen.queryByText(/^Answered/)).toBeNull()
+    absent(/^Change:/)
+    absent('Not a task')
+    await press('Show the change')
+    expect(document.activeElement?.id).toBe(`meeting-change-${change.id}`)
+  })
+
+  it('that was settled by what the card already said has no change to show', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    fake.ask(fake.say('Which one?'), { status: 'settled', answer: 'ATL-41' })
+    await open('/p/ATL/meetings/m1')
+    expect(await screen.findByText(/Settled by what was said later: ATL-41\./)).toBeTruthy()
+    absent('Show the change')
+  })
+
+  it('that the same line went on to settle still shows what was changed', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const line = fake.say('Someone should check it. Rahul will.')
+    const asked = fake.ask(line, { status: 'settled', answer: 'Rahul' })
+    const change = fake.change(line, { question_id: asked.id })
+    asked.change_id = change.id
+    await open('/p/ATL/meetings/m1')
+    expect(await screen.findByText(/Settled by what was said later/)).toBeTruthy()
+    expect(await button('Undo: due date on ATL-41')).toBeTruthy()
+  })
+
+  it('gives way to the better one asked instead', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const old = fake.ask(fake.say('Someone should.'))
+    const better = fake.ask(fake.say('The certificate, I mean.'), { title: 'Check it' })
+    Object.assign(old, { status: 'settled', replaced_by: better.id })
+    await open('/p/ATL/meetings/m1')
+    expect(await screen.findByText('Add “Check it”?')).toBeTruthy()
+    expect(document.querySelectorAll('[id^="meeting-question"]')).toHaveLength(1)
+  })
+
+  it('stays in the recap, settled, when it was open there', async () => {
+    fake.meeting({ phase: 'ended' })
+    const asked = fake.ask(fake.say('Someone should.'))
+    const change = fake.change(fake.say('Rahul will.'), { is_new_card: true })
+    await open('/p/ATL/meetings/m1')
+    await button('Not a task')
+    Object.assign(asked, { status: 'settled', answer: 'Rahul', change_id: change.id })
+    await nudge()
+    expect(await screen.findByText(/Settled by what was said later/)).toBeTruthy()
+  })
+
   it('is counted by the button that leads to the first', async () => {
     fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
     fake.ask(fake.say('Someone should.'))
@@ -485,6 +557,29 @@ describe('a question', () => {
     scrollIntoView.mockClear()
     await press('2 questions for you')
     expect(document.activeElement?.closest('[id]')?.id).toBe('meeting-question-q3')
+  })
+})
+
+describe('the card that has just changed', () => {
+  const ringed = () => document.querySelector('[data-voice-looking]')?.textContent
+
+  it('is outlined, and no other is when that change is undone', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const line = fake.say('Two things.')
+    fake.change(line)
+    await open('/p/ATL/meetings/m1')
+    await button('Undo: due date on ATL-41')
+    expect(ringed()).toBeUndefined()
+
+    const webhooks = { task_id: 'task-35', task_reference: 'ATL-35', task_title: 'Stripe webhooks' }
+    fake.change(line, webhooks)
+    await nudge()
+    await waitFor(() => expect(ringed()).toContain('Stripe webhooks'))
+    await waitFor(() => expect(ringed()).toBeUndefined(), SOON)
+
+    await press('Undo: due date on ATL-35')
+    await button('Put back: due date on ATL-35')
+    expect(ringed()).toBeUndefined()
   })
 })
 
@@ -576,7 +671,145 @@ describe('pausing, resuming and ending', () => {
   })
 })
 
+/** Nobody is looking at the tab, as when the meeting is minuted in another window. */
+function hide(): void {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+}
+/** The socket is up, and what it made the page read again has been read. */
+async function socketUp(): Promise<void> {
+  act(() => FakeWebSocket.latest.receive({ type: 'ready' }))
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+}
+const SOON = { timeout: 4_000 }
+
+describe('a microphone nobody here is watching', () => {
+  it.each([
+    ['paused', { phase: 'paused', pause_reason: 'pressed' }],
+    ['ended', { phase: 'ended' }],
+  ] as const)('goes off in a hidden tab when the meeting is %s elsewhere', async (_how, now) => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    hide()
+    Object.assign(fake.meetings[0] ?? {}, now)
+    await waitFor(() => expect(session().micOpen).toBe(false), SOON)
+  })
+
+  it('goes off when the person is taken off the project, with the socket up', async () => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    fake.meetings.length = 0
+    await waitFor(() => expect(session().micOpen).toBe(false), SOON)
+  })
+
+  it.each([
+    ['voice is turned off', () => client.setQueryData(queryKeys.voice, { enabled: false })],
+    ['they sign out', () => client.setQueryData(queryKeys.identity, { person: null, scopes: [] })],
+  ])('goes off when %s', async (_why, turn) => {
+    fake.meeting()
+    await listenHere()
+    act(() => void turn())
+    await waitFor(() => expect(session().micOpen).toBe(false))
+  })
+})
+
+describe('without a socket', () => {
+  it('still shows what was heard last, after the end', async () => {
+    fake.meeting({ started_by: PEOPLE.aditi })
+    await open('/p/ATL/meetings/m1')
+    await screen.findByText('Nothing has been said yet.')
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'ended' })
+    await screen.findByRole('radio', { name: 'Changes' }, SOON)
+    fake.change(fake.say('One last thing, it slips.'))
+    expect(await screen.findByText('1 change on 1 card', {}, SOON)).toBeTruthy()
+    expect(await screen.findByText('Cut the ledger over')).toBeTruthy()
+  }, 10_000)
+
+  it('sees a paused meeting go on again', async () => {
+    fake.meeting({ started_by: PEOPLE.aditi, phase: 'paused', pause_reason: 'pressed' })
+    await open('/p/ATL/meetings/m1')
+    await screen.findByText('Paused, not listening')
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'live', pause_reason: null })
+    expect(await screen.findByText('Listening', {}, SOON)).toBeTruthy()
+  })
+})
+
+describe('trouble that is over', () => {
+  /** Two meetings: `m1` held here, and `m2`, which cannot be resumed meanwhile. */
+  async function refusedByAnother(): Promise<void> {
+    fake.meeting()
+    await listenHere()
+    fake.meeting({ title: 'Retro', phase: 'paused', pause_reason: 'pressed' })
+    act(() => router.history.push('/p/ATL/meetings/m2'))
+    await press('Resume')
+    expect(await alerted()).toContain('Platform sync')
+  }
+
+  /** On the screen, and not in the region that says it to a screen reader. */
+  const shown = (text: string | RegExp) => screen.queryByText(text, { ignore: '.visually-hidden' })
+
+  it('does not follow anybody off the page as a bar about the wrong meeting', async () => {
+    await refusedByAnother()
+    act(() => router.history.push('/p/ATL/meetings'))
+    await screen.findByText('Retro')
+    const bar = await screen.findByRole('region', { name: 'Meeting' })
+    await userEvent.click(within(bar).getByRole('button', { name: 'Pause' }))
+    await screen.findByRole('region', { name: 'Voice' })
+    expect(screen.queryByRole('region', { name: 'Meeting' })).toBeNull()
+  })
+
+  it('goes when the meeting in the way stops', async () => {
+    await refusedByAnother()
+    await userEvent.click(
+      within(await screen.findByRole('region', { name: 'Meeting' })).getByRole('button', {
+        name: 'Pause',
+      }),
+    )
+    await waitFor(() => expect(shown(/Platform sync.* is still listening/)).toBeNull())
+  })
+
+  it('goes when the meeting in the way, in another tab, stops', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const other = fake.meeting({ title: 'Retro' })
+    await open('/p/ATL/meetings/m1')
+    await press('Resume')
+    await act(() => session().allow())
+    expect(await alerted()).toContain('Retro')
+    Object.assign(other, { phase: 'ended' })
+    await waitFor(() => expect(shown(/is still listening/)).toBeNull(), SOON)
+  })
+
+  it('goes when the meeting is seen being listened to again', async () => {
+    fake.meeting()
+    await listenHere()
+    act(() => router.history.push('/p/ATL/meetings'))
+    await screen.findByRole('region', { name: 'Meeting' })
+    act(() => session().fail({ reason: 'connection-lost' }))
+    const lost = 'Connection lost. Nothing is being heard.'
+    await waitFor(() => expect(shown(lost)).toBeTruthy())
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'paused', pause_reason: 'connection_lost' })
+    await nudge()
+    expect(shown(lost)).toBeTruthy()
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'live', pause_reason: null })
+    await nudge()
+    await waitFor(() => expect(shown(lost)).toBeNull())
+  })
+})
+
 describe('away from its page', () => {
+  it('gives the corner to the board’s voice once that is on', async () => {
+    fake.meeting()
+    await listenHere()
+    act(() => router.history.push('/p/ATL/meetings'))
+    await screen.findByRole('region', { name: 'Meeting' })
+    act(() => session().fail({ reason: 'connection-lost' }))
+    await screen.findByRole('region', { name: 'Meeting' })
+    await userEvent.keyboard('{Control>}.{/Control}')
+    expect(await button('End voice session')).toBeTruthy()
+  })
+
   it('goes on listening, says so everywhere, and can be paused there', async () => {
     fake.meeting()
     await listenHere()

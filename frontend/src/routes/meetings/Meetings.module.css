@@ -1184,3 +1184,10 @@ button.blockCard:hover .blockTitle,
     transition: none;
   }
 }
+
+/* Gone to from the question it settled, by a mouse as often as by a key. */
+.block:focus,
+.recapChange:focus {
+  outline: 3px solid var(--focus);
+  outline-offset: -2px;
+}

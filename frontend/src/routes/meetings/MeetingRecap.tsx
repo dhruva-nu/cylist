@@ -30,7 +30,9 @@ export function MeetingRecap({
   // left. Otherwise pressing a button would make the button's block vanish,
   // and a refusal with it.
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set())
-  const newlyAsked = questions.filter(({ id, status }) => status !== 'answered' && !asked.has(id))
+  const newlyAsked = questions.filter(
+    ({ id, status }) => (status === 'open' || status === 'left_out') && !asked.has(id),
+  )
   if (newlyAsked.length > 0) setAsked(new Set([...asked, ...newlyAsked.map(({ id }) => id)]))
   const shown = questions.filter(({ id }) => asked.has(id))
 

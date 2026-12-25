@@ -1,7 +1,7 @@
 /** What every part of a meeting's page needs, so that no part hands it to the next. */
 
 import { createContext, useCallback, useContext } from 'react'
-import type { MeetingPart, Member, Permission } from '../../api/client'
+import type { MeetingPart, MeetingQuestion, Member, Permission } from '../../api/client'
 import { queryKeys, useInvalidate } from '../../api/queries'
 
 export interface MeetingPageValue {
@@ -30,6 +30,14 @@ export function mayWrite(
   parts: readonly Pick<MeetingPart, 'kind'>[],
 ): boolean {
   return parts.every((part) => may(part.kind === 'comment' ? 'comments' : 'tasks'))
+}
+
+/** Whether the reader may answer it, or change their mind about having left it out. */
+export function mayAnswer(
+  may: MeetingPageValue['may'],
+  { kind, parts }: Pick<MeetingQuestion, 'kind' | 'parts'>,
+): boolean {
+  return kind === 'card' ? mayWrite(may, parts) : may('tasks')
 }
 
 /**

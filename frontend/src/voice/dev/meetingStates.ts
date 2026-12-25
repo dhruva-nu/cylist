@@ -104,6 +104,38 @@ async function platformSync(fake: FakeMeetings, people: MeetingPerson[]): Promis
   void me
 }
 
+/** Two that somebody went on to answer by talking, and one that was asked again, better. */
+function settledByTalking(fake: FakeMeetings): void {
+  const meeting_id = 'm1'
+  const settled = { meeting_id, status: 'settled' } as const
+  const dashboards = fake.say('And somebody has to look at the dashboards.')
+  const who = fake.ask(dashboards, {
+    ...settled,
+    quote: 'somebody has to look at the dashboards',
+    title: 'Look at the dashboards',
+    answer: 'Rahul',
+  })
+  const rahul = fake.say('Rahul can do that one.')
+  who.change_id = fake.change(rahul, {
+    meeting_id,
+    question_id: who.id,
+    quote: 'Rahul can do that one',
+    is_new_card: true,
+    task_id: 'dashboards',
+    task_reference: 'ATL-59',
+    task_title: 'Look at the dashboards',
+    parts: [part('assignee', { after: 'Rahul' })],
+  }).id
+  fake.ask(fake.say('The invoices one is blocked, the PDF thing.'), {
+    ...settled,
+    kind: 'card',
+    text: 'Which card is blocked?',
+    title: null,
+    quote: 'The invoices one is blocked',
+    answer: 'ATL-30',
+  })
+}
+
 type Setup = (fake: FakeMeetings, people: MeetingPerson[]) => Promise<void> | void
 
 /** What `?meeting=` can be. Each begins with one meeting, `m1`. */
@@ -167,6 +199,15 @@ const SETUPS: Record<string, Setup> = {
       started_by: people[0] ?? null,
     })
     await platformSync(fake, people)
+  },
+  settled: (fake, people) => {
+    fake.meeting({
+      people,
+      phase: 'paused',
+      pause_reason: 'pressed',
+      started_by: people[0] ?? null,
+    })
+    settledByTalking(fake)
   },
   ended: async (fake, people) => {
     fake.meeting({ people, phase: 'ended', started_by: people[0] ?? null })

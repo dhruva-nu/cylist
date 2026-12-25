@@ -10,6 +10,8 @@ import { mayWrite, useMeetingPage, useRefreshMeeting } from './meetingPageContex
 import styles from './Meetings.module.css'
 import { clock, nameOf, rowOf, type ChangeRow } from './meetingText'
 
+export const changeId = (id: string) => `meeting-change-${id}`
+
 /** Beside the line it was heard in, so it says which card it is about. */
 export function ChangeBlock({ change }: { change: MeetingChange }) {
   const { openCard } = useMeetingPage()
@@ -23,7 +25,12 @@ export function ChangeBlock({ change }: { change: MeetingChange }) {
   )
 
   return (
-    <div className={styles.block} data-status={change.status}>
+    <div
+      id={changeId(change.id)}
+      className={styles.block}
+      tabIndex={-1}
+      data-status={change.status}
+    >
       <div className={styles.blockHead}>
         {change.is_new_card ? <span className={styles.newCard}>New card</span> : null}
         {reference && taskId ? (
@@ -66,7 +73,12 @@ export function RecapChange({
     : rows
 
   return (
-    <div className={styles.recapChange} data-status={change.status}>
+    <div
+      id={changeId(change.id)}
+      className={styles.recapChange}
+      tabIndex={-1}
+      data-status={change.status}
+    >
       <div className={styles.recapBody}>
         <ChangeBody change={change} rows={shown} error={undo.error} />
         <div className={styles.source}>

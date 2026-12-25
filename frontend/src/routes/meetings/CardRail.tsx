@@ -6,7 +6,7 @@ import type { Meeting, MeetingChange, MeetingQuestion, Task } from '../../api/cl
 import { useBoard, useTasks } from '../../api/queries'
 import { useMeetingPage } from './meetingPageContext'
 import styles from './Meetings.module.css'
-import { cardState, changedCards, questionsForYou, type ChangedCard } from './meetingText'
+import { cardState, changedCards, questionsForYou } from './meetingText'
 import { questionId } from './QuestionBlock'
 
 /** How many cards it has not touched are listed. The board has the rest. */
@@ -29,7 +29,7 @@ export function CardRail({
   const cards = useTasks(projectKey).data
   const [open, setOpen] = useState(false)
   const changed = changedCards(changes)
-  const ringed = useJustChanged(changed)
+  const ringed = useJustChanged(changes)
 
   const columns = board?.columns ?? []
   const last = columns.at(-1)?.id
@@ -126,21 +126,29 @@ function RailCard({
   )
 }
 
-/** The card a change has just landed on, for as long as it is outlined. Not on arrival. */
-function useJustChanged(changed: ChangedCard[]): string | null {
-  const latest = changed[0]
-  const mark = latest ? latest.changeId : null
-  const taskId = latest?.taskId ?? null
-  const seen = useRef(mark)
-  const [ringed, setRinged] = useState<string | null>(null)
+/**
+ * The card a change has just landed on, for as long as it is outlined.
+ *
+ * By changes never seen before: the latest that stands is another one as soon
+ * as the latest is undone, and nothing has just happened to that one's card.
+ */
+function useJustChanged(changes: MeetingChange[]): string | null {
+  const seen = useRef<ReadonlySet<string> | null>(null)
+  const [ringed, setRinged] = useState<{ taskId: string } | null>(null)
   useEffect(() => {
-    if (seen.current === mark) return
-    seen.current = mark
-    setRinged(taskId)
+    const before = seen.current
+    seen.current = new Set(changes.map(({ id }) => id))
+    if (before === null) return
+    const news = changes.filter(({ id, status }) => status === 'applied' && !before.has(id))
+    const taskId = news.at(-1)?.task_id
+    if (taskId) setRinged({ taskId })
+  }, [changes])
+  useEffect(() => {
+    if (ringed === null) return
     const timer = setTimeout(() => setRinged(null), RING_MS)
     return () => clearTimeout(timer)
-  }, [mark, taskId])
-  return ringed
+  }, [ringed])
+  return ringed?.taskId ?? null
 }
 
 /** How many questions wait, by the server's count, and the way to the first of them. */
