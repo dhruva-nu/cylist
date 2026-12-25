@@ -69,6 +69,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 {{- end -}}
 
+{{/* The voice keys' secret, which voice cannot be switched on without. */}}
+{{- define "cylist.voiceSecret" -}}
+{{- if not .Values.voice.secret -}}
+{{- fail "voice is on, but this environment has no voice.secret: each needs a Voqalize agent of its own" -}}
+{{- end -}}
+{{- .Values.voice.secret -}}
+{{- end -}}
+
 {{/* Restricted-profile container settings for the app (USER cylist, 10001). */}}
 {{- define "cylist.appSecurityContext" -}}
 allowPrivilegeEscalation: false

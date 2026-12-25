@@ -51,6 +51,15 @@ from app.models.task import (
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
+from app.models.voice import (
+    VoiceDecider,
+    VoiceEndReason,
+    VoiceKind,
+    VoiceProposal,
+    VoiceProposalKind,
+    VoiceProposalStatus,
+    VoiceSession,
+)
 
 __all__ = [
     "EVERYONE_ELSE",
@@ -114,4 +123,11 @@ __all__ = [
     "VaultNodeKind",
     "VaultSecret",
     "VaultTree",
+    "VoiceDecider",
+    "VoiceEndReason",
+    "VoiceKind",
+    "VoiceProposal",
+    "VoiceProposalKind",
+    "VoiceProposalStatus",
+    "VoiceSession",
 ]

@@ -25,10 +25,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth.throttle import SignInThrottle
-from app.config import (
-    Settings,
-    get_settings,
-)
+from app.config import VOQALIZE_ORIGIN, Settings, get_settings
 from app.core.base_path import BasePathMiddleware
 from app.core.body_limit import BodyLimitMiddleware
 from app.core.clock import epoch
@@ -48,18 +45,18 @@ from app.core.security_headers import SecurityHeadersMiddleware
 from app.core.tracing import Tracing, describe_tracing
 from app.db import Database, PoolStatus
 from app.mcp import mount_mcp
-from app.realtime import doorbell
 from app.realtime.bus import Bus
 from app.realtime.events import Event, HooksQueued, PushQueued
 from app.realtime.hub import Hub
 from app.routers import api_router
-from app.services import activity, agent_prompts, agent_reports, agent_sessions, blobs, hooks
+from app.services import agent_prompts, agent_reports, blobs, consequences
 from app.services.doc_engine import engine_for
 from app.services.docs import CorpusCache
 from app.services.hook_delivery import Courier
 from app.services.push.delivery import Pusher
 from app.services.push.fcm import PushSender, sender_for
 from app.services.retention import Retention
+from app.services.voice.gateway import voqalize_for
 from app.spa import mount_spa
 from app.storage import LocalBlobStore
 
@@ -292,13 +289,9 @@ def create_app(settings: Settings | None = None, *, tracing: Tracing | None = No
 
     # Set eagerly, not in the lifespan: tests build an app without running the
     # lifespan, and every request needs to reach this configuration.
-    # What a recorded change means beyond its row, said once, here. The trail
-    # imports none of it, which is what lets each of these import the trail.
-    activity.subscribe(agent_sessions.on_recorded)
-    activity.subscribe(doorbell.ring)
-    activity.subscribe(hooks.on_recorded)
-
     app.state.settings = settings
+
+    consequences.subscribe_all()
 
     # Beside the metrics, and for the same reason — but the reason is sharper
     # here. The test suite builds apps without running the lifespan, so
@@ -335,6 +328,10 @@ def create_app(settings: Settings | None = None, *, tracing: Tracing | None = No
     # What it reads, kept between questions until the docs change. Here so
     # each app the tests build starts with nothing kept.
     app.state.doc_corpora = CorpusCache()
+
+    # The way to Voqalize, or None with voice off, which is what the voice
+    # routes refuse on. Here for the hub's reason: a test answers in its place.
+    app.state.voqalize = voqalize_for(settings)
 
     # Read by GET /health/requests. Set on app.state, not module-level, so each
     # app built by the test suite starts its own counters.
@@ -391,6 +388,7 @@ def create_app(settings: Settings | None = None, *, tracing: Tracing | None = No
         docs_paths=frozenset(
             path for path in (app.docs_url, app.swagger_ui_oauth2_redirect_url) if path
         ),
+        voice_origin=VOQALIZE_ORIGIN if settings.voice_enabled else None,
     )
 
     # Outside even that, so the request it logs is already under the base path

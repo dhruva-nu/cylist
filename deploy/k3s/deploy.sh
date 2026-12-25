@@ -107,7 +107,7 @@ docker build -f backend/Dockerfile --target runtime -t "$IMAGE" .
 docker push --quiet "$IMAGE"
 
 step "Updating the secrets"
-"$ROOT/deploy/k3s/secrets.sh" "${ENVIRONMENT%%-*}"
+"$ROOT/deploy/k3s/secrets.sh" "${ENVIRONMENT%%-*}" ${SLOT:+"$SLOT"}
 
 step "Starting Postgres"
 # Not --wait: see the note at the top of the chart's values.yaml.
@@ -171,6 +171,11 @@ if [[ -n "$SLOT" ]]; then
       --dry-run=client -o yaml | kubectl -n "$NS" apply -f - > /dev/null
   fi
   EXTRA=(-f "$CHART/values-dev-$SLOT.yaml")
+  # Voice is on in a slot exactly when it was given keys of its own, just now.
+  if [[ -n "$(kubectl -n "$NS" get secret "cylist-slot-$SLOT-voice" --ignore-not-found -o name)" ]]; then
+    echo "   voice: on, from voice-slot-$SLOT.env"
+    EXTRA+=(--set voice.enabled=true)
+  fi
 fi
 
 # The secret is optional in the pod spec and read when a pod starts, so a

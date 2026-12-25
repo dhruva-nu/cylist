@@ -8728,6 +8728,126 @@
         }
       }
     },
+    "/api/v1/voice": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Is there voice, and am I in a session?",
+        "description": "Whether to offer voice at all, and the caller's live session if they have one.",
+        "operationId": "read_voice_api_v1_voice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/sessions": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Start board voice",
+        "description": "Open a session to talk to the board in, ending the caller's last one.\n\nAsk for the microphone before calling this: a session that nothing\nconnects to within a minute is over.",
+        "operationId": "start_board_voice_api_v1_voice_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardVoiceStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSessionStarted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The bootstrap session is nobody to talk to."
+          },
+          "409": {
+            "description": "`meeting_live`: the caller is in a meeting, named in `details`."
+          },
+          "503": {
+            "description": "`voice_off`: this server has no voice. `voice_unavailable`: it has, and Voqalize did not open a session; try again in a minute."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/sessions/{voice_session_id}": {
+      "delete": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "End a voice session",
+        "description": "End one of the caller's sessions, from any tab. A change waiting for a yes\nis dropped. Ending a session that is already over is not an error.",
+        "operationId": "end_voice_api_v1_voice_sessions__voice_session_id__delete",
+        "parameters": [
+          {
+            "name": "voice_session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Voice Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -9868,6 +9988,24 @@
         ],
         "title": "BoardTasks",
         "description": "A board's cards, a page per column."
+      },
+      "BoardVoiceStart": {
+        "properties": {
+          "tz": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Tz",
+            "description": "The browser's IANA time zone, which \"today\" and \"Tuesday\" are read in.",
+            "examples": [
+              "Asia/Kolkata"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tz"
+        ],
+        "title": "BoardVoiceStart"
       },
       "CardTodos": {
         "properties": {
@@ -13919,6 +14057,84 @@
         ],
         "title": "LinkCreate",
         "description": "A document that lives in SharePoint, Drive or anywhere else."
+      },
+      "LiveMeeting": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Null when the meeting has since been deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "LiveMeeting"
+      },
+      "LiveVoiceSession": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VoiceKind"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id",
+            "description": "The meeting's project; null for board voice."
+          },
+          "meeting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveMeeting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for board voice."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "project_id",
+          "meeting"
+        ],
+        "title": "LiveVoiceSession",
+        "description": "The voice session the caller is in, whichever tab it was started from."
       },
       "LoginRequest": {
         "properties": {
@@ -18837,6 +19053,73 @@
         "type": "object",
         "title": "VaultTreeUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "VoiceKind": {
+        "type": "string",
+        "enum": [
+          "board",
+          "meeting"
+        ],
+        "title": "VoiceKind",
+        "description": "What the session is for, which decides which brain answers it."
+      },
+      "VoiceSessionStarted": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Cylist's id for the session. End it with this."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VoiceKind"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "connect": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Connect",
+            "description": "What Voqalize answered, to hand to its browser client as it is: `webrtc_request_params`, `ice_config` and its own `session_id`. Holds a short-lived token for this session alone; do not store or log it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "connect"
+        ],
+        "title": "VoiceSessionStarted"
+      },
+      "VoiceStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether the caller can use voice here: this server has its keys, and the caller is a person rather than the bootstrap session. While false, offer none of it."
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveVoiceSession"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Starting board voice ends a live `board` session. A live `meeting` refuses it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "live"
+        ],
+        "title": "VoiceStatus"
       },
       "WrapUp": {
         "properties": {

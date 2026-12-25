@@ -84,3 +84,31 @@ class TestWhatIsUnderTheHttpLayer:
                         offenders.append(f"{path.relative_to(APP)} imports {module}")
 
         assert offenders == []
+
+
+class TestTheVoiceSdk:
+    def test_only_its_own_package_imports_it(self) -> None:
+        """So that what a brain decides can be read and tested without a call, and
+        a change of provider is one directory. The worker is what starts it."""
+        home = APP / "voice" / "voqalize"
+        offenders = [
+            f"{path.relative_to(APP)} imports {module}"
+            for path in sorted(APP.rglob("*.py"))
+            if home not in path.parents and path != APP / "voice" / "worker.py"
+            for module in imports_of(path)
+            if module.split(".")[0] in ("voqalize", "loguru")
+        ]
+
+        assert offenders == []
+
+    def test_the_app_does_not_import_the_worker(self) -> None:
+        """The app's process never needs the SDK, nor the memory it takes."""
+        offenders = [
+            f"{path.relative_to(APP)} imports {module}"
+            for path in sorted(APP.rglob("*.py"))
+            if APP / "voice" not in path.parents
+            for module in imports_of(path)
+            if module.startswith("app.voice")
+        ]
+
+        assert offenders == []
