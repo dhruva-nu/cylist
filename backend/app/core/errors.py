@@ -63,6 +63,13 @@ class Reason(StrEnum):
     NOT_ON_PROJECT = "not_on_project"
     MISSING_SCOPES = "missing_scopes"
     ROLE_FORBIDS = "role_forbids"
+    VOICE_OFF = "voice_off"
+    MEETING_LIVE = "meeting_live"
+    MEETING_ENDED = "meeting_ended"
+    QUESTION_ANSWERED = "question_answered"
+    CHANGED_SINCE = "changed_since"
+    LATER_CHANGE_FIRST = "later_change_first"
+    CARD_GONE = "card_gone"
 
 
 class AppError(Exception):
@@ -174,6 +181,13 @@ class UnprocessableRequestError(AppError):
 
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "unprocessable"
+
+
+class ServiceUnavailableError(AppError):
+    """Something this needs is not set up on this deployment, or not answering."""
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "service_unavailable"
 
 
 def not_on_this_project(noun: str, **details: object) -> UnprocessableRequestError:
