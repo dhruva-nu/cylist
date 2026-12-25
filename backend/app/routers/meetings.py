@@ -274,7 +274,13 @@ async def undo_meeting_change(
     summary="Put back a change that was undone",
     responses={
         403: {"description": "The caller's role does not allow making this change by hand."},
-        409: {"description": "The card has gone (`card_gone`), or its own change is undone."},
+        409: {
+            "description": (
+                "Nothing was put back: the card has gone or its own change is undone "
+                "(`card_gone`), or whoever this gave a card to is no longer on the project "
+                "(`assignee_gone`)."
+            )
+        },
     },
 )
 async def put_back_meeting_change(
@@ -298,8 +304,8 @@ async def put_back_meeting_change(
         403: {"description": "The caller's role does not allow making this change by hand."},
         409: {
             "description": (
-                "Somebody has answered it already (`question_answered`), or the agent has "
-                "stopped waiting (`prompt_closed`)."
+                "Somebody has answered it already, or something said later has settled it "
+                "(`question_answered`), or the agent has stopped waiting (`prompt_closed`)."
             )
         },
     },
@@ -323,7 +329,7 @@ async def answer_meeting_question(
     summary="Ask a question that was left out again",
     responses={
         403: {"description": "The caller's role does not allow making this change by hand."},
-        409: {"description": "It was answered, not left out (`question_answered`)."},
+        409: {"description": "It was answered or settled, not left out (`question_answered`)."},
     },
 )
 async def ask_meeting_question_again(

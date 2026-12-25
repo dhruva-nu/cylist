@@ -421,6 +421,71 @@ class TestRefusals:
         )
 
 
+class TestPuttingBackAfterSomebodyLeft:
+    """Rahul has left the project by the time the change is put back."""
+
+    async def _left(self, room: Room) -> None:
+        await put_members(room.starter, "ATL", [str(room.aditi)])
+
+    async def _not_put_back(self, room: Room, change: dict[str, Any]) -> None:
+        before = await room.changes()
+        response = await room.put_back(change)
+
+        assert response.status_code == 409, response.text
+        error = response.json()["error"]
+        assert error["message"] == "Not put back. Rahul is no longer on this project."
+        assert error["reason"] == "assignee_gone"
+        assert await room.changes() == before
+
+    async def test_a_card_cannot_be_given_to_them(self, room: Room) -> None:
+        ref = await room.card()
+        change = await _said(room, ref, comment("Rahul has it."), assign(room.rahul))
+        await room.undo(change)
+        await self._left(room)
+        board = _state(await room.task(ref))
+
+        await self._not_put_back(room, change)
+
+        assert _state(await room.task(ref)) == board
+
+    async def test_nor_made_for_them(self, room: Room) -> None:
+        made = await _new_card(room)
+        await room.undo(made)
+        await self._left(room)
+
+        await self._not_put_back(room, made)
+
+        assert (await room.starter.get("/projects/ATL/tasks")).json()["columns"][0]["total"] == 0
+
+    async def test_nor_made_and_then_given_to_them(self, room: Room) -> None:
+        """What was struck through with a card is looked at before the card is made."""
+        await room.say("Aditi will.", new_card("Load test", room.aditi))
+        [made] = await room.changes()
+        await _said(room, made["task_reference"], assign(room.rahul))
+        await room.undo(made)
+        await self._left(room)
+
+        await self._not_put_back(room, made)
+
+        assert (await room.starter.get("/projects/ATL/tasks")).json()["columns"][0]["total"] == 0
+
+    async def test_a_card_can_wait_on_everybody_else(self, room: Room) -> None:
+        ref = await room.card()
+        change = await _said(room, ref, blocked("No reply.", [room.aditi, room.rahul]))
+        await room.undo(change)
+        await self._left(room)
+
+        back = room.body(await room.put_back(change))
+
+        assert back["parts"][0]["waiting_on"] == ["Aditi K"]
+        task = await room.task(ref)
+        assert (task["status"], [person["name"] for person in task["waiting_on"]]) == (
+            "blocked",
+            ["Aditi K"],
+        )
+        assert (await room.undo(change)).status_code == 200
+
+
 class TestTheOrderInOneMeeting:
     async def test_the_later_change_to_the_same_thing_is_undone_first(self, room: Room) -> None:
         ref = await room.card(due_date=f"{YEAR}-12-01")

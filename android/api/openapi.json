@@ -6576,7 +6576,7 @@
             "description": "The caller's role does not allow making this change by hand."
           },
           "409": {
-            "description": "The card has gone (`card_gone`), or its own change is undone."
+            "description": "Nothing was put back: the card has gone or its own change is undone (`card_gone`), or whoever this gave a card to is no longer on the project (`assignee_gone`)."
           },
           "422": {
             "description": "Validation Error",
@@ -6636,7 +6636,7 @@
             "description": "The caller's role does not allow making this change by hand."
           },
           "409": {
-            "description": "Somebody has answered it already (`question_answered`), or the agent has stopped waiting (`prompt_closed`)."
+            "description": "Somebody has answered it already, or something said later has settled it (`question_answered`), or the agent has stopped waiting (`prompt_closed`)."
           },
           "422": {
             "description": "Validation Error",
@@ -6686,7 +6686,7 @@
             "description": "The caller's role does not allow making this change by hand."
           },
           "409": {
-            "description": "It was answered, not left out (`question_answered`)."
+            "description": "It was answered or settled, not left out (`question_answered`)."
           },
           "422": {
             "description": "Validation Error",
@@ -14931,7 +14931,7 @@
               }
             ],
             "title": "Question Id",
-            "description": "The question it is the answer to, if it was asked about first."
+            "description": "The question it answered or settled, if it was asked about first."
           },
           "heard_ms": {
             "type": "integer",
@@ -15325,7 +15325,8 @@
             "$ref": "#/components/schemas/QuestionKind"
           },
           "status": {
-            "$ref": "#/components/schemas/QuestionStatus"
+            "$ref": "#/components/schemas/QuestionStatus",
+            "description": "`settled` when something said later in the meeting decided it, so nobody pressed anything: `answered_by` is null, and it can be neither answered nor asked again."
           },
           "text": {
             "type": "string",
@@ -15391,7 +15392,7 @@
               }
             ],
             "title": "Answer",
-            "description": "What was picked, in words: a person's name, a card's reference, `Sent`."
+            "description": "What was picked, in words: a person's name, a card's reference, `Sent`. Null on one that is `settled` by a better question."
           },
           "answered_by": {
             "anyOf": [
@@ -15426,7 +15427,20 @@
               }
             ],
             "title": "Change Id",
-            "description": "The change that came of the answer, if one did."
+            "description": "The change that came of the answer, or that settled it, if one did."
+          },
+          "replaced_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced By",
+            "description": "For one that is `settled`, the later question asked instead of it, if that is what settled it."
           }
         },
         "type": "object",
@@ -15447,7 +15461,8 @@
           "answer",
           "answered_by",
           "answered_at",
-          "change_id"
+          "change_id",
+          "replaced_by"
         ],
         "title": "MeetingQuestionRead",
         "description": "Something Cylist would not do without asking."
@@ -16863,7 +16878,8 @@
         "enum": [
           "open",
           "answered",
-          "left_out"
+          "left_out",
+          "settled"
         ],
         "title": "QuestionStatus"
       },

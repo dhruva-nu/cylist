@@ -242,6 +242,7 @@ def upgrade() -> None:
                 "open",
                 "answered",
                 "left_out",
+                "settled",
                 name="meeting_question_status",
                 native_enum=False,
                 create_constraint=True,
@@ -250,6 +251,8 @@ def upgrade() -> None:
         ),
         sa.Column("asks", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("answer", sa.String(length=300), nullable=True),
+        sa.Column("settled_line_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("replaces_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("answered_by_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("answered_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
@@ -283,6 +286,18 @@ def upgrade() -> None:
             name=op.f("fk_meeting_question_meeting_id_meeting"),
             ondelete="CASCADE",
         ),
+        sa.ForeignKeyConstraint(
+            ["replaces_id"],
+            ["meeting_question.id"],
+            name=op.f("fk_meeting_question_replaces_id_meeting_question"),
+            ondelete="SET NULL",
+        ),
+        sa.ForeignKeyConstraint(
+            ["settled_line_id"],
+            ["meeting_line.id"],
+            name=op.f("fk_meeting_question_settled_line_id_meeting_line"),
+            ondelete="SET NULL",
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_meeting_question")),
         sa.UniqueConstraint("line_id", "revision", "ordinal", name="uq_meeting_question_outcome"),
     )
@@ -290,6 +305,15 @@ def upgrade() -> None:
         "ix_meeting_question_meeting_id_heard_ms_id",
         "meeting_question",
         ["meeting_id", "heard_ms", "id"],
+        unique=False,
+    )
+    op.create_index(
+        "ix_meeting_question_replaces_id", "meeting_question", ["replaces_id"], unique=False
+    )
+    op.create_index(
+        "ix_meeting_question_settled_line_id",
+        "meeting_question",
+        ["settled_line_id"],
         unique=False,
     )
     op.create_table(

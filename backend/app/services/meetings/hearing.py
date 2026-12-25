@@ -5,7 +5,9 @@ It hands over three things, in this order for each stretch of speech:
 1. :func:`record_line`, as soon as there are words;
 2. :func:`settle`, with everything those words led to, once they have been read —
    or :func:`mark_not_checked`, if they could not be;
-3. nothing else. When the voice session ends, for whatever reason, whoever notices
+3. nothing else. :func:`look_back` is what to read a line beside: a sentence that
+   goes on after a breath is a line of its own, so what one line begins another
+   often finishes. When the voice session ends, for whatever reason, whoever notices
    calls :func:`app.services.meetings.meetings.voice_ended`.
 
 **All of it is safe to repeat.** The voice service may deliver a stretch of speech
@@ -13,6 +15,10 @@ twice, or again with more in it, and a process may die half-way through settling
 one. What a line led to is matched against what it has led to already
 (:func:`_reconcile`): the same is left alone, something different replaces it, and
 what somebody has already undone or answered is theirs and stays as they left it.
+
+**A line can settle what an earlier one asked**, by naming the question it settles
+(``Outcome.settles``). The question is closed with the change, in one transaction,
+and whoever is first wins: once somebody has answered it, the line does nothing.
 
 **Every write is checked as the person listening, at that moment.** ``acting``
 builds them again for each one, so somebody taken off the project while they are
@@ -27,12 +33,18 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
-from app.core.errors import AppError, ForbiddenError, NotFoundError, Reason
+from app.core.errors import (
+    AppError,
+    ForbiddenError,
+    NotFoundError,
+    Reason,
+    UnprocessableRequestError,
+)
 from app.db import Database
 from app.models.meeting import (
     ChangeStatus,
@@ -52,9 +64,15 @@ from app.services.commands.meetings import (
     NewCard,
     Outcome,
     OwnerQuestion,
+    Part,
 )
 from app.services.meetings import changes, lines, meetings, questions, writing
 from app.services.meetings.changes import Origin
+from app.services.readmodels.meetings import (
+    MeetingChangeRead,
+    MeetingLineRead,
+    MeetingQuestionRead,
+)
 
 Acting = Callable[[AsyncSession], Awaitable[Principal]]
 """Builds the person a voice session belongs to, afresh, in the transaction that is
@@ -117,6 +135,68 @@ async def mark_not_checked(session: AsyncSession, line_id: UUID, revision: int) 
     await _mark(session, line_id, revision, LineState.NOT_CHECKED)
 
 
+@dataclass(frozen=True)
+class Lately:
+    """The last of a meeting, for reading what is said next beside it."""
+
+    lines: list[MeetingLineRead]
+    """In the order they were heard."""
+    changes: list[MeetingChangeRead]
+    """What those lines led to, what somebody has undone included."""
+    questions: list[MeetingQuestionRead]
+    """Every one still open, however long ago it was asked, and whatever became of
+    the ones these lines asked or settled."""
+
+
+async def look_back(
+    session: AsyncSession, principal: Principal, meeting_id: UUID, *, lines: int = 6
+) -> Lately:
+    """The last few lines of a meeting, what they did, and what is still being asked.
+
+    Holds nothing, so a longer line or an answer may arrive while it is being
+    thought about. That is what :func:`settle` checks again.
+
+    Raises:
+        NotFoundError: if the meeting has gone, or whoever is listening has been
+            taken off its project.
+        ForbiddenError: if their session may no longer write.
+    """
+    meeting = await session.get(Meeting, meeting_id)
+    if meeting is None:
+        raise NotFoundError("No meeting with that id.")
+    await _fence(session, principal, meeting)
+    newest = await session.scalars(
+        select(MeetingLine)
+        .where(MeetingLine.meeting_id == meeting.id)
+        .order_by(MeetingLine.position.desc())
+        .limit(lines)
+    )
+    heard = list(newest)[::-1]
+    ids = [line.id for line in heard]
+    done = await session.scalars(
+        select(MeetingChange)
+        .where(MeetingChange.line_id.in_(ids))
+        .order_by(MeetingChange.heard_ms, MeetingChange.id)
+    )
+    asked = await session.scalars(
+        select(MeetingQuestion)
+        .where(
+            MeetingQuestion.meeting_id == meeting.id,
+            or_(
+                MeetingQuestion.status == QuestionStatus.OPEN,
+                MeetingQuestion.line_id.in_(ids),
+                MeetingQuestion.settled_line_id.in_(ids),
+            ),
+        )
+        .order_by(MeetingQuestion.heard_ms, MeetingQuestion.id)
+    )
+    return Lately(
+        lines=[MeetingLineRead.model_validate(line) for line in heard],
+        changes=await changes.read_all(session, list(done)),
+        questions=await questions.read_all(session, meeting, list(asked)),
+    )
+
+
 async def settle(
     database: Database,
     acting: Acting,
@@ -145,7 +225,7 @@ async def settle(
         await _fence(session, principal, place.meeting)
         if place.line.state is LineState.CHECKED:
             return True
-        await _reconcile(session, principal, place, outcomes)
+        outcomes = await _reconcile(session, principal, place, outcomes)
 
     for ordinal, outcome in enumerate(outcomes):
         try:
@@ -192,13 +272,33 @@ async def _do(
         raise _OutOfReachError(refusal) from refusal
     if await _is_done(session, place.line, ordinal):
         return True
-    meeting = place.meeting
-    origin = Origin.of_line(place.line, ordinal, quote=outcome.quote, asks=outcome.asked())
+    meeting, line = place.meeting, place.line
+    settles = None
+    if outcome.settles is not None:
+        settles = await questions.find(session, meeting, outcome.settles)
+        if settles is None and isinstance(outcome, CardChange | NewCard):
+            raise UnprocessableRequestError(
+                "The question this settles is not in this meeting any more.",
+                details={"question_id": str(outcome.settles)},
+            )
+        if settles is not None and settles.status is not QuestionStatus.OPEN:
+            if settles.settled_line_id != line.id:
+                # Somebody answered it, or an earlier line settled it: they were first.
+                return True
+            # By the outcome before this one: "both of them".
+            settles = None
+
+    origin = Origin.of_line(line, ordinal, quote=outcome.quote, asks=outcome.asked())
     match outcome:
         case CardChange():
-            await changes.apply(session, principal, meeting, outcome.task_id, outcome.parts, origin)
+            made = await changes.apply(
+                session, principal, meeting, outcome.task_id, outcome.parts, origin
+            )
+            if settles is not None:
+                card = await writing.lock_card(session, meeting, outcome.task_id)
+                await questions.settle(session, settles, line, made, answer=card.reference)
         case NewCard():
-            await changes.apply_new_card(
+            card_made = await changes.apply_new_card(
                 session,
                 principal,
                 meeting,
@@ -208,8 +308,12 @@ async def _do(
                 due_date=outcome.due_date,
                 origin=origin,
             )
+            if settles is not None:
+                await questions.settle(session, settles, line, card_made)
         case OwnerQuestion() | CardQuestion() | AgentQuestion():
-            await questions.ask(session, meeting, outcome, origin)
+            asked = await questions.ask(session, meeting, outcome, origin)
+            if settles is not None and asked is not None:
+                await questions.settle(session, settles, line, asked)
     return True
 
 
@@ -268,7 +372,7 @@ async def _keep_refused(
 
 async def _reconcile(
     session: AsyncSession, principal: Principal, place: _Place, outcomes: Sequence[Outcome]
-) -> None:
+) -> list[Outcome]:
     """Match what a line leads to now against what it has led to already.
 
     "Rahul will take the load test." and a moment later "Rahul will take the load
@@ -280,33 +384,103 @@ async def _reconcile(
       answered goes on saying what it asked, whatever it stands for now; or
     * brought up to date, if it is a new card whose details are what changed; or
     * taken back, to be done as it is said now — or not at all, if the longer
-      version does not say it.
+      version does not say it. A question it had settled is then open again.
 
     What is kept is given the place of the outcome it stands for, which is what
-    :func:`_do` looks for before doing anything.
+    :func:`_do` looks for before doing anything. Returns the outcomes with what an
+    answer has already written left out of them.
     """
     meeting, line = place.meeting, place.line
     already = await _led_to(session, line)
-    if not already:
-        return
+    closed = list(
+        await session.scalars(
+            select(MeetingQuestion).where(
+                MeetingQuestion.settled_line_id == line.id,
+                MeetingQuestion.status == QuestionStatus.SETTLED,
+            )
+        )
+    )
+    if not already and not closed:
+        return list(outcomes)
     # Let go of every place first: until then, the one a row is moving to may
     # still be another's.
     for row in already:
         row.ordinal = None
     await session.flush()
 
-    stands_for = await _matched(session, meeting, already, outcomes)
-    for row in already:
+    # A question this line both asked and settled is accounted for by what settled
+    # it, and one it is about to settle has to be there for that.
+    named = {outcome.settles for outcome in outcomes if outcome.settles is not None}
+    rows = [
+        row
+        for row in already
+        if row not in closed
+        and not (
+            isinstance(row, MeetingQuestion)
+            and row.status is QuestionStatus.OPEN
+            and row.id in named
+        )
+    ]
+    stands_for, said = await _matched(session, meeting, rows, outcomes)
+    kept: list[tuple[MeetingChange | MeetingQuestion, Outcome | None]] = []
+    for row in rows:
         ordinal = stands_for.get(row.id)
-        outcome = outcomes[ordinal] if ordinal is not None else None
-        stays = await _stays(session, principal, meeting, row, outcome)
-        if stays and outcome is not None:
+        outcome = said[ordinal] if ordinal is not None else None
+        if not await _stays(session, principal, meeting, row, outcome):
+            continue
+        kept.append((row, outcome))
+        if outcome is not None:
             row.revision, row.ordinal = line.revision, ordinal
             row.quote_start, row.quote_end = lines.find(line.text, outcome.quote)
             if isinstance(row, MeetingChange):
                 row.asks = outcome.asked()
+    await _settle_again(session, place, kept, closed, named)
     await session.flush()
     meetings.announce(session, meeting)
+    return said
+
+
+async def _settle_again(
+    session: AsyncSession,
+    place: _Place,
+    kept: Sequence[tuple[MeetingChange | MeetingQuestion, Outcome | None]],
+    closed: Sequence[MeetingQuestion],
+    named: set[UUID],
+) -> None:
+    """Have each question this line settled follow what is left of what settled it."""
+    meeting, line = place.meeting, place.line
+    still = {_settled_by(row) for row, _ in kept}
+    for question in closed:
+        if question.id in still:
+            continue
+        if question.line_id == line.id and question.id not in named:
+            # Asked by this line too, which does not ask it any more.
+            await session.delete(question)
+        else:
+            questions.reopen(question)
+    await session.flush()
+
+    for row, outcome in kept:
+        tied = _settled_by(row)
+        if tied is not None:
+            # One it answers to already may have been brought up to date with it.
+            for question in closed:
+                if question.id == tied:
+                    question.answer = questions.settling_answer(row)
+        elif (
+            outcome is not None
+            and outcome.settles is not None
+            and not (isinstance(row, MeetingChange) and row.status is ChangeStatus.NOT_CHANGED)
+        ):
+            # What it settles was only noticed with the rest of the sentence.
+            late = await questions.find(session, meeting, outcome.settles)
+            if late is not None and late.status is QuestionStatus.OPEN:
+                await questions.settle(session, late, line, row)
+
+
+def _settled_by(row: MeetingChange | MeetingQuestion) -> UUID | None:
+    """The question a line's change or question settled."""
+    return row.question_id if isinstance(row, MeetingChange) else row.replaces_id
 
 
 async def _stays(
@@ -345,11 +519,12 @@ async def _led_to(
     session: AsyncSession, line: MeetingLine
 ) -> list[MeetingChange | MeetingQuestion]:
     """What a line has led to so far, in the order it was said. Not what came of
-    answering its questions: that is whoever answered's, not the line's."""
+    answering its questions, which has no ``asks``: that is whoever answered's, not
+    the line's."""
     found = [
         *await session.scalars(
             select(MeetingChange).where(
-                MeetingChange.line_id == line.id, MeetingChange.question_id.is_(None)
+                MeetingChange.line_id == line.id, MeetingChange.asks.is_not(None)
             )
         ),
         *await session.scalars(select(MeetingQuestion).where(MeetingQuestion.line_id == line.id)),
@@ -365,54 +540,89 @@ async def _matched(
     meeting: Meeting,
     already: Sequence[MeetingChange | MeetingQuestion],
     outcomes: Sequence[Outcome],
-) -> dict[UUID, int]:
+) -> tuple[dict[UUID, int], list[Outcome]]:
     """Which outcome of the longer version each thing already there stands for.
 
     The surest matches are made first, each outcome going to one row at most, and
-    the first mentioned to the first. A question about which card was meant, once
-    somebody has answered it, also stands for the same words said to a card: the
-    rest of the sentence often names it. Written again they would be there twice,
-    or be there although the answer was none of these.
+    the first mentioned to the first.
+
+    A question about which card was meant, once somebody has answered it, also
+    stands for the same words said to a card: the rest of the sentence often names
+    it. Written again they would be there twice, or be there although the answer was
+    none of these. Where the rest of the sentence says something more about the card
+    as well, only the parts the answer wrote are left out, so the outcomes are
+    returned too. Parts are compared as they are: a comment that has been reworded
+    cannot be told from a new one, and is written.
     """
-    left = {ordinal: outcome.asked() for ordinal, outcome in enumerate(outcomes)}
+    said = list(outcomes)
+    left = set(range(len(said)))
     found: dict[UUID, int] = {}
+    spent: set[UUID] = set()
 
     def match[Row: MeetingChange | MeetingQuestion](
         rows: Sequence[Row], fits: Callable[[Row, dict[str, Any]], bool]
     ) -> None:
         for row in rows:
-            if row.id in found:
+            if row.id in found or row.id in spent:
                 continue
-            for ordinal, asked in left.items():
-                if fits(row, asked):
+            for ordinal in sorted(left):
+                if fits(row, said[ordinal].asked()):
                     found[row.id] = ordinal
-                    del left[ordinal]
+                    left.remove(ordinal)
                     break
+
+    def leave_out(rows: Sequence[MeetingQuestion], *, picked: dict[UUID, UUID] | None) -> None:
+        """Take what these questions were about out of what is said to a card: the
+        card that was picked, or without ``picked`` whichever has all of it."""
+        for row in rows:
+            if row.id in found or row.id in spent:
+                continue
+            for ordinal in sorted(left):
+                outcome = said[ordinal]
+                if not isinstance(outcome, CardChange):
+                    continue
+                if picked is not None and picked.get(row.id) != outcome.task_id:
+                    continue
+                rest = _without(outcome.parts, row.asks["parts"])
+                written = len(outcome.parts) - len(rest)
+                if written == 0 or (picked is None and written < len(row.asks["parts"])):
+                    continue
+                if rest:
+                    said[ordinal] = outcome.model_copy(update={"parts": rest})
+                    spent.add(row.id)
+                else:
+                    found[row.id] = ordinal
+                    left.remove(ordinal)
+                break
 
     which = [
         row for row in already if isinstance(row, MeetingQuestion) and row.kind is QuestionKind.CARD
     ]
     settled = [row for row in which if row.status is not QuestionStatus.OPEN]
-    picked = {row.id: await questions.picked_card(session, meeting, row) for row in settled}
+    cards = {row.id: await questions.picked_card(session, meeting, row) for row in settled}
 
     match(already, lambda row, asked: row.asks == asked)
-    match(
-        settled,
-        lambda row, asked: _says_to_a_card(row, asked) and asked["task_id"] == picked[row.id],
-    )
+    leave_out(settled, picked={row_id: card for row_id, card in cards.items() if card})
+    leave_out(settled, picked=None)
+    # Again, for a change that was itself what was left the last time.
+    match(already, lambda row, asked: row.asks == asked)
     match(
         [row for row in already if row not in which],
         lambda row, asked: _about(row.asks or {}) == _about(asked),
     )
-    match(settled, _says_to_a_card)
     match(which, lambda row, asked: _asks_which(asked) and asked["parts"] == row.asks["parts"])
     match(which, lambda _, asked: _asks_which(asked))
-    return found
+    return found, said
 
 
-def _says_to_a_card(question: MeetingQuestion, asked: dict[str, Any]) -> bool:
-    """Whether this is what a question about which card was meant would have written."""
-    return bool(asked["outcome"] == "card_change" and asked["parts"] == question.asks["parts"])
+def _without(said: Sequence[Part], written: Sequence[dict[str, Any]]) -> list[Part]:
+    """What is said to a card, less what a question about it has had written already."""
+    rest = list(said)
+    for one in written:
+        same = next((part for part in rest if part.model_dump(mode="json") == one), None)
+        if same is not None:
+            rest.remove(same)
+    return rest
 
 
 def _asks_which(asked: dict[str, Any]) -> bool:

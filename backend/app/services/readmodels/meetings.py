@@ -116,7 +116,7 @@ class MeetingChangeRead(ReadModel):
         description="The line it was heard in. Null once the lines have been deleted."
     )
     question_id: UUID | None = Field(
-        description="The question it is the answer to, if it was asked about first."
+        description="The question it answered or settled, if it was asked about first."
     )
     heard_ms: int = Field(description="For 'Heard at 2:05', whether or not the line is kept.")
     quote: str | None = Field(
@@ -154,7 +154,10 @@ class MeetingQuestionRead(ReadModel):
     heard_ms: int
     quote: str | None
     kind: QuestionKind
-    status: QuestionStatus
+    status: QuestionStatus = Field(
+        description="`settled` when something said later in the meeting decided it, so nobody "
+        "pressed anything: `answered_by` is null, and it can be neither answered nor asked again."
+    )
     text: str = Field(
         description="The question in words: \"Nobody took this one. Add 'Check the staging "
         "certificate'?\", 'Which card is this about?', 'Tell the agent: page #ops?'."
@@ -171,11 +174,18 @@ class MeetingQuestionRead(ReadModel):
         description="For `card`, what would be written to the card that is picked."
     )
     answer: str | None = Field(
-        description="What was picked, in words: a person's name, a card's reference, `Sent`."
+        description="What was picked, in words: a person's name, a card's reference, `Sent`. "
+        "Null on one that is `settled` by a better question."
     )
     answered_by: MeetingPersonRead | None
     answered_at: datetime | None
-    change_id: UUID | None = Field(description="The change that came of the answer, if one did.")
+    change_id: UUID | None = Field(
+        description="The change that came of the answer, or that settled it, if one did."
+    )
+    replaced_by: UUID | None = Field(
+        description="For one that is `settled`, the later question asked instead of it, if that "
+        "is what settled it."
+    )
 
 
 class MeetingVoice(ReadModel):

@@ -26,6 +26,7 @@ from app.models.agent_session import AgentPrompt, AgentPromptKind, AgentPromptSt
 from app.models.meeting import (
     Meeting,
     MeetingChange,
+    MeetingLine,
     MeetingQuestion,
     QuestionKind,
     QuestionStatus,
@@ -43,6 +44,7 @@ from app.services.commands.meetings import (
 )
 from app.services.meetings import changes, lines, meetings, parts, writing
 from app.services.meetings.changes import Origin
+from app.services.meetings.parts import CardMade
 from app.services.paging import PageRequest, keyset
 from app.services.readmodels.meetings import (
     MeetingCardRead,
@@ -256,10 +258,71 @@ async def picked_card(
 ) -> UUID | None:
     """The card a question was answered with. ``None`` if it was with none of them,
     or the card has gone."""
-    if question.status is not QuestionStatus.ANSWERED:
+    if question.answer is None:
         return None
     cards = await _cards(session, meeting, _about(asked_in(question.asks)))
     return next((task.id for task in cards if task.reference == question.answer), None)
+
+
+# --- Settled by what was said later --------------------------------------------
+
+
+async def find(
+    session: AsyncSession, meeting: Meeting, question_id: UUID
+) -> MeetingQuestion | None:
+    """A question of this meeting, which is held. One of another meeting is not
+    there as far as anything said in this one goes."""
+    question = await session.get(MeetingQuestion, question_id)
+    return question if question is not None and question.meeting_id == meeting.id else None
+
+
+async def settle(
+    session: AsyncSession,
+    question: MeetingQuestion,
+    line: MeetingLine,
+    by: MeetingChange | MeetingQuestion | None,
+    *,
+    answer: str | None = None,
+) -> None:
+    """Close an open question with what a later line did about it.
+
+    ``by`` is ``None`` if there was nothing to do, the card saying so already.
+    Nobody is recorded as answering. An agent waiting on this one is told nothing:
+    only somebody pressing Send does that.
+
+    It stays closed if the change is undone, as it does when the change came of an
+    answer. The change can be put back, and a question open beside it would be one
+    press from doing the same thing twice.
+    """
+    question.status = QuestionStatus.SETTLED
+    question.answer = settling_answer(by) or answer
+    question.answered_at = now()
+    question.settled_line_id = line.id
+    if isinstance(by, MeetingChange):
+        by.question_id = question.id
+    elif by is not None:
+        by.replaces_id = question.id
+    await session.flush()
+
+
+def settling_answer(by: MeetingChange | MeetingQuestion | None) -> str | None:
+    """What settled a question, in the words of an answer to one."""
+    if not isinstance(by, MeetingChange):
+        return None
+    if not by.is_new_card:
+        return by.task_reference
+    return next(
+        (part.assignee.name for part in parts.load(by.parts) if isinstance(part, CardMade)), None
+    )
+
+
+def reopen(question: MeetingQuestion) -> None:
+    """Ask it again: what settled it was not what was said after all."""
+    question.status = QuestionStatus.OPEN
+    question.answer = None
+    question.answered_by_id = None
+    question.answered_at = None
+    question.settled_line_id = None
 
 
 async def _allow(
@@ -281,17 +344,15 @@ async def ask_again(
 
     Raises:
         ForbiddenError: if the caller could not do what it asks by hand.
-        ConflictError: if it was answered and not left out.
+        ConflictError: if it was answered or settled, and not left out.
     """
     meeting = await meetings.lock(session, question.meeting_id)
     question = await _read_again(session, question.id)
-    if question.status is QuestionStatus.ANSWERED:
+    if question.status in (QuestionStatus.ANSWERED, QuestionStatus.SETTLED):
         raise _already_answered(question)
     if question.status is QuestionStatus.LEFT_OUT:
         await _allow(session, principal, meeting, asked_in(question.asks))
-        question.status = QuestionStatus.OPEN
-        question.answered_by_id = None
-        question.answered_at = None
+        reopen(question)
         await session.flush()
         meetings.announce(session, meeting)
     return await _read_one(session, meeting, question)
@@ -307,11 +368,15 @@ async def _read_again(session: AsyncSession, question_id: UUID) -> MeetingQuesti
 
 def _already_answered(question: MeetingQuestion) -> ConflictError:
     who = question.answered_by.name if question.answered_by else "somebody"
-    said = (
-        f"Already answered by {who}: {question.answer}."
-        if question.status is QuestionStatus.ANSWERED
-        else f"Already left out by {who}."
-    )
+    if question.status is QuestionStatus.LEFT_OUT:
+        said = f"Already left out by {who}."
+    else:
+        how = (
+            "settled by what was said later"
+            if question.status is QuestionStatus.SETTLED
+            else f"answered by {who}"
+        )
+        said = f"Already {how}: {question.answer}." if question.answer else f"Already {how}."
     return ConflictError(
         said,
         details={"question_id": str(question.id), "status": question.status.value},
@@ -333,19 +398,20 @@ async def page(
         keys=(MeetingQuestion.heard_ms, MeetingQuestion.id),
         page=request,
     )
-    return await _read_all(session, meeting, window.rows), window.next
+    return await read_all(session, meeting, window.rows), window.next
 
 
 async def _read_one(
     session: AsyncSession, meeting: Meeting, question: MeetingQuestion
 ) -> MeetingQuestionRead:
     await session.refresh(question, ["answered_by"])
-    return (await _read_all(session, meeting, [question]))[0]
+    return (await read_all(session, meeting, [question]))[0]
 
 
-async def _read_all(
+async def read_all(
     session: AsyncSession, meeting: Meeting, found: list[MeetingQuestion]
 ) -> list[MeetingQuestionRead]:
+    """Questions of one meeting, as a reader is shown them."""
     quoted = await lines.quotes(session, found)
     asked = {question.id: asked_in(question.asks) for question in found}
     cards = {
@@ -360,6 +426,12 @@ async def _read_all(
         )
     )
     came_of = dict(rows.tuples().all())
+    later = await session.execute(
+        select(MeetingQuestion.replaces_id, MeetingQuestion.id).where(
+            MeetingQuestion.replaces_id.in_(asked)
+        )
+    )
+    instead = dict(later.tuples().all())
     people = [MeetingPersonRead.model_validate(person) for person in meeting.people]
     named = await writing.people_in(
         session,
@@ -392,6 +464,7 @@ async def _read_all(
                 answered_by=meetings.person_read(question.answered_by),
                 answered_at=question.answered_at,
                 change_id=came_of.get(question.id),
+                replaced_by=instead.get(question.id),
             )
         )
     return reads

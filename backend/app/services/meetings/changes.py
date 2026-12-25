@@ -8,6 +8,7 @@ Otherwise it says who got there since, and does nothing.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -24,7 +25,7 @@ from app.models.task import Task
 from app.services import projects
 from app.services.commands.meetings import NewCard, Part
 from app.services.meetings import lines, meetings, parts, since, writing
-from app.services.meetings.parts import CardMade, CardPart, Written
+from app.services.meetings.parts import CardMade, CardPart, Named, Written
 from app.services.paging import PageRequest, keyset
 from app.services.readmodels.meetings import MeetingChangeRead
 
@@ -296,12 +297,7 @@ async def retract(
                     raise since.refusal("Not undone", did, change)
             left = await writing.nobody_to_return_to(session, task, on_card)
             if left is not None:
-                raise ConflictError(
-                    f"Not undone. {left.name} is no longer on this project.",
-                    details={"change_id": str(change.id), "person_id": str(left.id)},
-                    log_message=f"Meeting change {change.id}: its former assignee has left.",
-                    reason=Reason.ASSIGNEE_GONE,
-                )
+                raise _assignee_gone("Not undone", change, left)
             await writing.take_back(session, principal, task, on_card)
 
     undone = [change]
@@ -412,7 +408,8 @@ async def put_back(
 
     Raises:
         ForbiddenError: if the caller could not make the change by hand.
-        ConflictError: if its card has gone.
+        ConflictError: if its card has gone, or whoever it gave a card to has left
+            the project.
     """
     meeting = await meetings.lock(session, change.meeting_id, adding_card=change.is_new_card)
     change = await _read_again(session, change.id)
@@ -448,8 +445,15 @@ async def _put_back_card(
     change: MeetingChange,
     written: list[Written],
 ) -> None:
-    """Make the card again, under a new reference, with what was struck through with it."""
-    await writing.allow(session, principal, meeting.project, written)
+    """Make the card again, under a new reference, with what was struck through with it.
+
+    All of it is looked at before the card is made, so that a refusal is about the
+    change that was pressed and leaves no number used up.
+    """
+    struck = await _followers(session, change, MeetingChange.undone_with_id == change.id)
+    all_of_it = [*written, *(part for row in struck for part in parts.load(row.parts))]
+    await writing.allow(session, principal, meeting.project, all_of_it)
+    await _refuse_if_gone(session, meeting, change, all_of_it)
     [card] = [part for part in written if isinstance(part, CardMade)]
     task = await writing.make(session, principal, meeting.project, card)
     _stands_again(change, meeting, principal)
@@ -459,7 +463,6 @@ async def _put_back_card(
         row.task_id = task.id
         row.task_reference = task.reference
     await session.flush()
-    struck = await _followers(session, change, MeetingChange.undone_with_id == change.id)
     for follower in struck:
         await _put(session, principal, meeting, follower, task, parts.load(follower.parts))
 
@@ -474,10 +477,29 @@ async def _put(
 ) -> None:
     on_card = [part for part in written if part.kind != "card"]
     await writing.allow(session, principal, meeting.project, on_card)
+    await _refuse_if_gone(session, meeting, change, on_card)
+    on_card = await writing.waiting_on_who_is_here(session, task, on_card)
     # What it replaces now, which is not what it replaced the first time: that is
     # what undoing it again has to go back to.
     change.parts = parts.dump(await writing.put(session, principal, task, on_card))
     _stands_again(change, meeting, principal)
+
+
+async def _refuse_if_gone(
+    session: AsyncSession, meeting: Meeting, change: MeetingChange, written: Sequence[Written]
+) -> None:
+    left = await writing.nobody_to_give_to(session, meeting.project_id, written)
+    if left is not None:
+        raise _assignee_gone("Not put back", change, left)
+
+
+def _assignee_gone(act: str, change: MeetingChange, left: Named) -> ConflictError:
+    return ConflictError(
+        f"{act}. {left.name} is no longer on this project.",
+        details={"change_id": str(change.id), "person_id": str(left.id)},
+        log_message=f"Meeting change {change.id}: whoever would have its card has left.",
+        reason=Reason.ASSIGNEE_GONE,
+    )
 
 
 def _stands_again(change: MeetingChange, meeting: Meeting, principal: Principal) -> None:

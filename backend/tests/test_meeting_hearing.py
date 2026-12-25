@@ -489,6 +489,27 @@ class TestTheSameWordsAgain:
         assert len(await room.changes()) == 1
         assert (await room.questions())[0]["answer"] == second
 
+    async def test_more_said_about_the_picked_card_adds_only_what_is_new(self, room: Room) -> None:
+        first, second = await room.card("One ingress"), await room.card("Another ingress")
+        await _which(room, "It works.", first, second)
+        picked = str(await room.task_id(first))
+        await room.answer((await room.questions())[0], choice="card", task_id=picked)
+
+        # Three times over: what is left to do has to come out the same each time.
+        for more in ("By the ninth.", "By the ninth, I mean.", "By the ninth. Yes."):
+            await room.say(
+                f"It works. {more}",
+                await room.change(first, comment("It works."), due(f"{YEAR}-12-09")),
+                turn="one",
+            )
+
+        task = await room.task(first)
+        assert (task["comment_count"], task["due_date"]) == (1, f"{YEAR}-12-09")
+        assert [[part["kind"] for part in change["parts"]] for change in await room.changes()] == [
+            ["comment"],
+            ["due_date"],
+        ]
+
     async def test_none_of_these_holds_when_the_card_is_named_later(self, room: Room) -> None:
         first, second = await room.card("One ingress"), await room.card("Another ingress")
         await _which(room, "It works.", first, second)

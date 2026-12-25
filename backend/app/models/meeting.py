@@ -112,6 +112,8 @@ class QuestionStatus(StrEnum):
     ANSWERED = "answered"
     LEFT_OUT = "left_out"
     """Not a task, none of these, not now. Can be asked again."""
+    SETTLED = "settled"
+    """By something said later in the meeting, and not by anybody pressing anything."""
 
 
 def _enum(python_type: type[StrEnum], name: str) -> Enum:
@@ -263,6 +265,10 @@ class MeetingQuestion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("line_id", "revision", "ordinal", name="uq_meeting_question_outcome"),
         Index("ix_meeting_question_meeting_id_heard_ms_id", "meeting_id", "heard_ms", "id"),
+        # What a longer version of a line looks for, and what deleting a line or a
+        # question has the database look for.
+        Index("ix_meeting_question_settled_line_id", "settled_line_id"),
+        Index("ix_meeting_question_replaces_id", "replaces_id"),
     )
 
     meeting_id: Mapped[UUID] = _uuid(ForeignKey("meeting.id", ondelete="CASCADE"), nullable=False)
@@ -291,6 +297,13 @@ class MeetingQuestion(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     answer: Mapped[str | None] = mapped_column(String(300))
     """What was picked, in words: a person's name, a card's reference, "Sent"."""
+
+    settled_line_id: Mapped[UUID | None] = _uuid(ForeignKey("meeting_line.id", ondelete="SET NULL"))
+    """While this is settled, the later line that did it: if that line goes on and no
+    longer says so, this is open again."""
+
+    replaces_id: Mapped[UUID | None] = _uuid(ForeignKey("meeting_question.id", ondelete="SET NULL"))
+    """The earlier question this was asked instead of, once more had been said."""
 
     answered_by_id: Mapped[UUID | None] = _uuid(ForeignKey("person.id", ondelete="SET NULL"))
     answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -329,6 +342,8 @@ class MeetingChange(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     being made twice, and on one the line no longer says but that has to stay."""
 
     question_id: Mapped[UUID | None] = _uuid(ForeignKey("meeting_question.id", ondelete="SET NULL"))
+    """The question this answered or settled. A line's own change has ``asks`` as
+    well; one that came of somebody's answer does not."""
 
     heard_ms: Mapped[int] = mapped_column(Integer, nullable=False)
 

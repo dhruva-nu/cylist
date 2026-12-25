@@ -185,6 +185,8 @@ class Database:
             echo=echo,
             # A statement that fails is logged as it prints, and would print what it
             # was writing: a comment, a password, what somebody said in a meeting.
+            # This keeps out the parameters and no more. PostgreSQL's own DETAIL may
+            # still quote the row that broke a constraint.
             hide_parameters=True,
             pool_pre_ping=True,  # survive a Postgres restart without a failed request
             pool_size=pool_size,

@@ -331,10 +331,36 @@ async def nobody_to_return_to(
     session: AsyncSession, task: Task, parts: Sequence[CardPart]
 ) -> Named | None:
     """Who the card would go back to, if they are not on the project any more."""
-    was = next((part.before for part in parts if isinstance(part, AssigneeSet)), None)
-    if was is None or await _still_members(session, task.project_id, [was.id]):
-        return None
-    return was
+    before = [part.before for part in parts if isinstance(part, AssigneeSet) and part.before]
+    return await _first_to_have_left(session, task.project_id, before)
+
+
+async def nobody_to_give_to(
+    session: AsyncSession, project_id: UUID, parts: Sequence[Written]
+) -> Named | None:
+    """Who a block would give a card to, if they are not on the project any more."""
+    given = [part.after for part in parts if isinstance(part, AssigneeSet)]
+    given += [part.assignee for part in parts if isinstance(part, CardMade)]
+    return await _first_to_have_left(session, project_id, given)
+
+
+async def _first_to_have_left(
+    session: AsyncSession, project_id: UUID, people: list[Named]
+) -> Named | None:
+    here = await _still_members(session, project_id, [person.id for person in people])
+    return next((person for person in people if person.id not in here), None)
+
+
+async def waiting_on_who_is_here(
+    session: AsyncSession, task: Task, parts: Sequence[CardPart]
+) -> list[CardPart]:
+    """A block to put back, with nobody in it to wait on who has left since."""
+    return [
+        part.model_copy(update={"after": await _as_it_can_be(session, task, part.after)})
+        if isinstance(part, StatusSet)
+        else part
+        for part in parts
+    ]
 
 
 async def take_back(
@@ -420,7 +446,7 @@ async def _set_status(
 
 
 async def _as_it_can_be(session: AsyncSession, task: Task, was: Standing) -> Standing:
-    """A former status, waiting on whoever of them is still on the project.
+    """A status from before, waiting on whoever of them is still on the project.
 
     Going back to "blocked, waiting on Ravi" after Ravi has left is still going
     back to blocked; insisting on him would leave a change nobody could undo.

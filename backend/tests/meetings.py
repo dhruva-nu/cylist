@@ -274,3 +274,10 @@ def new_card(
     return NewCard.model_validate(
         {"title": title, "assignee_id": assignee, "due_date": due_date, "quote": quote}
     )
+
+
+def settling[Said: Outcome](outcome: Said, question: dict[str, Any]) -> Said:
+    """The same outcome, naming the question from an earlier line that it settles."""
+    settled = type(outcome).model_validate({**outcome.model_dump(), "settles": question["id"]})
+    assert isinstance(settled, type(outcome))
+    return settled

@@ -159,10 +159,18 @@ class _Outcome(_Heard):
     """The words in the line this came from, exactly as they are in it. Words that
     are not in it highlight nothing."""
 
+    settles: UUID | None = None
+    """The open question of the same meeting that this settles, usually one an
+    earlier line raised: "Someone should check the certificate." "Rahul will." It is
+    closed with whatever this does, and nothing is done if somebody has answered it
+    first. A question may settle one too, by being the better one to ask."""
+
     def asked(self) -> dict[str, Any]:
-        """What to keep of this. All but the quote, which is somebody's words: those
-        are kept in the line alone, so that deleting it deletes them."""
-        return self.model_dump(mode="json", exclude={"quote"})
+        """What to keep of this. Not the quote, which is somebody's words: those are
+        kept in the line alone, so that deleting it deletes them. And not what it
+        settles, which is no part of what was said: the next reading of the same
+        words finds that question closed, and has no reason to name it again."""
+        return self.model_dump(mode="json", exclude={"quote", "settles"})
 
 
 class CardChange(_Outcome):

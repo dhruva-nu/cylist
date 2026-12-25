@@ -5994,7 +5994,7 @@ export interface components {
             line_id: string | null;
             /**
              * Question Id
-             * @description The question it is the answer to, if it was asked about first.
+             * @description The question it answered or settled, if it was asked about first.
              */
             question_id: string | null;
             /**
@@ -6166,6 +6166,7 @@ export interface components {
             /** Quote */
             quote: string | null;
             kind: components["schemas"]["QuestionKind"];
+            /** @description `settled` when something said later in the meeting decided it, so nobody pressed anything: `answered_by` is null, and it can be neither answered nor asked again. */
             status: components["schemas"]["QuestionStatus"];
             /**
              * Text
@@ -6199,7 +6200,7 @@ export interface components {
             parts: components["schemas"]["MeetingPartRead"][];
             /**
              * Answer
-             * @description What was picked, in words: a person's name, a card's reference, `Sent`.
+             * @description What was picked, in words: a person's name, a card's reference, `Sent`. Null on one that is `settled` by a better question.
              */
             answer: string | null;
             answered_by: components["schemas"]["MeetingPersonRead"] | null;
@@ -6207,9 +6208,14 @@ export interface components {
             answered_at: string | null;
             /**
              * Change Id
-             * @description The change that came of the answer, if one did.
+             * @description The change that came of the answer, or that settled it, if one did.
              */
             change_id: string | null;
+            /**
+             * Replaced By
+             * @description For one that is `settled`, the later question asked instead of it, if that is what settled it.
+             */
+            replaced_by: string | null;
         };
         /**
          * MeetingRead
@@ -6925,7 +6931,7 @@ export interface components {
          * QuestionStatus
          * @enum {string}
          */
-        QuestionStatus: "open" | "answered" | "left_out";
+        QuestionStatus: "open" | "answered" | "left_out" | "settled";
         /** RealtimeCounts */
         RealtimeCounts: {
             /** Agent Sockets */
@@ -13123,7 +13129,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The card has gone (`card_gone`), or its own change is undone. */
+            /** @description Nothing was put back: the card has gone or its own change is undone (`card_gone`), or whoever this gave a card to is no longer on the project (`assignee_gone`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13172,7 +13178,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Somebody has answered it already (`question_answered`), or the agent has stopped waiting (`prompt_closed`). */
+            /** @description Somebody has answered it already, or something said later has settled it (`question_answered`), or the agent has stopped waiting (`prompt_closed`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -13217,7 +13223,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description It was answered, not left out (`question_answered`). */
+            /** @description It was answered or settled, not left out (`question_answered`). */
             409: {
                 headers: {
                     [name: string]: unknown;
