@@ -41,7 +41,7 @@ export function BulkBar({
 
   return (
     <>
-      <div className={styles.bar} role="toolbar" aria-label={`${cards} selected`}>
+      <div className={styles.bar} data-bulk-bar="" role="toolbar" aria-label={`${cards} selected`}>
         <span className={styles.count}>{cards} selected</span>
         <label className={styles.move}>
           <span>Move to</span>

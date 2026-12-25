@@ -14,6 +14,7 @@ import { dayLong, dayShort, localToday, weekdayShort } from '../dates'
 import { MentionBox } from '../Mentions'
 import { useProjectFiles } from '../projectFiles'
 import { Button, EmptyState, ErrorNotice, Tagged } from '../ui'
+import { voiceTarget } from '../../voice/targets'
 import styles from '../Today.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { useRefreshPlans } from './hooks'
@@ -135,7 +136,12 @@ function PickBlock({
   }
 
   return (
-    <section ref={block} className={styles.pickBlock} aria-label={pick.task.reference}>
+    <section
+      ref={block}
+      className={styles.pickBlock}
+      aria-label={pick.task.reference}
+      {...voiceTarget(`card:${pick.task.reference}`)}
+    >
       <div className={styles.pickHead}>
         {pick.task.column !== null ? (
           <button

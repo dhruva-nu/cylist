@@ -16,6 +16,7 @@ import { isBlocked, isStalled } from '../../components/stall'
 import { Avatar, TaskRef } from '../../components/ui'
 import { agentIndicator, isAnswerable, type AgentIndicator } from '../agentState'
 import { CardPromptPopover, useCardPopover } from '../CardPromptPopover'
+import { voiceTarget } from '../../voice/targets'
 import { useViewerId } from '../useViewerId'
 import { useCardActions } from './cardActions'
 import {
@@ -94,6 +95,7 @@ export function TaskCard({ task }: { task: Task }) {
     <>
       <article
         ref={setCardRef}
+        {...voiceTarget(`card:${task.reference}`)}
         {...attributes}
         {...listeners}
         {...popover.card}

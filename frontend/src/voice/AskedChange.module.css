@@ -1,0 +1,84 @@
+/* The dialog's own footer scrolls away with the card. Not while it is asking:
+   the question has to be on screen for as long as it stands. */
+div:has(> .footer) {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+
+/* Fills that footer, which pushes its buttons to the right. */
+.footer {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.question {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+/* The question on a line of its own, and two buttons a thumb can hit. */
+@media (max-width: 600px) {
+  .question {
+    flex-basis: 100%;
+  }
+
+  .footer > button {
+    flex: 1;
+    justify-content: center;
+    min-height: 44px;
+  }
+}
+
+.asked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  scroll-margin-top: 90px;
+}
+
+.asked:empty {
+  display: none;
+}
+
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 11px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+
+.fields > div {
+  display: grid;
+  grid-template-columns: 74px minmax(0, 1fr);
+  gap: 10px;
+  line-height: 1.45;
+}
+
+.fields dt {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  line-height: 20px;
+}
+
+.fields dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

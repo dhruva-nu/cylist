@@ -16,6 +16,7 @@ import { ApiError, api, type Task } from './client'
 export const queryKeys = {
   identity: ['me'],
   setup: ['setup'],
+  voice: ['voice'],
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],
@@ -173,6 +174,26 @@ export function useIdentity() {
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.isUnauthenticated) && failureCount < 2,
   })
+}
+
+/**
+ * Whether to draw anything of the voice layer.
+ *
+ * Off until the server says otherwise, and off if it cannot be asked: a mic
+ * that is not there is a smaller loss than one that does nothing. Off, too,
+ * for a session with no person behind it, which the server gives no voice.
+ */
+export function useVoiceOn(): boolean {
+  const identity = useIdentity()
+  const somebody = Boolean(identity.data?.person)
+  const voice = useQuery({
+    queryKey: queryKeys.voice,
+    queryFn: ({ signal }) => api.voiceStatus(signal),
+    enabled: somebody,
+    staleTime: SETTLED_MS,
+    retry: false,
+  })
+  return somebody && voice.data?.enabled === true
 }
 
 /** What this deployment is, and whether anybody can sign in to it yet. */

@@ -8,6 +8,7 @@ import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useIdentity, useProject, useProjects } from '../api/queries'
 import { useProjectSocket } from '../routes/useBoardSocket'
+import { VoiceProvider } from '../voice/VoiceProvider'
 import { ProjectTabs } from './ProjectNav'
 import { Sidebar } from './Sidebar'
 import { Avatar } from './ui'
@@ -83,7 +84,7 @@ export function Shell() {
   const page = usePageWidth() ?? ''
 
   return (
-    <>
+    <VoiceProvider>
       {/*
         The whole sidebar and a few more tab stops sit between the top of the
         page and the content — the panel's handle, a project's areas and the
@@ -127,7 +128,7 @@ export function Shell() {
           </main>
         </div>
       </div>
-    </>
+    </VoiceProvider>
   )
 }
 
