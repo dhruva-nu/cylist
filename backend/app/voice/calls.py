@@ -180,13 +180,13 @@ class Calls:
         await self.end(list(self._open.values()), VoiceEndReason.WORKER_STOPPED)
 
     async def watch(self) -> None:
-        """Look after the calls for the life of the process.
+        """Look after the calls until :meth:`stop`.
 
         Never dies of one bad pass: a database that is away for a minute must
         not leave calls that nothing can end.
         """
         vouched = swept = now() - SWEEP_EVERY
-        while True:
+        while not self._stopping:
             try:
                 moment = now()
                 await self.look(moment)

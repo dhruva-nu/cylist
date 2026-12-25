@@ -163,6 +163,12 @@ def hung_up(driver: VoqalizeDriver) -> bool:
     return any(isinstance(entry.frame, EndFrame) for entry in driver.log)
 
 
+async def page_goes(driver: VoqalizeDriver) -> None:
+    """End the call from the far side. On a socket of its own a brain leaves the
+    closing to whoever dialled, so there is nothing to wait for."""
+    await driver.end_session(timeout=0.1)
+
+
 async def until_hung_up(driver: VoqalizeDriver) -> list[str]:
     """Wait for the hang-up; the notices that came before it."""
 
@@ -182,7 +188,7 @@ class TestABoardCall:
         async with worker.answering(row) as driver:
             assert (await driver.user_says("What is blocked?")).text == NOT_YET
             assert len(worker.calls) == 1
-            await driver.end_session()
+            await page_goes(driver)
 
         async def closed() -> bool:
             return await end_reason(database, row) is VoiceEndReason.CLOSED
@@ -216,7 +222,7 @@ class TestAMeeting:
             ]
             assert not any(turn.units for turn in driver.turns.values())
             assert not hung_up(driver)
-            await driver.end_session()
+            await page_goes(driver)
 
         async def finished() -> bool:
             return worker.notebook.finished
@@ -281,7 +287,8 @@ class TestEndingACallFromElsewhere:
                 await self._end(database, how)
                 assert await until_hung_up(driver) == [how.value]
         finally:
-            watching.cancel()
+            await worker.calls.stop()
+            await watching
         assert await end_reason(database, row) is how
 
     async def test_a_brain_at_work_can_do_nothing_more(
