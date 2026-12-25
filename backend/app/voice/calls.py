@@ -214,6 +214,11 @@ class Calls:
         )
         return taken
 
+    async def not_opened(self, voice_session_id: UUID, voqalize_session_id: str) -> None:
+        """Answering this call failed before there was an :class:`OpenCall`."""
+        async with self.database.session() as session:
+            await sessions.never_opened(session, voice_session_id, voqalize_session_id)
+
     def closed(self, call: OpenCall) -> None:
         """The connection has gone. If nobody had ended the call, that did.
 
@@ -297,8 +302,11 @@ class Calls:
                     async with self.database.session() as session:
                         await sessions.sweep_lost(session)
                     swept = moment
-            except Exception:
-                logger.exception("The voice worker failed to look over its calls")
+            except Exception as error:
+                logger.error(
+                    "The voice worker failed to look over its calls",
+                    extra={"context": {"error": described(error)}},
+                )
             await asyncio.sleep(LOOK_EVERY.total_seconds())
 
     async def look(self, moment: datetime) -> None:

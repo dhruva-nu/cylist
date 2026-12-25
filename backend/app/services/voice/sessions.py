@@ -379,6 +379,21 @@ async def finish(session: AsyncSession, voice_session_id: UUID, reason: VoiceEnd
     await _end(session, VoiceSession.id == voice_session_id, reason=reason)
 
 
+async def never_opened(
+    session: AsyncSession, voice_session_id: UUID, voqalize_session_id: str
+) -> None:
+    """Record that a call could not be answered, if it was this session's call.
+
+    Both ids, as :func:`answer` asks: naming a session gives no say in it.
+    """
+    await _end(
+        session,
+        VoiceSession.id == voice_session_id,
+        VoiceSession.voqalize_session_id == voqalize_session_id,
+        reason=VoiceEndReason.FAILED,
+    )
+
+
 async def sweep_lost(session: AsyncSession) -> int:
     """End every row nobody has vouched for lately."""
     return len(await _end(session, _unvouched(now()), reason=VoiceEndReason.LOST))
