@@ -21,6 +21,7 @@ const session = fakeSession()
 
 connectVoiceServices({
   createSession: () => session,
+  createMeetingSession: () => session,
   proposals: {
     confirm: () => later('confirmed'),
     cancel: () => later('cancelled'),

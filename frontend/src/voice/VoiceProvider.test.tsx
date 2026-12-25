@@ -80,7 +80,11 @@ beforeEach(() => {
   session = fakeSession()
   confirm.mockReset().mockResolvedValue('confirmed')
   cancel.mockReset().mockResolvedValue('cancelled')
-  connectVoiceServices({ createSession: () => session, proposals: { confirm, cancel } })
+  connectVoiceServices({
+    createSession: () => session,
+    createMeetingSession: () => session,
+    proposals: { confirm, cancel },
+  })
   const empty = { items: [], next: null }
   answers = {
     '/me': { person: PERSON, scopes: [] },
