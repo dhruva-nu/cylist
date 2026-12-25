@@ -71,18 +71,32 @@ export function useMeeting(
     watched?: boolean
   } = {},
 ) {
+  const queryClient = useQueryClient()
+  const queryKey = queryKeys.meeting(meetingId)
   const pace = usePace(projectKey)
   return useQuery({
-    queryKey: queryKeys.meeting(meetingId),
+    queryKey,
     queryFn: ({ signal }) => api.getMeeting(meetingId, signal),
     staleTime: 0,
-    refetchInterval: (query) => (watched ? POLL_MS : pace(query.state.data?.phase)),
+    refetchInterval: ({ state: { data, error } }) => {
+      if (watched) return POLL_MS
+      const failed = data !== undefined && error !== null && !isGone(error)
+      return failed ? POLL_MS : pace(data?.phase)
+    },
     refetchIntervalInBackground: watched,
-    // A meeting that is not there will not be there in a second either.
+    // Retried only until it has been read once; after that the next read is the
+    // retry. A retry waits for the tab to be looked at, and every later read,
+    // whoever asks for it, waits with it: one failure in a hidden tab would
+    // leave a microphone on with nobody asking after its meeting.
     retry: (failures, error) =>
-      !(error instanceof ApiError && error.code === 'not_found') && failures < 2,
+      queryClient.getQueryData(queryKey) === undefined && !isGone(error) && failures < 2,
+    // A read begun while offline would wait for the same thing. This sends it.
+    networkMode: 'offlineFirst',
   })
 }
+
+/** A meeting that is not there will not be there in a second either. */
+const isGone = (error: unknown) => error instanceof ApiError && error.code === 'not_found'
 
 /** Keep what an answer said of a meeting, where everything that draws it looks. */
 export async function rememberMeeting(queryClient: QueryClient, said: Meeting): Promise<void> {
@@ -186,7 +200,10 @@ export function useMeetingRecord(meetingId: string, projectKey: string, phase: M
   const said = useMemo(() => lines.data?.pages.flatMap((page) => page.items), [lines.data])
   // One that was asked again, better, is not asked twice.
   const asked = useMemo(
-    () => questions.data?.filter((question) => question.replaced_by === null),
+    () =>
+      questions.data?.filter(
+        ({ status, replaced_by: better }) => status !== 'settled' || better === null,
+      ),
     [questions.data],
   )
   return {

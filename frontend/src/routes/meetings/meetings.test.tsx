@@ -122,7 +122,6 @@ async function open(path: string): Promise<void> {
   await waitFor(() => expect(screen.getByRole('main').textContent).not.toBe(''))
 }
 
-/** What the project's socket brings about, once it knows of meetings. */
 /** Read the meetings again, and draw what was read: the client tells of it a tick later. */
 const nudge = () =>
   act(async () => {
@@ -538,6 +537,15 @@ describe('a question', () => {
     expect(document.querySelectorAll('[id^="meeting-question"]')).toHaveLength(1)
   })
 
+  it('is still asked while it is open, whatever has been asked since', async () => {
+    fake.meeting({ phase: 'paused', pause_reason: 'pressed' })
+    const better = fake.ask(fake.say('The certificate, I mean.'), { title: 'Check it' })
+    fake.ask(fake.say('Someone should.'), { replaced_by: better.id })
+    await open('/p/ATL/meetings/m1')
+    await screen.findByText('Add “Check it”?')
+    expect(document.querySelectorAll('[id^="meeting-question"]')).toHaveLength(2)
+  })
+
   it('stays in the recap, settled, when it was open there', async () => {
     fake.meeting({ phase: 'ended' })
     const asked = fake.ask(fake.say('Someone should.'))
@@ -682,6 +690,7 @@ async function socketUp(): Promise<void> {
   await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
 }
 const SOON = { timeout: 4_000 }
+const LATER = { timeout: 6_000 }
 
 describe('a microphone nobody here is watching', () => {
   it.each([
@@ -695,6 +704,51 @@ describe('a microphone nobody here is watching', () => {
     Object.assign(fake.meetings[0] ?? {}, now)
     await waitFor(() => expect(session().micOpen).toBe(false), SOON)
   })
+
+  /** Have the next read of the meeting fail, by `ask` or by itself, and only that one. */
+  async function failOnce(ask: () => void = () => undefined): Promise<void> {
+    const read = 'GET /meetings/m1'
+    const reads = () => fake.asked.filter((request) => request === read).length
+    const before = reads()
+    fake.refusals.set(read, new Refused(502, 'bad_gateway', 'Bad gateway'))
+    act(ask)
+    await waitFor(() => expect(reads()).toBe(before + 1), SOON)
+    fake.refusals.delete(read)
+  }
+  const pausedElsewhere = () =>
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'paused', pause_reason: 'pressed' })
+
+  it('goes off in a hidden tab though one of its own reads failed first', async () => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    hide()
+    await failOnce()
+    pausedElsewhere()
+    await waitFor(() => expect(session().micOpen).toBe(false), LATER)
+  }, 15_000)
+
+  it('goes off though the read that failed was the page’s, just before it was hidden', async () => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    await failOnce(() => void client.refetchQueries({ queryKey: queryKeys.meeting('m1') }))
+    hide()
+    pausedElsewhere()
+    await waitFor(() => expect(session().micOpen).toBe(false), LATER)
+  }, 15_000)
+
+  it('goes off though the browser was offline for a while, all of it hidden', async () => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    hide()
+    act(() => void window.dispatchEvent(new Event('offline')))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 3_000)))
+    act(() => void window.dispatchEvent(new Event('online')))
+    pausedElsewhere()
+    await waitFor(() => expect(session().micOpen).toBe(false), LATER)
+  }, 15_000)
 
   it('goes off when the person is taken off the project, with the socket up', async () => {
     fake.meeting()
@@ -712,6 +766,33 @@ describe('a microphone nobody here is watching', () => {
     await listenHere()
     act(() => void turn())
     await waitFor(() => expect(session().micOpen).toBe(false))
+  })
+})
+
+describe('a read that fails once', () => {
+  const read = 'GET /meetings/m1'
+  const blip = () => fake.refusals.set(read, new Refused(502, 'bad_gateway', 'Bad gateway'))
+  const over = () => fake.refusals.delete(read)
+
+  it('does not keep the page from opening', async () => {
+    fake.meeting({ started_by: PEOPLE.aditi })
+    blip()
+    await open('/p/ATL/meetings/m1')
+    await waitFor(() => expect(fake.asked).toContain(read))
+    over()
+    expect(await screen.findByText('Listening', {}, SOON)).toBeTruthy()
+  })
+
+  it('does not lose what the socket told of', async () => {
+    fake.meeting({ started_by: PEOPLE.aditi })
+    await open('/p/ATL/meetings/m1')
+    await screen.findByText('Listening')
+    await socketUp()
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'paused', pause_reason: 'pressed' })
+    blip()
+    await nudge()
+    over()
+    expect(await screen.findByText('Paused, not listening', {}, SOON)).toBeTruthy()
   })
 })
 
