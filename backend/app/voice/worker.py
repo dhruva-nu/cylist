@@ -42,7 +42,7 @@ from app.voice.voqalize.meeting import MeetingBrain
 from app.voice.voqalize.sdk_logging import forward_sdk_logs
 from app.voice.voqalize.switchboard import BrainFor, Switchboard
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("app.voice.worker")  # `__name__` is `__main__` when it is run
 
 VERSION: Final = "cylist"
 """What the relay calls this brain in its own logs."""
