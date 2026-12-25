@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
+from app.core.clock import now
 from app.core.errors import AppError, ConflictError, ForbiddenError, NotFoundError
 from app.db import Database, publish_into
 from app.models.activity import Channel
@@ -27,6 +29,7 @@ from app.models.voice import (
 )
 from app.realtime.events import BoardChanged, Event
 from app.services.voice import proposals, sessions
+from app.services.voice.liveness import LOST_AFTER
 from app.services.voice.proposals import Outcome
 
 READ_BACK_TURN = 4
@@ -294,6 +297,33 @@ class TestNotMade:
                 await proposals.confirm_with_button(session, me, proposal_id, apply=broken)
 
         assert (await row(database, proposal_id)).status is VoiceProposalStatus.WAITING
+
+    @pytest.mark.parametrize("answered", [True, False])
+    async def test_when_nobody_is_holding_its_session(
+        self,
+        database: Database,
+        me: Principal,
+        board: Board,
+        proposal_id: UUID,
+        answered: bool,
+    ) -> None:
+        """The worker died and the sweep has not been round: the session is
+        over already, and its button must not work for one minute more."""
+        long_ago = now() - LOST_AFTER - timedelta(seconds=1)
+        async with database.session() as session:
+            await session.execute(
+                update(VoiceSession).values(
+                    started_at=long_ago, seen_at=long_ago if answered else None
+                )
+            )
+
+        decision = await button(database, me, proposal_id, board)
+
+        assert decision.outcome is Outcome.ALREADY_DECIDED
+        assert decision.status is VoiceProposalStatus.CANCELLED
+        assert await board.written(database) == 0
+        dropped = await row(database, proposal_id)
+        assert (dropped.status, dropped.payload) == (VoiceProposalStatus.CANCELLED, {})
 
     @pytest.mark.parametrize("by", list(VoiceDecider))
     async def test_when_cancelled(

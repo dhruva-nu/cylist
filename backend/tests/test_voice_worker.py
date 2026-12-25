@@ -723,6 +723,14 @@ class TestTheLog:
             await worker.calls.finished()
         assert SECRET_WORDS not in as_printed(caplog)
 
+    @pytest.mark.parametrize("library", ["httpcore", "httpcore2", "httpx2"])
+    def test_never_lets_a_library_print_headers(
+        self, library: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The model's own client is on the renamed pair, with its key in a header."""
+        with caplog.at_level(logging.DEBUG):
+            assert not logging.getLogger(f"{library}.http11").isEnabledFor(logging.DEBUG)
+
     def test_withholds_the_text_of_lines_that_may_quote_somebody(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:

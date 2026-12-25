@@ -28,6 +28,7 @@ from app.models.voice import (
     VoiceSession,
 )
 from app.services.voice import proposals, sessions
+from app.services.voice.liveness import LOST_AFTER
 from tests.conftest import (
     INVITEE_PASSWORD,
     bootstrap_sign_in,
@@ -400,7 +401,7 @@ class TestOnePerPerson:
         """A worker that died during a meeting cannot say it is over."""
         dead = await start(caller)
         await turn_into_meeting(database, dead)
-        await set_seen(database, dead, sessions.LOST_AFTER + timedelta(seconds=1))
+        await set_seen(database, dead, LOST_AFTER + timedelta(seconds=1))
 
         assert (await caller.get("/voice")).json()["live"] is None
         await start(caller)

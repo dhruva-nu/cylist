@@ -45,7 +45,7 @@ def forward_sdk_logs() -> None:
     loguru_logger.add(_forward, level="DEBUG", format="{message}", backtrace=False, diagnose=False)
     # At DEBUG these print whole messages, handshake headers and the key in
     # them included, so they are never let that low.
-    for chatty in ("websockets", "google_genai", "httpcore"):
+    for chatty in ("websockets", "google_genai", "httpcore", "httpcore2", "httpx2"):
         logging.getLogger(chatty).setLevel(logging.INFO)
 
 
