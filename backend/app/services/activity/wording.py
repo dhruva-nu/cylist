@@ -93,6 +93,13 @@ def describe(entry: Activity, columns: Mapping[str, str] | None = None) -> str:
     secret revealed — is worded by ``_ELSEWHERE``, which is what a day's report
     needs to say more than "Uploaded.".
     """
+    return with_provenance(
+        _sentence(entry, columns), entry.payload, apart=entry.verb in _ENDS_IN_THEIR_WORDS
+    )
+
+
+def _sentence(entry: Activity, columns: Mapping[str, str] | None) -> str:
+    """What happened, before how it was done is added to it."""
     payload = entry.payload
     changes = payload.get("changes") or []
 
@@ -107,6 +114,42 @@ def describe(entry: Activity, columns: Mapping[str, str] | None = None) -> str:
     # An entry this function has not been taught about is still worth showing:
     # a history with a gap in it is worse than one worded a little stiffly.
     return fallback(entry.verb)
+
+
+_ENDS_IN_THEIR_WORDS = frozenset(
+    {
+        Verb.TASK_COMMENTED,
+        Verb.TASK_STATUS_CHANGED,
+        Verb.AGENT_SESSION_ANSWERED,
+        Verb.AGENT_SESSION_WAITING,
+    }
+)
+"""Verbs whose sentence finishes with something somebody wrote: a comment, a
+reason, an answer. How it was done has to be set apart from their words."""
+
+
+def with_provenance(sentence: str, payload: Mapping[str, Any], *, apart: bool = False) -> str:
+    """The sentence, ending in how it was done when it was not done by hand:
+    "Changed the due date by voice.", "Created this task in the meeting
+    'Platform sync'."
+
+    One ending for every verb, because any of them may be done either way.
+    ``apart`` puts a comma before it, for a sentence that ends in somebody's own
+    words: "Status blocked — finance has not replied, by voice."
+    """
+    how = _how(payload.get("via"))
+    if how is None:
+        return sentence
+    return f"{sentence.removesuffix('.')}{',' if apart else ''} {how}."
+
+
+def _how(via: Any) -> str | None:
+    if not isinstance(via, Mapping):
+        return None
+    if via.get("kind") == "voice":
+        return "by voice"
+    title = via.get("title")
+    return f"in the meeting '{title}'" if title else "in a meeting"
 
 
 def is_worded(verb: str) -> bool:
@@ -456,6 +499,14 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
     Verb.PERSON_ACCOUNT_OPENED: lambda p: f"{p.get('name')} opened their account.",
     Verb.PERSON_PASSWORD_CHANGED: lambda p: f"{p.get('name')} changed their password.",
     Verb.PERSON_PASSWORD_RESET: lambda p: f"Reset {p.get('name')}'s password.",
+    # --- Meetings. The name only: what was said in one is never recorded ------
+    Verb.MEETING_STARTED: lambda p: f"Started the meeting {_quoted(p.get('title'))}.",
+    Verb.MEETING_ENDED: lambda p: (
+        f"The meeting {_quoted(p.get('title'))} ended itself after 12 hours paused."
+        if p.get("forgotten")
+        else f"Ended the meeting {_quoted(p.get('title'))}."
+    ),
+    Verb.MEETING_DELETED: lambda p: f"Deleted the meeting {_quoted(p.get('title'))}.",
     # --- Goals --------------------------------------------------------------
     Verb.GOAL_CREATED: lambda p: f"Added the goal {_quoted(p.get('name'))}.",
     Verb.GOAL_UPDATED: lambda p: (

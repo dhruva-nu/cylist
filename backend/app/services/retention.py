@@ -6,7 +6,7 @@ prompts behind it, and nothing removed any of them. The queries that build
 every card read those tables, so the board got slower by the month for no
 reason anybody would choose.
 
-Two rules, each with a setting of its own (zero turns it off):
+Three rules, each with a setting of its own (zero turns it off):
 
 * **Dismissed agent sessions** are deleted, feed and prompts with them, once
   they have been dismissed for :attr:`~app.config.Settings.agent_session_retention_days`.
@@ -19,6 +19,10 @@ Two rules, each with a setting of its own (zero turns it off):
   is *moved* to ``activity_archive``, in the same statement that removes it,
   so a row is always in exactly one of the two. The trail is the audit
   record; it is taken off the hot path, never thrown away.
+* **What was said in a meeting** is deleted once the meeting has been over for
+  :attr:`~app.config.Settings.meeting_line_retention_days`. Not for the size of
+  it: whoever was in the room was told how long their words would be kept. The
+  meeting stays, with what it changed and what it asked.
 
 Run once an hour from the hook courier's prune pass, in every process.
 Each batch takes its rows ``FOR UPDATE SKIP LOCKED``, so two processes
@@ -35,7 +39,7 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, exists, insert, select
+from sqlalchemy import delete, exists, insert, select, update
 
 from app.config import Settings
 from app.core.clock import now
@@ -47,6 +51,7 @@ from app.models.agent_session import (
     AgentSession,
     AgentSessionState,
 )
+from app.models.meeting import Meeting, MeetingLine, MeetingPhase
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +61,10 @@ it by cascade, so this is tens of thousands of rows at most."""
 
 ACTIVITY_BATCH = 2000
 """Trail rows moved per statement."""
+
+MEETING_BATCH = 50
+"""Meetings whose lines are deleted per transaction. An hour of talk is some
+hundreds of lines."""
 
 MAX_BATCHES = 25
 """Statements per rule per pass, at most. Whatever is left waits an hour."""
@@ -67,12 +76,14 @@ class Retention:
 
     agent_sessions_for: timedelta | None = None
     activity_for: timedelta | None = None
+    meeting_lines_for: timedelta | None = None
 
     @classmethod
     def of(cls, settings: Settings) -> Retention:
         return cls(
             agent_sessions_for=_days(settings.agent_session_retention_days),
             activity_for=_days(settings.activity_retention_days),
+            meeting_lines_for=_days(settings.meeting_line_retention_days),
         )
 
 
@@ -82,6 +93,7 @@ class Swept:
 
     agent_sessions: int = 0
     activity: int = 0
+    meeting_lines: int = 0
 
 
 def _days(days: int) -> timedelta | None:
@@ -102,14 +114,20 @@ async def apply(database: Database, retention: Retention, *, at: datetime | None
             if retention.activity_for is not None
             else 0
         ),
+        meeting_lines=(
+            await forget_meeting_lines(database, moment - retention.meeting_lines_for)
+            if retention.meeting_lines_for is not None
+            else 0
+        ),
     )
-    if swept.agent_sessions or swept.activity:
+    if swept != Swept():
         logger.info(
             "Retention pass",
             extra={
                 "context": {
                     "agent_sessions_deleted": swept.agent_sessions,
                     "activity_archived": swept.activity,
+                    "meeting_lines_deleted": swept.meeting_lines,
                 }
             },
         )
@@ -200,5 +218,45 @@ async def archive_activity(database: Database, occurred_before: datetime) -> int
             ).all()
         total += len(archived)
         if len(archived) < ACTIVITY_BATCH:
+            break
+    return total
+
+
+async def forget_meeting_lines(database: Database, ended_before: datetime) -> int:
+    """Delete what was said in meetings that ended before a moment.
+
+    What came of the lines stays. Changes and questions carry the moment they were
+    heard themselves, and lose only the words they quoted, which were never kept
+    anywhere but in the line. The meeting is marked in the same transaction, so its
+    page can say the transcript has been deleted instead of showing none. Returns
+    how many lines went.
+    """
+    total = 0
+    for _ in range(MAX_BATCHES):
+        async with database.session() as session:
+            over = list(
+                await session.scalars(
+                    select(Meeting.id)
+                    .where(
+                        Meeting.phase == MeetingPhase.ENDED,
+                        Meeting.ended_at < ended_before,
+                        Meeting.transcript_deleted_at.is_(None),
+                    )
+                    .order_by(Meeting.ended_at)
+                    .limit(MEETING_BATCH)
+                    .with_for_update(skip_locked=True)
+                )
+            )
+            if over:
+                gone = await session.scalars(
+                    delete(MeetingLine)
+                    .where(MeetingLine.meeting_id.in_(over))
+                    .returning(MeetingLine.id)
+                )
+                total += len(gone.all())
+                await session.execute(
+                    update(Meeting).where(Meeting.id.in_(over)).values(transcript_deleted_at=now())
+                )
+        if len(over) < MEETING_BATCH:
             break
     return total

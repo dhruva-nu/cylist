@@ -386,6 +386,15 @@ class Settings(BaseSettings):
     working any more.
     """
 
+    meeting_line_retention_days: int = Field(default=90, ge=0)
+    """How long what was said in a meeting is kept, counted from its end.
+
+    The words go; the meeting, what it changed and what it asked stay, with the
+    time each was heard. Everyone in the room is told the number before
+    listening starts, so shortening this is always safe and lengthening it
+    breaks a promise made to people already heard.
+    """
+
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:

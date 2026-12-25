@@ -130,6 +130,11 @@ the next Tuesday after today. A new card goes in the first column, like any othe
 A refusal leaves "Left out" with **Change**, which asks again. The first answer
 wins; a second person is told it is already answered.
 
+A later line can settle a question too: "Someone should check the certificate."
+"Rahul will." The question closes with the change that line makes, and says what
+settled it without naming anybody as having answered. An agent is still told
+nothing until somebody presses **Send**.
+
 ### What Undo reverses
 
 Undo works on one change block, all of it or none of it, and **Put back** applies
@@ -140,8 +145,13 @@ the same block again. Both are ordinary writes by whoever presses them.
 | Comment | Deletes the comment | – |
 | Checklist item | Removes it | It was ticked, renamed or cancelled since |
 | Due date, assignee | Restores the previous value | It is no longer the value this change set |
+| Assignee, when the previous one has left the project | – | Always, with the whole block: "Not undone. Aditi is no longer on this project." |
 | Blocked / active | Restores the previous status, reason and people waited on | The status, reason or people changed since |
 | New card | Deletes the card. This meeting's later changes to it are struck through with it | Anything outside this meeting has touched the card |
+
+**Put back** is refused in the same way when somebody the block gave a card to has
+left the project: "Not put back. Rahul is no longer on this project." People a
+card was waiting on who have left are left out, in both directions.
 
 A refusal changes nothing and says who changed what: "Not undone. Aditi set the
 due date to 5 Jan since." If a later change in the same meeting set the same

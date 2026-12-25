@@ -105,6 +105,15 @@ class FeedChanged(Event):
 
 
 @dataclass(frozen=True)
+class MeetingChanged(Event):
+    """Something in a meeting committed: a line, a change, a question, a pause."""
+
+    type: ClassVar[str] = "meeting.changed"
+    project_id: UUID
+    meeting_id: UUID
+
+
+@dataclass(frozen=True)
 class PromptChanged(Event):
     """A prompt opened or closed. May carry a permission's answer to its agent."""
 
@@ -151,7 +160,15 @@ class PushQueued(Event):
 
 EVENTS: dict[str, type[Event]] = {
     cls.type: cls
-    for cls in (BoardChanged, FeedChanged, PromptChanged, AgentConnected, HooksQueued, PushQueued)
+    for cls in (
+        BoardChanged,
+        FeedChanged,
+        MeetingChanged,
+        PromptChanged,
+        AgentConnected,
+        HooksQueued,
+        PushQueued,
+    )
 }
 """Every event there is, by the name it travels under."""
 
