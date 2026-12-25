@@ -18,17 +18,11 @@
    the floor the board scrolls rather than squeezing any further. */
 .column {
   display: flex;
-  flex: 1 1 328px;
+  flex: 1 1 320px;
   flex-direction: column;
-  min-width: 288px;
-  max-width: 408px;
+  min-width: 280px;
+  max-width: 400px;
   min-height: 320px;
-
-  /* Four pixels wider each side than what it holds, reaching into the gap
-     between columns. A column clips, and a ring drawn round a card the voice
-     is looking at stands five pixels outside it. */
-  margin-inline: -4px;
-  padding-inline: 4px;
 
   /* No box. The cards are the surface; a column is the heading over them and
      the space they stand in, and a card on paper inside a box of paper was
@@ -40,8 +34,6 @@
      is inside it is still laid out at its own width. */
   overflow: hidden;
   transition:
-    margin 240ms ease,
-    padding 240ms ease,
     flex-basis 240ms ease,
     min-width 240ms ease,
     max-width 240ms ease;
@@ -55,8 +47,6 @@
   flex-basis: 52px;
   min-width: 52px;
   max-width: 52px;
-  margin-inline: 0;
-  padding-inline: 0;
 }
 
 .over {
@@ -166,7 +156,7 @@
    columns: the headings are a row of separate things rather than one band of
    text across the board, which is what they read as with nothing under them. */
 .head {
-  margin-bottom: 4px;
+  margin-bottom: 6px;
   padding: 6px 4px 10px;
   border-bottom: 1px solid var(--line-2);
 }
@@ -281,8 +271,7 @@
   flex-direction: column;
   gap: 8px;
   min-height: 60px;
-  margin-inline: -4px;
-  padding: 6px 6px 12px;
+  padding: 4px 2px 12px;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -297,7 +286,7 @@
   flex-direction: column;
   gap: 10px;
   min-height: 0;
-  padding: 8px 6px 10px;
+  padding: 8px 10px 10px;
   overflow-y: auto;
 }
 
@@ -375,8 +364,33 @@
 .section .cards {
   flex: 0 0 auto;
   min-height: 34px;
-  margin-inline: 0;
   overflow: visible;
+}
+
+/* Room for the ring round a card the voice is looking at, which stands five
+   pixels outside it: see `voice/highlight.css`. A stack scrolls, and so clips,
+   closer in than that. Only while there is one, so that at any other time the
+   board is laid out as if there were no such thing, and always by as much more
+   padding as margin less, so that no card moves. The column itself clips only
+   for the sake of a fold, and can let go of it meanwhile. */
+.column:not(.collapsed):has([data-voice-looking]) {
+  overflow: visible;
+}
+
+.cards:has([data-voice-looking]) {
+  margin: -2px -4px 0;
+  padding: 6px 6px 12px;
+}
+
+/* A section keeps its clip, which rounds the corners of its heading, and grows
+   round the card instead, into the space the sections are padded with. */
+.section:has([data-voice-looking]) {
+  margin-inline: -4px;
+}
+
+.section .cards:has([data-voice-looking]) {
+  margin: 0;
+  padding: 4px 6px 12px;
 }
 
 .addTask {
