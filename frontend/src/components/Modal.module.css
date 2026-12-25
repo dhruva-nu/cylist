@@ -18,6 +18,17 @@
   box-shadow: var(--shadow-lg);
 }
 
+/* The mic sits in the corner of the window, over any dialog. So where it is
+   drawn, a dialog keeps clear of the strip it stands in, and its buttons with
+   it. */
+:global(#overlay:has([data-voice-dock])) .scrim {
+  padding-bottom: 96px;
+}
+
+:global(#overlay:has([data-voice-dock])) .modal {
+  max-height: calc(100dvh - 116px);
+}
+
 /* A dialog that is a whole screen rather than a short form — the task card's
    detail view, which carries a description, a two-column grid of fields, a
    checklist, sub-tasks, a conversation and a history.
