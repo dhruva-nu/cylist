@@ -36,6 +36,9 @@ class ScriptedModel:
         """Seconds before each reply: a real one takes several hundred ms, which
         is when the reads a tool collects are made."""
 
+        self.stalls = 0
+        """How many of the next requests are never answered."""
+
     def then(self, *replies: Reply) -> None:
         self._script.extend(replies)
 
@@ -52,6 +55,9 @@ class ScriptedModel:
         config: types.GenerateContentConfig,
     ) -> AsyncIterator[types.GenerateContentResponse]:
         self.requests.append((contents, config))
+        if self.stalls:
+            self.stalls -= 1
+            await asyncio.Event().wait()
         await asyncio.sleep(self.thinks_for)
         reply = self._script.popleft() if self._script else ["I have nothing to say."]
         if isinstance(reply, Exception):

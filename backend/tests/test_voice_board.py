@@ -562,6 +562,14 @@ class TestWhenItGoesWrong:
         async with worker.on(board.me) as voice:
             assert await voice.ask("What's blocked?", ["Never."]) == COULD_NOT
 
+    async def test_a_request_that_stalls_is_made_again(self, board: Board, worker: OnBoard) -> None:
+        worker.model_patience = 0.3
+        worker.model.stalls = 1
+        async with worker.on(board.me) as voice:
+            assert await voice.ask("Hello?", ["Hello."]) == "Hello."
+            assert voice.told("notice") == []
+            assert len(worker.model.requests) == 2
+
     async def test_silence_from_the_model_is_not_silence_on_the_call(
         self, board: Board, worker: OnBoard
     ) -> None:

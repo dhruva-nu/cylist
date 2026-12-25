@@ -57,8 +57,12 @@ from app.voice.voqalize.silence import silence
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATIENCE: Final = 15.0
-"""Seconds a model may say nothing before the person is told it failed."""
+MODEL_PATIENCE: Final = 7.0
+"""Seconds a model may say nothing. An answer starts within two or three, or, now
+and then, not for a minute; asking again is then quicker than waiting."""
+
+MODEL_TRIES: Final = 2
+"""How often it is asked before the person is told it failed."""
 
 OPENING_PATIENCE: Final = 5.0
 
@@ -317,8 +321,24 @@ class BoardBrain(GeminiBrain):
     async def _model_stream(
         self, contents: list[types.Content], request: types.GenerateContentConfig
     ) -> AsyncIterator[ModelChunk]:
-        """The model's answer, unless it stops answering."""
-        stream = super()._model_stream(contents, request)
+        """The model's answer, asked for again if nothing of it comes."""
+        for last_try in (n == MODEL_TRIES for n in range(1, MODEL_TRIES + 1)):
+            async with aclosing(self._timed(super()._model_stream(contents, request))) as answer:
+                try:
+                    first = await anext(answer, None)
+                except TimeoutError:
+                    # Nothing has been said or called yet, so nothing is repeated.
+                    if last_try:
+                        raise
+                    continue
+                if first is not None:
+                    yield first
+                    async for chunk in answer:
+                        yield chunk
+                return
+
+    async def _timed(self, stream: AsyncIterator[ModelChunk]) -> AsyncGenerator[ModelChunk, None]:
+        """The same, giving up when it stops in the middle."""
         while True:
             async with asyncio.timeout(self._model_patience):
                 chunk = await anext(stream, None)
