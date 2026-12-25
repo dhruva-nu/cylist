@@ -4,6 +4,10 @@ A project workspace that keeps a project's **board**, **files**, **vault**,
 **people** and **docs** in one place, and lets your Claude Code agents work on
 the same board you do.
 
+[![Cylist launch film: an agent picks up a card, asks the docs and ships it](cylist-launch-video/cylist-launch-preview.webp)](cylist-launch-video/cylist-launch.mp4)
+
+*[Watch the launch film with sound](cylist-launch-video/cylist-launch.mp4) (1 minute).*
+
 | Area | What it holds |
 | --- | --- |
 | **Board** | Tasks as cards across named columns, with priorities, due dates, sub-tasks and checklists. A card put *on hold* or *blocked* has to say why, and the last column says how the work ended: Done, Cancelled, In prod. |
