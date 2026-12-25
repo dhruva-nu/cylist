@@ -336,9 +336,9 @@ class TestTheHour:
         assert line.said == []
         for _ in range(2):
             await worker.calls.look(began + timedelta(minutes=55))
-        assert line.said == ["stops_soon"]
+        assert line.said == ["ending_soon"]
         await worker.calls.look(began + calls_module.LIMIT - calls_module.LIMIT_MARGIN)
-        assert line.said == ["stops_soon", "limit", "(hung up)"]
+        assert line.said == ["ending_soon", "limit", "(hung up)"]
         assert await end_reason(database, row) is VoiceEndReason.LIMIT
 
 

@@ -47,7 +47,7 @@ with a reason the page can show, and not cut off."""
 
 WARN_BEFORE = timedelta(minutes=5)
 
-STOPS_SOON = "stops_soon"
+ENDING_SOON = "ending_soon"
 """The notice that says the hour is nearly up. Every other notice is the
 :class:`~app.models.voice.VoiceEndReason` the call is ending for."""
 
@@ -219,4 +219,4 @@ class Calls:
         for call in self._open.values():
             if not call.warned and call.age(moment) >= LIMIT - WARN_BEFORE:
                 call.warned = True
-                call.line.notice(STOPS_SOON)
+                call.line.notice(ENDING_SOON)
