@@ -104,6 +104,36 @@ describe('useProjectSocket', () => {
     expect(invalidated).toEqual([queryKeys.agentFeed('t-1')])
   })
 
+  it('refetches one meeting, and the list it is in, when something is said in it', () => {
+    holdSocket('ATL')
+    act(() => FakeWebSocket.latest.receive({ type: 'ready' }))
+    invalidated.length = 0
+
+    act(() =>
+      FakeWebSocket.latest.receive({ type: 'meeting.changed', meeting_id: 'm-1', at: 'now' }),
+    )
+
+    expect(invalidated).toEqual([queryKeys.meeting('m-1'), queryKeys.meetings('ATL')])
+  })
+
+  it('reads what was said while the tab was hidden once it is looked at again', () => {
+    holdSocket('ATL')
+    act(() => FakeWebSocket.latest.receive({ type: 'ready' }))
+    act(() => void vi.advanceTimersByTime(300))
+    invalidated.length = 0
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+
+    act(() =>
+      FakeWebSocket.latest.receive({ type: 'meeting.changed', meeting_id: 'm-1', at: 'now' }),
+    )
+    expect(invalidated).toEqual([])
+
+    hidden.mockRestore()
+    act(() => void document.dispatchEvent(new Event('visibilitychange')))
+
+    expect(invalidated).toContainEqual(queryKeys.allMeetings)
+  })
+
   it('reconnects after a drop, backing off, and goes back to polling meanwhile', () => {
     const { result } = holdSocket('ATL')
     act(() => FakeWebSocket.latest.receive({ type: 'ready' }))

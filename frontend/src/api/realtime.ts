@@ -43,11 +43,16 @@ export interface ChangedRef {
  * has anything to refetch, which is why it is not folded into `board.changed`
  * — an agent writes a line every few seconds, and the board should not
  * rebuild every card for each.
+ *
+ * `meeting.changed` is the third, for the same reason: a line, a change or a
+ * question has been added to the named meeting, which a room does every few
+ * seconds and only that meeting's page and the list of meetings show.
  */
 export type BoardEvent =
   | { type: 'ready' }
   | { type: 'board.changed'; at: string; changed: ChangedRef[] | null }
   | { type: 'agent.feed'; task_id: string; at: string }
+  | { type: 'meeting.changed'; meeting_id: string; at: string }
   | { type: 'error'; code: string; message: string }
 
 /**
@@ -123,6 +128,15 @@ export function parseEvent(data: unknown): BoardEvent | null {
     // A feed nudge that does not say which card is one nobody can act on.
     if (typeof taskId !== 'string' || !taskId) return null
     return { type: 'agent.feed', task_id: taskId, at: typeof at === 'string' ? at : '' }
+  }
+  if (type === 'meeting.changed') {
+    const { meeting_id: meetingId, at } = parsed as { meeting_id?: unknown; at?: unknown }
+    if (typeof meetingId !== 'string' || !meetingId) return null
+    return {
+      type: 'meeting.changed',
+      meeting_id: meetingId,
+      at: typeof at === 'string' ? at : '',
+    }
   }
   if (type === 'error') {
     const { code, message } = parsed as { code?: unknown; message?: unknown }
