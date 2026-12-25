@@ -40,11 +40,12 @@ from app.models.person import Person, PersonKind
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceSession
 from app.voice import calls as calls_module
 from app.voice.calls import CallOverError, Calls, OpenCall
-from app.voice.voqalize.board import NOT_YET, BoardBrain
+from app.voice.voqalize.board import BoardBrain
 from app.voice.voqalize.meeting import MeetingBrain
 from app.voice.voqalize.sdk_logging import forward_sdk_logs
 from app.voice.voqalize.switchboard import BrainFor, Switchboard
 from tests.voice import API_KEY, GEMINI_KEY
+from tests.voice_model import ScriptedModel
 
 SECRET_WORDS = "we are letting Rahul go on Tuesday"
 
@@ -123,8 +124,11 @@ class Worker:
     def __init__(self, database: Database) -> None:
         self.calls = Calls(database)
         self.notebook = Notebook()
+        self.model = ScriptedModel()
         self.brains: Mapping[VoiceKind, BrainFor] = {
-            VoiceKind.BOARD: BoardBrain,
+            VoiceKind.BOARD: lambda call: BoardBrain(
+                call, client=self.model.client, model="gemini-2.5-flash"
+            ),
             VoiceKind.MEETING: lambda call: MeetingBrain(call, lambda _: self.notebook),
         }
 
@@ -186,7 +190,8 @@ class TestABoardCall:
     ) -> None:
         row = await open_session(database, person_id)
         async with worker.answering(row) as driver:
-            assert (await driver.user_says("What is blocked?")).text == NOT_YET
+            worker.model.then(["Hello there."])
+            assert (await driver.user_says("Hello?")).text == "Hello there."
             assert len(worker.calls) == 1
             await page_goes(driver)
 

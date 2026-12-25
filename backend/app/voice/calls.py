@@ -20,6 +20,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -90,6 +91,15 @@ class OpenCall:
     def facts(self) -> Call:
         """Whose it is, which meeting, and the time zone they are in."""
         return self._call
+
+    @property
+    def zone(self) -> ZoneInfo:
+        """The time zone "today" is read in."""
+        return self._call.zone
+
+    @property
+    def person_id(self) -> UUID:
+        return self._call.person_id
 
     @asynccontextmanager
     async def acting(self) -> AsyncIterator[tuple[AsyncSession, Principal]]:
