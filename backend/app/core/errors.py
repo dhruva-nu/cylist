@@ -62,6 +62,9 @@ class Reason(StrEnum):
     CHANGED_CONCURRENTLY = "changed_concurrently"
     NOT_ON_PROJECT = "not_on_project"
     MISSING_SCOPES = "missing_scopes"
+    VOICE_OFF = "voice_off"
+    VOICE_UNAVAILABLE = "voice_unavailable"
+    MEETING_LIVE = "meeting_live"
     ROLE_FORBIDS = "role_forbids"
 
 
@@ -174,6 +177,18 @@ class UnprocessableRequestError(AppError):
 
     status_code = status.HTTP_422_UNPROCESSABLE_CONTENT
     code = "unprocessable"
+
+
+class ServiceUnavailableError(AppError):
+    """Something this request needs is not there to be asked: a feature this
+    deployment has no keys for, or an outside service that did not answer.
+
+    The one 5xx that is not a bug in Cylist, so it is logged as a refusal
+    rather than an error — see :func:`_log_app_error`.
+    """
+
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    code = "service_unavailable"
 
 
 def not_on_this_project(noun: str, **details: object) -> UnprocessableRequestError:
@@ -339,7 +354,9 @@ def _log_app_error(request: Request, exc: AppError) -> None:
 
     A 5xx is different in kind: an :class:`AppError` that renders as a server
     error is a bug in Cylist rather than a client's mistake, so it is logged
-    at ERROR with the traceback that produced it.
+    at ERROR with the traceback that produced it. Except a
+    :class:`ServiceUnavailableError`, which is an answer and not a failure;
+    whoever raised it has already logged what the outside service did.
     """
     context = {
         "code": exc.code,
@@ -347,7 +364,7 @@ def _log_app_error(request: Request, exc: AppError) -> None:
         "method": request.method,
         "path": request.url.path,
     }
-    if exc.status_code >= 500:
+    if exc.status_code >= 500 and not isinstance(exc, ServiceUnavailableError):
         logger.error(
             "Request failed: %s", exc.log_message, exc_info=exc, extra={"context": context}
         )

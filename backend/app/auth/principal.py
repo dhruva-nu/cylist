@@ -5,8 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from app.auth.scopes import Scope
+from app.auth.scopes import Scope, parse_scopes
 from app.models.activity import Channel
+from app.models.api_token import ApiToken, TokenKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,3 +55,25 @@ class Principal:
     def missing(self, required: frozenset[Scope]) -> frozenset[Scope]:
         """Return the required scopes this principal does not hold."""
         return required - self.scopes
+
+
+def principal_of(token: ApiToken, channel: Channel) -> Principal:
+    """The caller a usable credential stands for. Whether it *is* usable is the
+    caller's to have checked.
+
+    ``channel`` is the door an API token came through; a session is always the
+    web app's.
+    """
+    is_session = token.kind is TokenKind.SESSION
+    return Principal(
+        token_id=token.id,
+        person_id=token.person_id,
+        # The person's own name, when there is one, because this is what the
+        # audit trail is stamped with and "Aditi K" is what a feed should say
+        # rather than "Web session". A token minted for an agent keeps its own
+        # label — "board bot" is the useful half of "Aditi K's board bot", and
+        # the person is on the row beside it either way.
+        label=token.person.name if is_session and token.person is not None else token.name,
+        scopes=parse_scopes(token.scopes),
+        channel=Channel.WEB if is_session else channel,
+    )

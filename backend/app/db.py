@@ -63,6 +63,23 @@ def publish_into(session: AsyncSession | Session, event: Event) -> None:
     session.info.setdefault(OUTBOX, []).append(event)
 
 
+@asynccontextmanager
+async def attempt(session: AsyncSession) -> AsyncIterator[None]:
+    """Run part of a transaction so that it can fail without the rest.
+
+    A savepoint, and the outbox with it: news queued by work that was undone
+    must not be told when the transaction round it commits. Whatever was
+    raised is raised on, for the caller to decide what it means.
+    """
+    queued = list(session.info.get(OUTBOX, []))
+    try:
+        async with session.begin_nested():
+            yield
+    except BaseException:
+        session.info[OUTBOX] = queued
+        raise
+
+
 async def flush_or_refuse(session: AsyncSession, refusal: AppError) -> None:
     """Flush, turning a unique or foreign-key violation into ``refusal``.
 
