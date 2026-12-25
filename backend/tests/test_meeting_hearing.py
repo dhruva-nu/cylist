@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from datetime import timedelta
 from uuid import uuid4
 
@@ -183,13 +184,14 @@ class TestDoing:
         history = await room.history(ref)
 
         assert {entry["actor_label"] for entry in history} == {"Dhruva N"}
-        assert [entry["summary"] for entry in history] == [
+        # One block is one moment, and the trail keeps no order within a moment.
+        assert {entry["summary"] for entry in history[:-1]} == {
             "Status blocked — No reply, in the meeting 'Platform sync'.",
             "Commented: “From the meeting 'Platform sync': Stuck.”, "
             "in the meeting 'Platform sync'.",
             "Changed the due date in the meeting 'Platform sync'.",
-            "Created this task.",
-        ]
+        }
+        assert (len(history), history[-1]["summary"]) == (4, "Created this task.")
         assert history[0]["payload"]["via"] == {
             "kind": "meeting",
             "meeting_id": str(room.meeting_id),
@@ -461,28 +463,27 @@ async def test_hooks_fire_as_for_any_write_and_again_for_an_undo(room: Room) -> 
     ref = await room.card()
 
     async def delivered() -> list[str]:
-        """What the hook has been queued. Matching is the courier's, after the commit."""
+        """What the hook has been queued, in no order: one pass queues a whole
+        commit at the same moment. Matching is the courier's, after the commit."""
         while await hooks.match_pending(room.database) >= hooks.MATCH_BATCH:
             pass
         async with room.database.session() as session:
-            queued = select(HookDelivery.event).order_by(HookDelivery.created_at, HookDelivery.id)
-            return list(await session.scalars(queued))
+            return sorted(await session.scalars(select(HookDelivery.event)))
 
-    before = len(await delivered())
+    async def added(before: list[str]) -> Counter[str]:
+        return Counter(await delivered()) - Counter(before)
+
+    before = await delivered()
     await room.say(
         "It's stuck, and Rahul will test it.",
         await room.change(ref, comment("It works."), blocked("No reply.")),
         new_card("Test", room.rahul),
     )
-    assert (await delivered())[before:] == [
-        "task.commented",
-        "task.status_changed",
-        "task.created",
-    ]
+    assert await added(before) == Counter(["task.commented", "task.status_changed", "task.created"])
 
-    before = len(await delivered())
+    before = await delivered()
     await room.undo((await room.changes())[0])
-    assert "task.status_changed" in (await delivered())[before:]
+    assert "task.status_changed" in await added(before)
 
 
 async def _aditis_meeting(room: Room, *, permissions: list[str] | None = None) -> Room:
