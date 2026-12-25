@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from loguru import logger as loguru_logger
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Integer, cast, delete, func, literal, select, update
 from voqalize.conformance.driver import VoqalizeDriver
 from voqalize.conformance.host import brain_server
 from voqalize.conformance.wire_voqalize import DirectConnection
@@ -40,6 +40,7 @@ from app.models.api_token import ApiToken, TokenKind
 from app.models.person import Person, PersonKind
 from app.models.project import Project, ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceSession
+from app.services.voice import sessions
 from app.voice import calls as calls_module
 from app.voice.calls import CallOverError, Calls, OpenCall
 from app.voice.voqalize.board import NOT_YET, BoardBrain
@@ -471,6 +472,85 @@ class TestWhoIsAnswered:
         assert await end_reason(database, row) is None
 
 
+async def broken_statement(database: Database) -> None:
+    """Fail as a query does: with the words it was given in its message."""
+    async with database.session() as session:
+        await session.execute(select(cast(literal(SECRET_WORDS), Integer)))
+
+
+def as_printed(caplog: pytest.LogCaptureFixture) -> str:
+    """The log with its tracebacks, and everything attached to each line."""
+    formatter = logging.Formatter()
+    return "\n".join(f"{formatter.format(line)} {line.__dict__}" for line in caplog.records)
+
+
+class TestACallThatCannotBeOpened:
+    """The SDK would send the page, and Voqalize, whatever was raised."""
+
+    @pytest.mark.parametrize("where", ["take", "build", "start", "greet"])
+    async def test_is_ended_as_failed_and_says_nothing_of_why(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        where: str,
+    ) -> None:
+        async def breaks(*_: object) -> None:
+            await broken_statement(database)
+
+        class Broken(BoardBrain):
+            def __init__(self, call: OpenCall) -> None:
+                if where == "build":
+                    raise ValueError(SECRET_WORDS)
+                super().__init__(call)
+
+            async def on_session_start(self, session: Session) -> None:
+                if where == "start":
+                    await breaks()
+
+            async def greet(self, session: Session) -> str | None:
+                if where == "greet":
+                    await breaks()
+                return None
+
+        if where == "take":
+            monkeypatch.setattr(sessions, "answer", breaks)
+        worker.brains = {VoiceKind.BOARD: Broken}
+        row = await open_session(database, person_id)
+        with caplog.at_level(logging.DEBUG):
+            async with worker.answering(row) as driver:
+                notices = await until_hung_up(driver)
+                assert (await driver.user_says("Hello?", timeout=0.1)).units == []
+            await worker.calls.finished()
+
+        assert driver.errors == []
+        assert notices == ([] if where == "take" else ["failed"])
+        assert await end_reason(database, row) is VoiceEndReason.FAILED
+        assert len(worker.calls) == 0
+        assert "A voice call could not be opened" in caplog.text
+        assert SECRET_WORDS not in as_printed(caplog)
+
+    async def test_ends_nobody_elses_session(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A call that only names a session has no say in how it ends."""
+
+        async def breaks(*_: object) -> None:
+            await broken_statement(database)
+
+        monkeypatch.setattr(sessions, "answer", breaks)
+        row = await open_session(database, person_id)
+        async with worker.call(str(uuid4()), {"voice_session_id": str(row.id)}) as driver:
+            assert await until_hung_up(driver) == []
+        assert await end_reason(database, row) is None
+
+
 class TestEndingACallFromElsewhere:
     async def _end(self, database: Database, how: VoiceEndReason) -> None:
         async with database.session() as session:
@@ -604,6 +684,52 @@ class TestTheLog:
         assert "turn failed" in logged
         assert "ValueError at" in logged
         assert SECRET_WORDS not in logged + "".join(capfd.readouterr())
+
+    @pytest.mark.parametrize("where", ["finish", "session end", "watch"])
+    async def test_has_no_words_in_it_when_a_statement_fails(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        where: str,
+    ) -> None:
+        async def breaks(*_: object) -> None:
+            await broken_statement(database)
+
+        class Careless(MeetingBrain):
+            async def on_session_end(self, session: Session) -> None:
+                if where == "session end":
+                    await breaks()
+
+        if where == "finish":
+            monkeypatch.setattr(worker.notebook, "finish", breaks)
+        if where == "watch":
+            monkeypatch.setattr(worker.calls, "look", breaks)
+        worker.brains = {VoiceKind.MEETING: lambda call: Careless(call, lambda _: worker.notebook)}
+        row = await open_session(database, person_id, VoiceKind.MEETING)
+        with caplog.at_level(logging.DEBUG):
+            watching = asyncio.create_task(worker.calls.watch())
+            async with worker.answering(row) as driver:
+                await page_goes(driver)
+
+                async def failed() -> bool:
+                    return "DBAPIError at" in as_printed(caplog)
+
+                await until(failed)
+            await worker.calls.stop()
+            await watching
+            await worker.calls.finished()
+        assert SECRET_WORDS not in as_printed(caplog)
+
+    @pytest.mark.parametrize("library", ["httpcore", "httpcore2", "httpx2"])
+    def test_never_lets_a_library_print_headers(
+        self, library: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The model's own client is on the renamed pair, with its key in a header."""
+        with caplog.at_level(logging.DEBUG):
+            assert not logging.getLogger(f"{library}.http11").isEnabledFor(logging.DEBUG)
 
     def test_withholds_the_text_of_lines_that_may_quote_somebody(
         self, caplog: pytest.LogCaptureFixture

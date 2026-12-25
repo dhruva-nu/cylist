@@ -25,7 +25,7 @@ from voqalize.sdk import (
     UserMessage,
 )
 
-from app.models.voice import VoiceKind
+from app.models.voice import VoiceEndReason, VoiceKind
 from app.voice.calls import Calls, OpenCall
 from app.voice.failures import described
 from app.voice.voqalize.silence import silence
@@ -54,6 +54,15 @@ class SessionLine:
         self._session.end(reason="ended by Cylist")
 
 
+def _named_in(session: Session) -> UUID | None:
+    """The session of ours this call says it is, if it says so sensibly."""
+    named = session.init.get("voice_session_id")
+    try:
+        return UUID(named) if isinstance(named, str) else None
+    except ValueError:
+        return None
+
+
 def _context(session: Session, error: Exception) -> dict[str, object]:
     return {"context": {"voqalize_session_id": session.id, "error": described(error)}}
 
@@ -68,10 +77,25 @@ class Switchboard(Brain):
         self._brain: Brain | None = None
 
     async def on_session_start(self, session: Session) -> None:
-        call = await self._take(session)
+        # Nothing may be raised from here or from `greet`. The SDK sends its
+        # message to Voqalize and to the page, and a database error's holds
+        # the statement and everything it was given.
+        try:
+            await self._open(session)
+        except Exception as error:
+            await self._give_up(session, error)
+
+    async def _open(self, session: Session) -> None:
+        voice_session_id = _named_in(session)
+        if voice_session_id is None:
+            logger.warning(
+                "Refused a voice call that names no session of ours",
+                extra={"context": {"voqalize_session_id": session.id}},
+            )
+            call = None
+        else:
+            call = await self._calls.take(voice_session_id, session.id, SessionLine(session))
         if call is None:
-            # Hung up on quietly. Raising would do it too, but the SDK sends
-            # what was raised to the browser.
             session.end(reason="not a session to answer")
             return
         self._call = call
@@ -82,19 +106,23 @@ class Switchboard(Brain):
         self._brain = brain
         await brain.on_session_start(session)
 
-    async def _take(self, session: Session) -> OpenCall | None:
-        named = session.init.get("voice_session_id")
+    async def _give_up(self, session: Session, error: Exception) -> None:
+        """End a call that could not be opened, as failed."""
+        logger.error("A voice call could not be opened", extra=_context(session, error))
+        self._brain = None
+        voice_session_id = _named_in(session)
         try:
-            voice_session_id = UUID(named) if isinstance(named, str) else None
-        except ValueError:
-            voice_session_id = None
-        if voice_session_id is None:
-            logger.warning(
-                "Refused a voice call that names no session of ours",
-                extra={"context": {"voqalize_session_id": session.id}},
+            if self._call is not None:
+                await self._call.end(VoiceEndReason.FAILED)
+            elif voice_session_id is not None:
+                await self._calls.not_opened(voice_session_id, session.id)
+        except Exception as again:
+            # What broke the call may well be the database. The row is then
+            # ended by the sweep, for want of anybody vouching for it.
+            logger.error(
+                "A failed voice call could not be recorded", extra=_context(session, again)
             )
-            return None
-        return await self._calls.take(voice_session_id, session.id, SessionLine(session))
+        session.end(reason="could not be opened")
 
     async def on_session_end(self, session: Session) -> None:
         # Said first, so that nothing the brain does on its way out can keep
@@ -109,7 +137,11 @@ class Switchboard(Brain):
             logger.error("A voice brain failed to finish", extra=_context(session, error))
 
     async def greet(self, session: Session) -> str | None:
-        return None if self._brain is None else await self._brain.greet(session)
+        try:
+            return None if self._brain is None else await self._brain.greet(session)
+        except Exception as error:
+            await self._give_up(session, error)
+            return None
 
     def on_user_message(self, session: Session, msg: UserMessage) -> AsyncGenerator[Speech, None]:
         # Not a generator itself: a brain that must not lose a word takes it

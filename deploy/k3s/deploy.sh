@@ -106,6 +106,38 @@ step "Building the image"
 docker build -f backend/Dockerfile --target runtime -t "$IMAGE" .
 docker push --quiet "$IMAGE"
 
+# What the running release reads of the voice keys, for restore_voice_secret:
+# secrets.sh is about to replace them, or delete them if their file has gone.
+# Kept encoded, in this shell only. Empty when the release has none.
+info="" prev_voice="" rolled_out=""
+voice_keys() { kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o json | jq -cS '.data // empty'; }
+if [[ -n "$SLOT" ]]; then
+  voice_secret="cylist-slot-$SLOT-voice"
+  prev_voice="$(voice_keys)"
+fi
+
+# A pod reads its secrets when it starts, so whatever stops this deploy, the
+# release left running must find its own keys at its next restart: not new ones
+# it was never tried with, and not none, which would keep it from starting.
+restore_voice_secret() {
+  [[ -n "$SLOT" ]] || return 0
+  if [[ -z "$prev_voice" ]]; then
+    kubectl -n "$NS" delete secret "$voice_secret" --ignore-not-found > /dev/null
+  else
+    printf '%s' "$prev_voice" |
+      jq --arg name "$voice_secret" \
+        '{apiVersion: "v1", kind: "Secret", type: "Opaque", metadata: {name: $name}, data: .}' |
+      kubectl -n "$NS" apply -f - > /dev/null
+  fi
+  echo "   slot $SLOT's voice keys are as the previous release had them" >&2
+}
+on_exit() {
+  [[ -z "$info" ]] || rm -f "$info"
+  [[ -n "$rolled_out" ]] || restore_voice_secret ||
+    warn "could not put slot $SLOT's voice keys back; deploy it again before anything restarts it"
+}
+trap on_exit EXIT
+
 step "Updating the secrets"
 "$ROOT/deploy/k3s/secrets.sh" "${ENVIRONMENT%%-*}" ${SLOT:+"$SLOT"}
 
@@ -172,7 +204,7 @@ if [[ -n "$SLOT" ]]; then
   fi
   EXTRA=(-f "$CHART/values-dev-$SLOT.yaml")
   # Voice is on in a slot exactly when it was given keys of its own, just now.
-  if [[ -n "$(kubectl -n "$NS" get secret "cylist-slot-$SLOT-voice" --ignore-not-found -o name)" ]]; then
+  if [[ -n "$(kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o name)" ]]; then
     echo "   voice: on, from voice-slot-$SLOT.env"
     EXTRA+=(--set voice.enabled=true)
   fi
@@ -198,7 +230,6 @@ step "Migrating and rolling out"
 # Branch names are anyone's text; they reach helm as JSON in a file, never
 # through --set, which would read a comma or `=` in one as syntax.
 info="$(mktemp)"
-trap 'rm -f "$info"' EXIT
 jq -n --arg branch "$BRANCH" --arg sha "$SHA" --arg db "$DB_MODE" \
   --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg tag "$TAG" \
   '{image: {tag: $tag}, deployInfo: {branch: $branch, sha: $sha, time: $time, database: $db}}' > "$info"
@@ -208,8 +239,16 @@ jq -n --arg branch "$BRANCH" --arg sha "$SHA" --arg db "$DB_MODE" \
 if ! helm upgrade --install "$RELEASE" "$CHART" -n "$NS" "${VALUES[@]}" "${EXTRA[@]}" \
   -f "$info" --set component=app --rollback-on-failure --wait --timeout 10m; then
   restore_db_secret
+  # Helm put the old release back while the new keys were still there, and its
+  # pods have read them. Once the old ones are back they have to start again.
+  if [[ -n "$prev_voice" && "$(voice_keys)" != "$prev_voice" ]]; then
+    restore_voice_secret
+    kubectl -n "$NS" rollout restart "deploy/$RELEASE" "deploy/$RELEASE-voice" > /dev/null ||
+      warn "could not restart slot $SLOT on its old voice keys"
+  fi
   exit 1
 fi
+rolled_out=1
 
 step "Checking health"
 for attempt in $(seq 1 30); do

@@ -811,6 +811,32 @@ class TestPauseAndResume:
         assert [line["text"] for line in lines] == ["Before the break.", "After the break."]
         assert lines[1]["heard_ms"] >= lines[0]["heard_ms"]
 
+    async def test_what_is_said_after_pause_is_not_kept(self, table: Table) -> None:
+        """Even in the second before the worker notices that it is off the air."""
+        await table.speak("Before the break.")
+        await table.starter.post(f"/meetings/{table.meeting_id}/pause")
+        [ears] = table.listeners
+        ears.heard(2, "My private life.")
+        await table.calls.look(now())
+        await table.calls.finished()
+
+        assert [line["text"] for line in await table.lines()] == ["Before the break."]
+
+    async def test_a_line_still_being_read_when_it_resumes_is_done_once(self, table: Table) -> None:
+        table.model.on(LOAD_TEST, [load_test()])
+        table.model.away = asyncio.Event()
+        await table.utter(LOAD_TEST)
+        await asyncio.sleep(0.2)
+        await table.starter.post(f"/meetings/{table.meeting_id}/pause")
+        resumed = await table.starter.post(f"/meetings/{table.meeting_id}/resume")
+        assert resumed.status_code == 200, resumed.text
+        await table.calls.look(now())
+        table.model.away.set()
+        await table.calls.finished()
+
+        assert [line["state"] for line in await table.lines()] == ["checked"]
+        assert len(await table.cards()) == 1
+
 
 class TestSilence:
     async def test_whatever_happens_nothing_is_ever_said(
