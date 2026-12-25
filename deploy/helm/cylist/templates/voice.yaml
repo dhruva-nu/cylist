@@ -37,6 +37,10 @@ spec:
       priorityClassName: {{ . }}
       {{- end }}
       enableServiceLinks: false
+      # What a meeting had already heard is written down before the worker
+      # goes, which may take 15 seconds, after a goodbye and before closing the
+      # relay. Killed sooner, it would lose what somebody said.
+      terminationGracePeriodSeconds: 45
       containers:
         - name: voice-worker
           image: {{ include "cylist.image" . }}

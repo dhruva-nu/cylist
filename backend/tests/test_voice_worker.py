@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from loguru import logger as loguru_logger
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from voqalize.conformance.driver import VoqalizeDriver
 from voqalize.conformance.host import brain_server
 from voqalize.conformance.wire_voqalize import DirectConnection
@@ -31,12 +31,14 @@ from voqalize.sdk.wire.serializer import WireSerializer
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.http11 import Request, Response
 
+from app.auth.scopes import Scope
 from app.auth.tokens import hash_token
 from app.config import Settings
 from app.core.clock import now
 from app.db import Database
 from app.models.api_token import ApiToken, TokenKind
 from app.models.person import Person, PersonKind
+from app.models.project import Project, ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceSession
 from app.voice import calls as calls_module
 from app.voice.calls import CallOverError, Calls, OpenCall
@@ -72,12 +74,16 @@ async def open_session(
             scopes=["read", "write"],
             person_id=person_id,
         )
-        session.add(token)
+        project = Project(key="ATL", name="Atlas", colour="#000000")
+        session.add_all([token, project] if kind is VoiceKind.MEETING else [token])
         await session.flush()
+        if kind is VoiceKind.MEETING:
+            session.add(ProjectMember(project_id=project.id, person_id=person_id))
         row = VoiceSession(
             person_id=person_id,
             token_id=token.id,
             kind=kind,
+            project_id=project.id if kind is VoiceKind.MEETING else None,
             meeting_id=uuid4() if kind is VoiceKind.MEETING else None,
             voqalize_session_id=str(uuid4()),
             scopes=["read", "write"],
@@ -228,6 +234,205 @@ class TestAMeeting:
             return worker.notebook.finished
 
         await until(finished)
+
+
+class Writer(Notebook):
+    """A listener that gets to its lines only once the call is over."""
+
+    def __init__(self, call: OpenCall) -> None:
+        super().__init__()
+        self.call = call
+        self.written: list[str] = []
+        self.refused = False
+
+    async def finish(self) -> None:
+        with pytest.raises(CallOverError):
+            async with self.call.acting():
+                pytest.fail("acted as though the call were still going")
+        try:
+            for _, words in self.lines:
+                async with self.call.finishing() as (_, principal):
+                    assert principal.person_id == self.call.facts.person_id
+                    self.written.append(words)
+        except CallOverError:
+            self.refused = True
+        await super().finish()
+
+
+class TestFinishingWhatWasHeard:
+    @pytest.fixture
+    def writers(self, worker: Worker) -> list[Writer]:
+        writers: list[Writer] = []
+
+        def listener(call: OpenCall) -> Writer:
+            writers.append(Writer(call))
+            return writers[-1]
+
+        worker.brains = {VoiceKind.MEETING: lambda call: MeetingBrain(call, listener)}
+        return writers
+
+    @pytest.mark.parametrize(
+        "how",
+        [
+            VoiceEndReason.CLOSED,
+            VoiceEndReason.USER,
+            VoiceEndReason.REPLACED,
+            VoiceEndReason.LIMIT,
+            VoiceEndReason.WORKER_STOPPED,
+        ],
+    )
+    async def test_a_line_heard_before_the_end_is_kept_however_it_ended(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        writers: list[Writer],
+        how: VoiceEndReason,
+    ) -> None:
+        row = await open_session(database, person_id, VoiceKind.MEETING)
+        async with worker.answering(row) as driver:
+            await driver.user_says("Ship it on Tuesday.", timeout=0.1)
+            match how:
+                case VoiceEndReason.CLOSED:
+                    await page_goes(driver)
+
+                    async def let_go() -> bool:
+                        return len(worker.calls) == 0
+
+                    await until(let_go)
+                case VoiceEndReason.WORKER_STOPPED:
+                    await worker.calls.stop()
+                case VoiceEndReason.LIMIT:
+                    await worker.calls.look(row.started_at + calls_module.LIMIT)
+                case _:
+                    async with database.session() as session:
+                        await session.execute(
+                            update(VoiceSession).values(ended_at=now(), end_reason=how)
+                        )
+                    await worker.calls.look(now())
+            await worker.calls.finished()
+
+            assert await end_reason(database, row) is how
+            assert writers[0].written == ["Ship it on Tuesday."]
+
+            await driver.user_says("Are we off the air?", timeout=0.1)
+            assert len(writers[0].lines) == 1
+
+    @pytest.mark.parametrize("gone", ["signed out", "off the project", "account archived"])
+    async def test_nothing_is_written_for_somebody_who_has_gone(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        writers: list[Writer],
+        gone: str,
+    ) -> None:
+        row = await open_session(database, person_id, VoiceKind.MEETING)
+        async with worker.answering(row) as driver:
+            await driver.user_says("Ship it on Tuesday.", timeout=0.1)
+            async with database.session() as session:
+                if gone == "signed out":
+                    await session.execute(update(ApiToken).values(revoked_at=now()))
+                elif gone == "off the project":
+                    await session.execute(delete(ProjectMember))
+                else:
+                    await session.execute(update(Person).values(archived_at=now()))
+            await worker.calls.stop()
+            await worker.calls.finished()
+        assert writers[0].written == []
+        assert writers[0].refused
+
+    async def test_a_sign_out_stands_even_if_the_credential_does(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        call = await self._taken(database, person_id, worker)
+        async with database.session() as session:
+            await session.execute(
+                update(VoiceSession).values(ended_at=now(), end_reason=VoiceEndReason.SIGNED_OUT)
+            )
+        assert not await self._may_finish(call)
+
+    async def _taken(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        kind: VoiceKind = VoiceKind.MEETING,
+    ) -> OpenCall:
+        row = await open_session(database, person_id, kind)
+        assert row.voqalize_session_id is not None
+        call = await worker.calls.take(row.id, row.voqalize_session_id, Deaf())
+        assert call is not None
+        return call
+
+    async def _may_finish(self, call: OpenCall) -> bool:
+        try:
+            async with call.finishing():
+                return True
+        except CallOverError:
+            return False
+
+    async def test_is_allowed_for_fifteen_seconds(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        call = await self._taken(database, person_id, worker)
+        assert await self._may_finish(call)
+        for ago, allowed in ((13, True), (16, False)):
+            async with database.session() as session:
+                await session.execute(
+                    update(VoiceSession).values(
+                        ended_at=now() - timedelta(seconds=ago), end_reason=VoiceEndReason.USER
+                    )
+                )
+            assert await self._may_finish(call) is allowed
+
+    async def test_has_only_the_scopes_still_held(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        call = await self._taken(database, person_id, worker)
+        await call.end(VoiceEndReason.USER)
+        async with database.session() as session:
+            await session.execute(update(ApiToken).values(scopes=["read"]))
+        async with call.finishing() as (_, principal):
+            assert principal.scopes == {Scope.READ}
+
+    async def test_board_voice_has_none_of_it(
+        self, database: Database, person_id: UUID, worker: Worker
+    ) -> None:
+        call = await self._taken(database, person_id, worker, VoiceKind.BOARD)
+        assert not await self._may_finish(call)
+        await call.end(VoiceEndReason.USER)
+        assert not await self._may_finish(call)
+
+    async def test_one_that_takes_too_long_is_told_in_time_and_then_cancelled(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        monkeypatch.setattr(calls_module, "FINISH_WITHIN", timedelta(seconds=0.6))
+        monkeypatch.setattr(calls_module, "GIVE_UP_BEFORE", timedelta(seconds=0.4))
+        call = await self._taken(database, person_id, worker)
+        reached: list[str] = []
+
+        async def finish() -> None:
+            assert 0 < call.seconds_to_finish <= 0.2
+            try:
+                async with asyncio.timeout(call.seconds_to_finish):
+                    await asyncio.Event().wait()
+            except TimeoutError:
+                async with call.finishing():
+                    reached.append("marked the rest")
+            await asyncio.Event().wait()
+
+        call.when_over(finish)
+        await call.end(VoiceEndReason.USER)
+        async with asyncio.timeout(5):
+            await worker.calls.finished()
+        assert reached == ["marked the rest"]
+        assert "did not finish what it had heard" in caplog.text
 
 
 class TestWhoIsAnswered:
@@ -437,12 +642,42 @@ class Relay:
         await connection.wait_closed()
 
 
+SLOW_TO_FINISH = """
+import asyncio, sys
+from app.models.person import Person, PersonKind
+from app.models.voice import VoiceKind
+from app.voice import worker
+from app.voice.listening import Unheard
+from app.voice.voqalize.meeting import MeetingBrain
+
+class Slow(Unheard):
+    def __init__(self, call):
+        self.call = call
+
+    async def finish(self):
+        await asyncio.sleep(worker.GOODBYE_SECONDS + 1)
+        async with self.call.finishing() as (session, _):
+            session.add(Person(name="Written at the last", kind=PersonKind.TEAM, title="",
+                               responsibilities="", colour="#000000"))
+
+worker.BRAINS[VoiceKind.MEETING] = lambda call: MeetingBrain(call, Slow)
+sys.exit(worker.main())
+"""
+"""The worker, with a meeting that needs longer than a goodbye to finish."""
+
+
 class TestTheProcess:
     """``python -m app.voice.worker``, as a deployment runs it."""
 
     @asynccontextmanager
     async def _running(
-        self, settings: Settings, tmp_path: Path, relay: Relay, **without: str
+        self,
+        settings: Settings,
+        tmp_path: Path,
+        relay: Relay,
+        *,
+        program: tuple[str, str] = ("-m", "app.voice.worker"),
+        **without: str,
     ) -> AsyncIterator[asyncio.subprocess.Process]:
         async with serve(relay.hold, "127.0.0.1", 0, process_request=relay.check) as server:
             port = next(iter(server.sockets)).getsockname()[1]
@@ -460,8 +695,7 @@ class TestTheProcess:
             }
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
-                "-m",
-                "app.voice.worker",
+                *program,
                 cwd=Path(__file__).parents[1],
                 env=environment,
                 stderr=asyncio.subprocess.PIPE,
@@ -480,31 +714,53 @@ class TestTheProcess:
             json.loads(line)  # everything it says goes through our formatter
         return process.returncode, log.decode()
 
+    async def _place_call(self, database: Database, relay: Relay, row: VoiceSession) -> None:
+        """Have the relay hand the worker this session's call, and see it taken."""
+        assert row.voqalize_session_id is not None
+        async with asyncio.timeout(20):
+            connection = await relay.connected
+        start = await WireSerializer().serialize(
+            SessionStartFrame(
+                session_id=row.voqalize_session_id,
+                turn_id=1,
+                init={"voice_session_id": str(row.id)},
+                wire_version=WIRE_VERSION,
+                capabilities=frozenset(),
+            )
+        )
+        await connection.send(UUID(row.voqalize_session_id).bytes + start)
+
+        async def answered() -> bool:
+            async with database.session() as session:
+                return await session.scalar(select(VoiceSession.seen_at)) is not None
+
+        await until(answered)
+
+    async def test_a_meeting_is_written_down_before_sigterm_stops_it(
+        self, settings: Settings, database: Database, person_id: UUID, tmp_path: Path
+    ) -> None:
+        row = await open_session(database, person_id, VoiceKind.MEETING)
+        relay = Relay()
+        async with self._running(
+            settings, tmp_path, relay, program=("-c", SLOW_TO_FINISH)
+        ) as process:
+            await self._place_call(database, relay, row)
+            process.send_signal(signal.SIGTERM)
+            status, log = await self._finished(process)
+
+        assert status == 0, log
+        assert await end_reason(database, row) is VoiceEndReason.WORKER_STOPPED
+        async with database.session() as session:
+            names = list(await session.scalars(select(Person.name)))
+        assert "Written at the last" in names, log
+
     async def test_answers_a_call_and_leaves_cleanly_on_sigterm(
         self, settings: Settings, database: Database, person_id: UUID, tmp_path: Path
     ) -> None:
         row = await open_session(database, person_id)
-        assert row.voqalize_session_id is not None
         relay = Relay()
         async with self._running(settings, tmp_path, relay) as process:
-            async with asyncio.timeout(20):
-                connection = await relay.connected
-            start = await WireSerializer().serialize(
-                SessionStartFrame(
-                    session_id=row.voqalize_session_id,
-                    turn_id=1,
-                    init={"voice_session_id": str(row.id)},
-                    wire_version=WIRE_VERSION,
-                    capabilities=frozenset(),
-                )
-            )
-            await connection.send(UUID(row.voqalize_session_id).bytes + start)
-
-            async def answered() -> bool:
-                async with database.session() as session:
-                    return await session.scalar(select(VoiceSession.seen_at)) is not None
-
-            await until(answered)
+            await self._place_call(database, relay, row)
             assert (tmp_path / "cylist-voice-worker.alive").exists()
 
             process.send_signal(signal.SIGTERM)

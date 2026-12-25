@@ -27,6 +27,7 @@ from voqalize.sdk import (
 
 from app.models.voice import VoiceKind
 from app.voice.calls import Calls, OpenCall
+from app.voice.failures import described
 from app.voice.voqalize.silence import silence
 
 logger = logging.getLogger(__name__)
@@ -51,6 +52,10 @@ class SessionLine:
 
     def hang_up(self) -> None:
         self._session.end(reason="ended by Cylist")
+
+
+def _context(session: Session, error: Exception) -> dict[str, object]:
+    return {"context": {"voqalize_session_id": session.id, "error": described(error)}}
 
 
 class Switchboard(Brain):
@@ -92,19 +97,16 @@ class Switchboard(Brain):
         return await self._calls.take(voice_session_id, session.id, SessionLine(session))
 
     async def on_session_end(self, session: Session) -> None:
-        # The SDK swallows what is raised here, so it is logged here. The row
-        # is closed whatever the brain's own goodbye did.
+        # Said first, so that nothing the brain does on its way out can keep
+        # the call open.
+        if self._call is not None:
+            self._calls.closed(self._call)
         try:
             if self._brain is not None:
                 await self._brain.on_session_end(session)
-        except Exception:
-            logger.exception("A voice brain failed to finish")
-        try:
-            if self._call is not None:
-                await self._calls.closed(self._call)
-        except Exception:
-            # The sweep will end it, for want of anybody vouching for it.
-            logger.exception("A finished voice call could not be recorded")
+        except Exception as error:
+            # The SDK swallows what is raised here, so it is logged here.
+            logger.error("A voice brain failed to finish", extra=_context(session, error))
 
     async def greet(self, session: Session) -> str | None:
         return None if self._brain is None else await self._brain.greet(session)

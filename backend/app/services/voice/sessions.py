@@ -44,6 +44,7 @@ from app.db import Database
 from app.models.activity import Channel
 from app.models.api_token import ApiToken
 from app.models.person import Person
+from app.models.project import ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceProposal, VoiceSession
 from app.services.voice import proposals
 from app.services.voice.gateway import VoiceUnavailableError, Voqalize
@@ -56,6 +57,10 @@ STAMP_EVERY = timedelta(seconds=15)
 LOST_AFTER = timedelta(seconds=60)
 """How long an open row goes unvouched for before it stops counting. Also what
 a page has to connect in, which takes a second or two when it works."""
+
+FINISH_WITHIN = timedelta(seconds=15)
+"""How long after a meeting's session ends the worker may still write down
+what it heard before the end."""
 
 type MeetingTitle = Callable[[AsyncSession, UUID], Awaitable[str | None]]
 """Reads a meeting's title. Handed in, because meetings are another part of
@@ -282,14 +287,48 @@ async def principal_for(session: AsyncSession, voice_session_id: UUID) -> Princi
     sign-out or an archived account is felt by the very next thing it tries.
     Its scopes are those it started with, less any the credential has lost.
     """
+    return await _acting(session, voice_session_id, VoiceSession.ended_at.is_(None))
+
+
+async def principal_to_finish(session: AsyncSession, voice_session_id: UUID) -> Principal | None:
+    """Who a meeting's session writes down what it already heard as, or None.
+
+    :func:`principal_for`, and for :data:`FINISH_WITHIN` more once the session
+    has ended: somebody said it while the meeting was listening, and pausing
+    must not lose it. Leaving is another matter. Signing out, or being taken
+    off the project, stops this as it stops everything else, and board voice
+    never has it, since nothing it was still doing had been agreed to.
+    """
+    moment = now()
+    return await _acting(
+        session,
+        voice_session_id,
+        VoiceSession.kind == VoiceKind.MEETING,
+        or_(
+            VoiceSession.ended_at.is_(None),
+            and_(
+                VoiceSession.ended_at > moment - FINISH_WITHIN,
+                VoiceSession.end_reason != VoiceEndReason.SIGNED_OUT,
+            ),
+        ),
+        exists().where(
+            ProjectMember.project_id == VoiceSession.project_id,
+            ProjectMember.person_id == VoiceSession.person_id,
+        ),
+    )
+
+
+async def _acting(
+    session: AsyncSession, voice_session_id: UUID, *conditions: ColumnElement[bool]
+) -> Principal | None:
     found = (
         await session.execute(
             select(VoiceSession, ApiToken)
             .join(ApiToken, ApiToken.id == VoiceSession.token_id)
             .where(
                 VoiceSession.id == voice_session_id,
-                VoiceSession.ended_at.is_(None),
                 _credential_is_good(now()),
+                *conditions,
             )
             .options(joinedload(ApiToken.person))
         )
