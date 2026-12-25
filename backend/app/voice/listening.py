@@ -25,7 +25,16 @@ class Listener(Protocol):
         """
 
     async def finish(self) -> None:
-        """The call is over: write whatever is still queued."""
+        """The call is over: write whatever is still queued.
+
+        Called once, however the call ended, and nothing is heard after it.
+        :meth:`~app.voice.calls.OpenCall.acting` is refused by now;
+        :meth:`~app.voice.calls.OpenCall.finishing` is what still works, for a
+        while. Stop working through the queue when
+        :attr:`~app.voice.calls.OpenCall.seconds_to_finish` is up and use what
+        is left to mark the lines that were not checked: soon after that the
+        writes are refused and this is cancelled.
+        """
 
 
 type ListenerFor = Callable[[OpenCall], Listener]

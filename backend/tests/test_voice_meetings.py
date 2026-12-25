@@ -81,6 +81,11 @@ class Office:
         assert call is not None
         return call, line
 
+    async def goes(self, call: OpenCall) -> None:
+        """The page, or its connection, goes away."""
+        self.calls.closed(call)
+        await self.calls.finished()
+
     async def meeting(self, started: dict[str, Any]) -> tuple[str, str | None]:
         response = await self.admin.get(f"/meetings/{started['meeting']['id']}")
         assert response.status_code == 200, response.text
@@ -200,7 +205,7 @@ class TestStoppingFromThePage:
         await office.calls.look(now())
         assert line.said == ["user", "(hung up)"]
         # The far end then goes away, which is not news.
-        await office.calls.closed(call)
+        await office.goes(call)
         assert await office.meeting(started) == left
 
     async def test_deleting_it_ends_the_call_too(self, office: Office) -> None:
@@ -224,7 +229,7 @@ class TestStoppingFromThePage:
         second, _ = await office.take(resumed)
         assert second.facts.meeting_id == first.facts.meeting_id
         # The old one going away late does not stop the new one.
-        await office.calls.closed(first)
+        await office.goes(first)
         assert await office.meeting(started) == ("live", None)
 
     async def test_resuming_while_voice_is_away_leaves_it_paused(self, office: Office) -> None:
@@ -245,7 +250,7 @@ class TestStoppingFromThePage:
             call, _ = await office.take(started)
             paused, _ = await asyncio.gather(
                 office.aditi.post(f"/meetings/{started['meeting']['id']}/pause"),
-                office.calls.closed(call),
+                office.goes(call),
             )
             assert paused.status_code == 200, paused.text
             assert (await office.meeting(started))[0] == "paused"
@@ -263,11 +268,12 @@ class TestTheCallEnding:
         call, _ = await office.take(started)
 
         if how == "closed":
-            await office.calls.closed(call)
+            office.calls.closed(call)
         elif how == "worker stopped":
             await office.calls.stop()
         else:
             await office.calls.look(call.facts.started_at + timedelta(hours=1))
+        await office.calls.finished()
 
         assert await office.meeting(started) == ("paused", reason or "time_limit")
         # Nothing is in the way of what comes next.

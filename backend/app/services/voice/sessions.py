@@ -62,6 +62,10 @@ LOST_AFTER = timedelta(seconds=60)
 """How long an open row goes unvouched for before it stops counting. Also what
 a page has to connect in, which takes a second or two when it works."""
 
+FINISH_WITHIN = timedelta(seconds=15)
+"""How long after a meeting's session ends the worker may still write down
+what it heard before the end."""
+
 _WHY_PAUSED = {
     VoiceEndReason.USER: PauseReason.PRESSED,
     VoiceEndReason.LIMIT: PauseReason.TIME_LIMIT,
@@ -298,14 +302,45 @@ async def principal_for(session: AsyncSession, voice_session_id: UUID) -> Princi
     sign-out or an archived account is felt by the very next thing it tries.
     Its scopes are those it started with, less any the credential has lost.
     """
+    return await _acting(session, voice_session_id, VoiceSession.ended_at.is_(None))
+
+
+async def principal_to_finish(session: AsyncSession, voice_session_id: UUID) -> Principal | None:
+    """Who a meeting's session writes down what it already heard as, or None.
+
+    :func:`principal_for`, and for :data:`FINISH_WITHIN` more once the session
+    has ended: somebody said it while the meeting was listening, and pausing
+    must not lose it. Leaving is another matter. Signing out, or being taken
+    off the project, stops this as it stops everything else, and board voice
+    never has it, since nothing it was still doing had been agreed to.
+    """
+    moment = now()
+    return await _acting(
+        session,
+        voice_session_id,
+        VoiceSession.kind == VoiceKind.MEETING,
+        or_(
+            VoiceSession.ended_at.is_(None),
+            and_(
+                VoiceSession.ended_at > moment - FINISH_WITHIN,
+                VoiceSession.end_reason != VoiceEndReason.SIGNED_OUT,
+            ),
+        ),
+        _is_on_the_project(),
+    )
+
+
+async def _acting(
+    session: AsyncSession, voice_session_id: UUID, *conditions: ColumnElement[bool]
+) -> Principal | None:
     found = (
         await session.execute(
             select(VoiceSession, ApiToken)
             .join(ApiToken, ApiToken.id == VoiceSession.token_id)
             .where(
                 VoiceSession.id == voice_session_id,
-                VoiceSession.ended_at.is_(None),
                 _credential_is_good(now()),
+                *conditions,
             )
             .options(joinedload(ApiToken.person))
         )
@@ -334,7 +369,8 @@ async def over(
         return {}
     these = VoiceSession.id.in_(voice_session_ids)
     await _end(session, these, ~_credential_is_good(now()), reason=VoiceEndReason.SIGNED_OUT)
-    await _end(session, these, _is_off_the_project(), reason=VoiceEndReason.FAILED)
+    left = and_(VoiceSession.kind == VoiceKind.MEETING, ~_is_on_the_project())
+    await _end(session, these, left, reason=VoiceEndReason.FAILED)
     rows = await session.execute(select(VoiceSession.id, VoiceSession.end_reason).where(these))
     # A row that is no longer there went with its person or its project.
     reasons: dict[UUID, VoiceEndReason | None] = dict.fromkeys(
@@ -430,13 +466,11 @@ def _unvouched(moment: datetime) -> ColumnElement[bool]:
     return last_word < moment - LOST_AFTER
 
 
-def _is_off_the_project() -> ColumnElement[bool]:
-    return and_(
-        VoiceSession.kind == VoiceKind.MEETING,
-        ~exists().where(
-            ProjectMember.project_id == VoiceSession.project_id,
-            ProjectMember.person_id == VoiceSession.person_id,
-        ),
+def _is_on_the_project() -> ColumnElement[bool]:
+    """Whether a meeting's person is still a member where it is."""
+    return exists().where(
+        ProjectMember.project_id == VoiceSession.project_id,
+        ProjectMember.person_id == VoiceSession.person_id,
     )
 
 

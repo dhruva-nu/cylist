@@ -9,13 +9,17 @@ A call ends in one of two ways, and both are written to its row. Either the
 other end goes away, and the brain says so through :meth:`Calls.closed`; or it
 has to stop — another tab took over, the person signed out, the hour is up —
 which :meth:`Calls.watch` notices, looking every second at the rows it holds.
+
+Either way a meeting may have heard more than it has written down. What it was
+given to do about that, with :meth:`OpenCall.when_over`, is run once, by this
+module and not by the connection, so that no way of ending skips it.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -29,7 +33,8 @@ from app.db import Database
 from app.models.voice import VoiceEndReason, VoiceKind
 from app.services.voice import sessions
 from app.services.voice.gateway import LONGEST_SESSION
-from app.services.voice.sessions import Call
+from app.services.voice.sessions import FINISH_WITHIN, Call
+from app.voice.failures import described
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +51,11 @@ LIMIT_MARGIN = timedelta(seconds=10)
 with a reason the page can show, and not cut off."""
 
 WARN_BEFORE = timedelta(minutes=5)
+
+GIVE_UP_BEFORE = timedelta(seconds=3)
+"""How much of :data:`~app.services.voice.sessions.FINISH_WITHIN` is kept back
+for saying what was not got to. It also covers the second or so that a session
+ended from elsewhere has been over for when we notice."""
 
 STOPS_SOON = "stops_soon"
 """The notice that says the hour is nearly up. Every other notice is the
@@ -77,6 +87,10 @@ class OpenCall:
         self._call = call
         self.line = line
         self.warned = False
+        self.is_over = False
+        """Set as the call is let go of. Nothing heard after it counts."""
+        self._finish: Callable[[], Awaitable[None]] | None = None
+        self._finish_by = 0.0
 
     @property
     def id(self) -> UUID:
@@ -107,6 +121,52 @@ class OpenCall:
                 raise CallOverError
             yield session, principal
 
+    @asynccontextmanager
+    async def finishing(self) -> AsyncIterator[tuple[AsyncSession, Principal]]:
+        """:meth:`acting`, for writing down what a meeting heard before it ended.
+
+        Allowed while the call runs and for
+        :data:`~app.services.voice.sessions.FINISH_WITHIN` after, whoever
+        ended it. Everything is still asked afresh each time.
+
+        Raises:
+            CallOverError: in a board call that is over or not; once that time
+                is up; after a sign-out; or if they are off the project.
+        """
+        async with self._calls.database.session() as session:
+            principal = await sessions.principal_to_finish(session, self.id)
+            if principal is None:
+                raise CallOverError
+            yield session, principal
+
+    def when_over(self, finish: Callable[[], Awaitable[None]]) -> None:
+        """Have ``finish`` run once the call has ended, however it ends.
+
+        It is cancelled if it outlasts
+        :data:`~app.services.voice.sessions.FINISH_WITHIN`.
+        """
+        self._finish = finish
+
+    @property
+    def seconds_to_finish(self) -> float:
+        """How long ``finish`` should go on working, for ``asyncio.timeout``.
+
+        Reaches zero :data:`GIVE_UP_BEFORE` before :meth:`finishing` starts to
+        refuse, which is the time there is to mark whatever is left.
+        """
+        return max(0.0, self._finish_by - asyncio.get_running_loop().time())
+
+    def let_go(self) -> None:
+        """Hear nothing more, and start the clock. For :class:`Calls` alone."""
+        self.is_over = True
+        budget = FINISH_WITHIN - GIVE_UP_BEFORE
+        self._finish_by = asyncio.get_running_loop().time() + budget.total_seconds()
+
+    async def finish(self) -> None:
+        """Run what :meth:`when_over` was given. For :class:`Calls` alone."""
+        if self._finish is not None:
+            await self._finish()
+
     async def end(self, reason: VoiceEndReason) -> None:
         """Stop this call from our side, and tell the page why."""
         await self._calls.end([self], reason)
@@ -121,6 +181,7 @@ class Calls:
     def __init__(self, database: Database) -> None:
         self.database = database
         self._open: dict[UUID, OpenCall] = {}
+        self._finishing: set[asyncio.Task[None]] = set()
         self._stopping = False
 
     def __len__(self) -> int:
@@ -153,11 +214,14 @@ class Calls:
         )
         return taken
 
-    async def closed(self, call: OpenCall) -> None:
-        """The connection has gone. If nobody had ended the call, that did."""
+    def closed(self, call: OpenCall) -> None:
+        """The connection has gone. If nobody had ended the call, that did.
+
+        Returns at once: the rest is done by a task of ours, which the
+        connection's own tidying up cannot cancel.
+        """
         self._open.pop(call.id, None)
-        async with self.database.session() as session:
-            await sessions.finish(session, call.id, VoiceEndReason.CLOSED)
+        self._let_go(call)
 
     async def end(self, calls: list[OpenCall], reason: VoiceEndReason) -> None:
         """End these calls: the rows first, so nothing can be confirmed in one
@@ -173,6 +237,41 @@ class Calls:
         if self._open.pop(call.id, None) is not None:
             call.line.notice(reason.value)
             call.line.hang_up()
+            self._let_go(call)
+
+    def _let_go(self, call: OpenCall) -> None:
+        if call.is_over:
+            return
+        call.let_go()
+        task = asyncio.create_task(self._finish(call), name=f"cylist-voice-finish-{call.id}")
+        self._finishing.add(task)
+        task.add_done_callback(self._finishing.discard)
+
+    async def _finish(self, call: OpenCall) -> None:
+        """End the row if nothing has, and let a meeting write down the rest."""
+        try:
+            async with asyncio.timeout(FINISH_WITHIN.total_seconds()):
+                try:
+                    async with self.database.session() as session:
+                        await sessions.finish(session, call.id, VoiceEndReason.CLOSED)
+                except Exception as error:
+                    # The sweep will end it, for want of anybody vouching for it.
+                    self._failed("A finished voice call could not be recorded", call, error)
+                await call.finish()
+        except Exception as error:
+            self._failed("A voice call did not finish what it had heard", call, error)
+
+    def _failed(self, what: str, call: OpenCall, error: Exception) -> None:
+        logger.error(
+            what,
+            extra={"context": {"voice_session_id": str(call.id), "error": described(error)}},
+        )
+
+    async def finished(self) -> None:
+        """Wait for the calls let go of so far. None takes longer than
+        :data:`~app.services.voice.sessions.FINISH_WITHIN`."""
+        if self._finishing:
+            await asyncio.wait(self._finishing)
 
     async def stop(self) -> None:
         """Take no more calls, and end the ones there are."""
