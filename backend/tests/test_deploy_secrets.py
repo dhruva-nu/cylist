@@ -37,6 +37,10 @@ if args[:1] == ["-n"]:
     args = args[2:]
 cluster = pathlib.Path(os.environ["CLUSTER"])
 match args:
+    case ["rollout", "restart", *names]:
+        keys = cluster / "cylist-slot-1-voice"
+        restarted = {{"names": names, "keys": json.loads(keys.read_text())["data"]}}
+        (cluster / "restarted").write_text(json.dumps(restarted))
     case ["exec", *_]:
         print("a dump")
     case ["create", "secret", "generic", name, *rest]:
@@ -219,6 +223,33 @@ class TestADeployThatFails:
         assert machine.held == (None if before is None else encoded(before))
         for value in {**KEYS, **encoded(KEYS), **encoded(OLD_KEYS)}.values():
             assert value not in said
+
+    @pytest.mark.parametrize(
+        ("before", "given", "restarts"),
+        [(OLD_KEYS, KEYS, True), (OLD_KEYS, OLD_KEYS, False), (None, KEYS, False)],
+    )
+    async def test_restarts_what_was_put_back_with_the_wrong_keys(
+        self,
+        machine: Machine,
+        before: dict[str, str] | None,
+        given: dict[str, str],
+        restarts: bool,
+    ) -> None:
+        """Helm puts the old release back while the new keys are still there,
+        and its pods have read them by the time the old ones return."""
+        if before is not None:
+            machine.hold(before)
+        machine.give(given)
+
+        await machine.run("deploy.sh", "dev", "1", helm_fails_on="component=app")
+
+        restarted = machine.cluster / "restarted"
+        assert restarted.exists() is restarts
+        if restarts:
+            assert json.loads(restarted.read_text()) == {
+                "names": ["deploy/cylist-1", "deploy/cylist-1-voice"],
+                "keys": encoded(OLD_KEYS),
+            }
 
     async def test_leaves_them_when_the_new_ones_are_refused(self, machine: Machine) -> None:
         machine.hold(OLD_KEYS)

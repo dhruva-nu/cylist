@@ -110,9 +110,10 @@ docker push --quiet "$IMAGE"
 # secrets.sh is about to replace them, or delete them if their file has gone.
 # Kept encoded, in this shell only. Empty when the release has none.
 info="" prev_voice="" rolled_out=""
+voice_keys() { kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o json | jq -cS '.data // empty'; }
 if [[ -n "$SLOT" ]]; then
   voice_secret="cylist-slot-$SLOT-voice"
-  prev_voice="$(kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o json | jq -c '.data // empty')"
+  prev_voice="$(voice_keys)"
 fi
 
 # A pod reads its secrets when it starts, so whatever stops this deploy, the
@@ -238,6 +239,13 @@ jq -n --arg branch "$BRANCH" --arg sha "$SHA" --arg db "$DB_MODE" \
 if ! helm upgrade --install "$RELEASE" "$CHART" -n "$NS" "${VALUES[@]}" "${EXTRA[@]}" \
   -f "$info" --set component=app --rollback-on-failure --wait --timeout 10m; then
   restore_db_secret
+  # Helm put the old release back while the new keys were still there, and its
+  # pods have read them. Once the old ones are back they have to start again.
+  if [[ -n "$prev_voice" && "$(voice_keys)" != "$prev_voice" ]]; then
+    restore_voice_secret
+    kubectl -n "$NS" rollout restart "deploy/$RELEASE" "deploy/$RELEASE-voice" > /dev/null ||
+      warn "could not restart slot $SLOT on its old voice keys"
+  fi
   exit 1
 fi
 rolled_out=1
