@@ -163,23 +163,23 @@ class TestPacing:
         steps += pacer.write("build needs a disk.") + pacer.end()
 
         assert steps == [
-            Begin(),
+            Begin(1),
             Say("Two are blocked. "),
             End(),
-            Begin(),
+            Begin(2),
             Say("Scrape interval waits on Rahul. "),
             End(),
-            Begin(),
+            Begin(3),
             Say("Index rebuild needs a disk."),
             End(),
         ]
         assert looked == []
-        pacer.played("Two are blocked. ", interrupted=False)
+        pacer.played(1, "Two are blocked. ", interrupted=False)
         assert looked == [SCRAPE]
         assert pacer.heard() == []
-        pacer.played("Scrape interval waits on Rahul. ", interrupted=False)
+        pacer.played(2, "Scrape interval waits on Rahul. ", interrupted=False)
         assert looked == [SCRAPE, INDEX]
-        pacer.played("Index rebuild needs a disk.", interrupted=False)
+        pacer.played(3, "Index rebuild needs a disk.", interrupted=False)
         assert pacer.heard() == [
             "Two are blocked. Scrape interval waits on Rahul. Index rebuild needs a disk."
         ]
@@ -196,9 +196,9 @@ class TestPacing:
         pacer.begin()
         pacer.write("Two are blocked. Scrape interval is one. Index rebuild is another. ")
         pacer.cut_short()
-        pacer.played("Two are", interrupted=True)
-        pacer.played("", interrupted=True)
-        pacer.played("", interrupted=True)
+        pacer.played(1, "Two are", interrupted=True)
+        # The second is never reported; the third says so by coming after it.
+        pacer.played(3, "", interrupted=True)
         assert looked == []
         assert pacer.heard() == ["Two are"]
 

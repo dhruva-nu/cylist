@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
 from typing import Any, Final, Literal
 
@@ -167,6 +167,9 @@ class BoardBrain(GeminiBrain):
         self._model_patience = model_patience
         self._desk = Desk(call, patience=patience)
         self._pacer = Pacer(self._look)
+        self._stretches: dict[int, int] = {}
+        """Which of the pacer's stretches each speech unit on the wire is."""
+
         self._openings: list[Callable[[Lookup], Awaitable[Opening]]] = []
 
     # --- The page --------------------------------------------------------------
@@ -271,23 +274,38 @@ class BoardBrain(GeminiBrain):
         async with aclosing(reply):
             try:
                 async for event in reply:
+                    steps: list[Step] = []
                     match event:
                         case SpeechStart():
                             self._pacer.begin()
                         case SpeechChunk(text=text):
-                            for step in self._pacer.write(text):
-                                yield _spoken(step)
+                            steps = self._pacer.write(text)
                         case SpeechEnd():
-                            for step in self._pacer.end():
-                                yield _spoken(step)
+                            steps = self._pacer.end()
+                    for spoken in self._spoken(steps):
+                        yield spoken
             except Exception:
                 # Nobody closes a stretch for a reply that broke off.
-                for step in self._pacer.end():
-                    yield _spoken(step)
+                for spoken in self._spoken(self._pacer.end()):
+                    yield spoken
                 raise
             finally:
                 self._pacer.cut_short()
                 await self._remember()
+
+    def _spoken(self, steps: list[Step]) -> Iterator[Speech]:
+        for step in steps:
+            match step:
+                case Begin(number=number):
+                    start = SpeechStart()
+                    yield start
+                    # Numbered by the SDK as it takes it.
+                    if start.speech_id is not None:
+                        self._stretches[start.speech_id] = number
+                case Say(text=text):
+                    yield SpeechChunk(text)
+                case End():
+                    yield SpeechEnd()
 
     async def _model_stream(
         self, contents: list[types.Content], request: types.GenerateContentConfig
@@ -302,10 +320,11 @@ class BoardBrain(GeminiBrain):
             yield chunk
 
     async def on_finalize(self, session: Session, fin: Finalize) -> None:
-        if not self._pacer.replying:
+        number = self._stretches.pop(fin.speech_id, None)
+        if number is None:
             await super().on_finalize(session, fin)
             return
-        self._pacer.played(fin.heard, interrupted=fin.interrupted)
+        self._pacer.played(number, fin.heard, interrupted=fin.interrupted)
         await self._remember()
 
     async def _remember(self) -> None:
@@ -445,13 +464,3 @@ class BoardBrain(GeminiBrain):
     async def read_day_report(self, args: NamedDay) -> str:
         """What happened on the project on a day. For "give me yesterday's report"."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
-
-
-def _spoken(step: Step) -> Speech:
-    match step:
-        case Begin():
-            return SpeechStart()
-        case Say(text=text):
-            return SpeechChunk(text)
-        case End():
-            return SpeechEnd()

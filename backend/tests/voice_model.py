@@ -15,7 +15,7 @@ from google.genai import types
 
 @dataclass(frozen=True)
 class Call:
-    """The model calling a tool."""
+    """The model calling a tool. Each takes one argument, and that is `args`."""
 
     tool: str
     args: dict[str, Any] = field(default_factory=dict)
@@ -103,4 +103,4 @@ class ScriptedModel:
 def _part(part: Part) -> types.Part:
     if isinstance(part, str):
         return types.Part(text=part)
-    return types.Part(function_call=types.FunctionCall(name=part.tool, args=part.args))
+    return types.Part(function_call=types.FunctionCall(name=part.tool, args={"args": part.args}))

@@ -40,6 +40,9 @@ REMEMBERED: Final = 120
 class Begin:
     """Open a stretch of speech."""
 
+    number: int
+    """Which one, counted through the call."""
+
 
 @dataclass(frozen=True)
 class Say:
@@ -164,6 +167,14 @@ class _Reply:
     over: bool = False
 
 
+@dataclass
+class _Stretch:
+    number: int
+    reply: _Reply
+    subject: Subject | None
+    """What to point at as it starts, if that is not where it already points."""
+
+
 class Pacer:
     """Cuts replies into stretches, and says when to look where."""
 
@@ -171,9 +182,10 @@ class Pacer:
         self._look = look
         self.spotter = Spotter()
         self._replies: deque[_Reply] = deque()
-        self._waiting: deque[Subject | None] = deque()
-        """What each stretch not yet played is about. The first is playing."""
+        self._unplayed: deque[_Stretch] = deque()
+        """In the order they were opened. The first is playing."""
 
+        self._opened = 0
         self._held = ""
         self._open = False
         self._about: Subject | None = None
@@ -181,8 +193,12 @@ class Pacer:
     def new_turn(self) -> None:
         """Whatever was still to be pointed at belongs to an answer nobody is
         listening to any more."""
-        self._waiting = deque(None for _ in self._waiting)
+        self._point_at_nothing_more()
         self._about = None
+
+    def _point_at_nothing_more(self) -> None:
+        for stretch in self._unplayed:
+            stretch.subject = None
 
     # --- One reply, as it is written -------------------------------------------
 
@@ -216,39 +232,38 @@ class Pacer:
                 steps.append(End())
                 self._open = False
             if not self._open:
-                steps.append(Begin())
+                steps.append(self._begin(subject if moved_on else None))
                 self._open = True
-                self._begun(subject if moved_on else None)
             if moved_on:
                 self._about = subject
             steps.append(Say(for_the_ear(text)))
         return steps
 
-    def _begun(self, subject: Subject | None) -> None:
-        self._replies[-1].unplayed += 1
-        self._waiting.append(subject)
-        if len(self._waiting) == 1 and subject is not None:
+    def _begin(self, subject: Subject | None) -> Begin:
+        self._opened += 1
+        reply = self._replies[-1]
+        reply.unplayed += 1
+        self._unplayed.append(_Stretch(self._opened, reply, subject))
+        if len(self._unplayed) == 1 and subject is not None:
             self._look(subject)
+        return Begin(self._opened)
 
     # --- As it is heard --------------------------------------------------------
 
-    @property
-    def replying(self) -> bool:
-        """Whether a stretch reported as played was one of these."""
-        return bool(self._replies)
+    def played(self, number: int, heard: str, *, interrupted: bool) -> None:
+        """One stretch has been played, or as much of it as anybody let it.
 
-    def played(self, heard: str, *, interrupted: bool) -> None:
-        """One stretch has been played, or as much of it as anybody let it."""
-        reply = next((reply for reply in self._replies if reply.unplayed), None)
-        if reply is None:
-            return
-        reply.unplayed -= 1
-        reply.heard.append(heard)
-        if self._waiting:
-            self._waiting.popleft()
+        They are reported in the order they were opened, so any before this one
+        that was not reported was not heard.
+        """
+        while self._unplayed and self._unplayed[0].number <= number:
+            stretch = self._unplayed.popleft()
+            stretch.reply.unplayed -= 1
+            if stretch.number == number:
+                stretch.reply.heard.append(heard)
         if interrupted:
-            self._waiting = deque(None for _ in self._waiting)
-        elif self._waiting and (following := self._waiting[0]) is not None:
+            self._point_at_nothing_more()
+        elif self._unplayed and (following := self._unplayed[0].subject) is not None:
             self._look(following)
 
     def heard(self) -> Sequence[str]:
