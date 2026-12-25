@@ -15,7 +15,6 @@ from sqlalchemy import func, select, update
 
 from app.config import Settings
 from app.core.clock import now
-from app.core.errors import ConflictError
 from app.db import Database
 from app.models.api_token import ApiToken
 from app.models.person import Person
@@ -352,47 +351,18 @@ class TestOnePerPerson:
         assert {answer.status_code for answer in answers} <= {201, 409}
         assert [row.ended_at for row in await rows(database)].count(None) == 1
 
-    async def test_a_live_meeting_is_not_replaced(
+    async def test_a_meeting_still_being_put_through_is_not_replaced(
         self, caller: AsyncClient, database: Database
     ) -> None:
-        meeting_id = await turn_into_meeting(database, await start(caller))
+        """There is no meeting to name yet, and starting one is not undone by a
+        press of the mic in another tab. See tests/test_voice_meetings.py for one
+        that is live."""
+        await turn_into_meeting(database, await start(caller))
 
         refused = await caller.post("/voice/sessions", json=START)
-        live = (await caller.get("/voice")).json()["live"]
 
         assert refused.status_code == 409
-        error = refused.json()["error"]
-        assert error["reason"] == "meeting_live"
-        assert error["details"]["meeting_id"] == str(meeting_id)
-        assert (live["kind"], live["meeting"]["id"]) == ("meeting", str(meeting_id))
-
-    async def test_the_refusal_names_the_meeting(
-        self, caller: AsyncClient, database: Database, voqalize: FakeVoqalize
-    ) -> None:
-        voice_session_id = await start(caller)
-        await turn_into_meeting(database, voice_session_id)
-
-        async def title_of(_session: object, _meeting_id: UUID) -> str:
-            return "Platform sync"
-
-        async with database.session() as session:
-            principal = await sessions.principal_for(session, UUID(voice_session_id))
-            assert principal is not None
-            with pytest.raises(ConflictError) as refused:
-                await sessions.start(
-                    database,
-                    session,
-                    principal,
-                    voqalize.gateway(),
-                    kind=VoiceKind.BOARD,
-                    tz="UTC",
-                    title_of=title_of,
-                )
-            live = await sessions.live_for(session, principal, title_of)
-
-        assert refused.value.message == "“Platform sync” is live. Pause or end it first."
-        assert "Platform" not in refused.value.log_message
-        assert live is not None and live.meeting_title == "Platform sync"
+        assert refused.json()["error"]["reason"] == "meeting_live"
 
     async def test_a_session_nobody_vouches_for_does_not_lock_its_person_out(
         self, caller: AsyncClient, database: Database

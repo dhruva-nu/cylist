@@ -31,6 +31,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
+from uuid import UUID
 
 import pytest
 from argon2 import PasswordHasher, profiles
@@ -40,6 +41,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
+from app.api.meeting_deps import meeting_voice
 from app.auth import passwords
 from app.auth.passwords import hash_password_sync
 from app.auth.throttle import SignInThrottle
@@ -59,6 +61,7 @@ from app.services.hook_delivery import Courier
 from app.services.push.delivery import Pusher
 from app.services.voice.gateway import voqalize_for
 from app.storage import LocalBlobStore
+from tests.meetings import PretendVoice, Room
 
 # Before anything below hashes a password. The deployed parameters cost ~70 ms
 # a hash or a check, and the suite does one or more of those in nearly every
@@ -472,3 +475,50 @@ def cards_of(board: dict[str, Any]) -> list[dict[str, Any]]:
     reads ``GET /columns/{id}/tasks`` itself.
     """
     return [card for column in board["columns"] for card in column["items"]]
+
+
+@pytest.fixture
+def voice(app: FastAPI) -> Iterator[PretendVoice]:
+    """Voice, switched on, with nobody at the other end of it."""
+    pretend = PretendVoice()
+    app.dependency_overrides[meeting_voice] = lambda: pretend
+    yield pretend
+    del app.dependency_overrides[meeting_voice]
+
+
+@pytest.fixture
+async def room(
+    signed_in: AsyncClient,
+    other_client: AsyncClient,
+    owner: Person,
+    database: Database,
+    voice: PretendVoice,
+) -> Room:
+    """A meeting that is being listened to, on a board with three people on it."""
+    atlas = await signed_in.post("/projects", json={"key": "ATL", "name": "Atlas"})
+    assert atlas.status_code == 201, atlas.text
+    person = {"kind": "team", "title": "Engineer", "responsibilities": "Payments."}
+    aditi, invitation = await open_account(
+        signed_in, {**person, "name": "Aditi K"}, "aditi@cylist.dev"
+    )
+    rahul = (await signed_in.post("/people", json={**person, "name": "Rahul"})).json()
+    await put_members(signed_in, "ATL", [aditi["id"], rahul["id"]])
+    joined = await other_client.post(
+        "/auth/accept-invite", json={"token": invitation, "password": INVITEE_PASSWORD}
+    )
+    assert joined.status_code == 200, joined.text
+    started = await signed_in.post(
+        "/projects/ATL/meetings",
+        json={"title": "Platform sync", "people": [str(owner.id), aditi["id"]]},
+    )
+    assert started.status_code == 201, started.text
+    return Room(
+        database=database,
+        voice=voice,
+        starter=signed_in,
+        started_by=owner,
+        member=other_client,
+        aditi=UUID(aditi["id"]),
+        rahul=UUID(rahul["id"]),
+        meeting_id=UUID(started.json()["meeting"]["id"]),
+    )

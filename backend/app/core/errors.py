@@ -62,10 +62,16 @@ class Reason(StrEnum):
     CHANGED_CONCURRENTLY = "changed_concurrently"
     NOT_ON_PROJECT = "not_on_project"
     MISSING_SCOPES = "missing_scopes"
+    ROLE_FORBIDS = "role_forbids"
     VOICE_OFF = "voice_off"
     VOICE_UNAVAILABLE = "voice_unavailable"
     MEETING_LIVE = "meeting_live"
-    ROLE_FORBIDS = "role_forbids"
+    MEETING_ENDED = "meeting_ended"
+    QUESTION_ANSWERED = "question_answered"
+    CHANGED_SINCE = "changed_since"
+    LATER_CHANGE_FIRST = "later_change_first"
+    CARD_GONE = "card_gone"
+    ASSIGNEE_GONE = "assignee_gone"
 
 
 class AppError(Exception):

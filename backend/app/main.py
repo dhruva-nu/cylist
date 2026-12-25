@@ -53,9 +53,11 @@ from app.services import agent_prompts, agent_reports, blobs, consequences
 from app.services.doc_engine import engine_for
 from app.services.docs import CorpusCache
 from app.services.hook_delivery import Courier
+from app.services.meetings import meetings
 from app.services.push.delivery import Pusher
 from app.services.push.fcm import PushSender, sender_for
 from app.services.retention import Retention
+from app.services.voice import sessions as voice_sessions
 from app.services.voice.gateway import voqalize_for
 from app.spa import mount_spa
 from app.storage import LocalBlobStore
@@ -196,7 +198,9 @@ async def _reap_forever(app: FastAPI) -> None:
     """End open rows that have gone quiet and hold no socket.
 
     Also closes the prompts nothing else will — see
-    :func:`app.services.agent_prompts.sweep`.
+    :func:`app.services.agent_prompts.sweep` — and stops the meetings nobody is
+    looking after: :func:`app.services.meetings.meetings.pause_overdue` and
+    :func:`app.services.meetings.meetings.end_forgotten`.
 
     The backstop for a client that reports over HTTP and then dies, and for a
     session whose socket went down with its process: a socket closing says so
@@ -228,6 +232,15 @@ async def _reap_forever(app: FastAPI) -> None:
                 # Questions and permissions whose time ran out with nobody
                 # looking, and questions whose tool is no longer polling.
                 await agent_prompts.sweep(session)
+            # Voice sessions nobody is holding, which pauses the meetings heard
+            # through them. The worker sweeps too, unless it is what died.
+            async with app.state.database.session() as session:
+                await voice_sessions.sweep_lost(session)
+            # Meetings a dead process left live, and ones somebody paused and walked
+            # away from. After the lease has been let go of, because each is a
+            # transaction of its own: another process doing the same finds it done.
+            await meetings.pause_overdue(app.state.database)
+            await meetings.end_forgotten(app.state.database)
             # After a pass that did the work, not one that found the lease
             # taken: the timestamp is for noticing that reaping has stopped.
             prometheus: Prometheus | None = app.state.prometheus

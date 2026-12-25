@@ -44,6 +44,15 @@ export const queryKeys = {
   agentFeed: (taskId: string) => ['agent-feed', taskId],
   /** Every card's agent feed. */
   allAgentFeeds: ['agent-feed'],
+  /** A project's meetings, newest first. */
+  meetings: (projectKey: string) => ['meetings', projectKey],
+  /**
+   * One meeting. A prefix of everything read under it — its lines, changes and
+   * questions — so invalidating it refreshes all that is showing.
+   */
+  meeting: (meetingId: string) => ['meeting', meetingId],
+  /** Every meeting, whichever project it is on. */
+  allMeetings: ['meeting'],
   /** A day's plan. The project's plans share the two-part prefix `todayPlans`. */
   todayPlan: (projectKey: string, day: string) => ['today', projectKey, day],
   /** Every day of the project's plans. */

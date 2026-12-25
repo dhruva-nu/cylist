@@ -28,6 +28,7 @@ from app.core.clock import now
 from app.db import Database
 from app.models.voice import VoiceEndReason, VoiceKind
 from app.services.voice import sessions
+from app.services.voice.gateway import LONGEST_SESSION
 from app.services.voice.sessions import Call
 
 logger = logging.getLogger(__name__)
@@ -38,8 +39,7 @@ moment somebody ended it from another tab."""
 
 SWEEP_EVERY = timedelta(seconds=60)
 
-LIMIT = timedelta(minutes=60)
-"""The longest Voqalize lets a session run."""
+LIMIT = LONGEST_SESSION
 
 LIMIT_MARGIN = timedelta(seconds=10)
 """How far short of :data:`LIMIT` we end it, so that the call is ended by us,

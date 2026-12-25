@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import math
 from collections.abc import Mapping
+from datetime import timedelta
 from enum import StrEnum
 from typing import Any
 from urllib.parse import urlsplit
@@ -34,6 +35,10 @@ CONNECT_URL = f"{VOQALIZE_ORIGIN}/api/v1/sessions.connect"
 TIMEOUT_SECONDS = 10.0
 """Longer than a session ever takes to open (well under one second), and short
 enough that somebody watching "Connecting" is told rather than left there."""
+
+LONGEST_SESSION = timedelta(hours=1)
+"""The longest Voqalize lets a session run, and so the longest anything here can
+count on being heard for without being started again."""
 
 BOARD_IDLE_MS = 120_000
 """How long nobody speaks before board voice is told so, and ends."""

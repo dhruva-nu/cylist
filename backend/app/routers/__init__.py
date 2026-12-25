@@ -21,6 +21,7 @@ from app.routers import (
     health,
     hooks,
     images,
+    meetings,
     people,
     permissions,
     projects,
@@ -60,6 +61,8 @@ api_router.include_router(templates.router)
 api_router.include_router(hooks.router)
 api_router.include_router(tasks.router)
 api_router.include_router(images.router)
+# After `tasks`, whose cards a meeting's changes are written to.
+api_router.include_router(meetings.router)
 # After `tasks`, whose cards a goal's page lists and whose `_read` it borrows.
 api_router.include_router(goals.router)
 # After `tasks` too, for the same `resolved_task` every task path shares.

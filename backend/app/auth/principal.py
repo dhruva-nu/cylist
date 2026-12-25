@@ -2,12 +2,44 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal, Self
 from uuid import UUID
 
 from app.auth.scopes import Scope, parse_scopes
 from app.models.activity import Channel
 from app.models.api_token import ApiToken, TokenKind
+
+
+@dataclass(frozen=True, slots=True)
+class Via:
+    """How somebody made a change, when it was not by pressing something.
+
+    A person who says "yes" to a voice question, or is in a meeting Cylist is
+    listening to, changes a card as themselves: the trail names them and checks
+    are made against their role. What the trail also has to say is that nobody
+    typed it, so a reader who is surprised by it knows where to look.
+    """
+
+    kind: Literal["voice", "meeting"]
+    meeting_id: UUID | None = None
+    title: str | None = None
+    """The meeting's name as it was at the time, for the sentence."""
+
+    def recorded(self) -> dict[str, str]:
+        """As the activity trail keeps it, under ``via`` in the payload."""
+        if self.kind == "voice":
+            return {"kind": self.kind}
+        return {"kind": self.kind, "meeting_id": str(self.meeting_id), "title": self.title or ""}
+
+
+BY_VOICE = Via(kind="voice")
+"""Said to the board rather than pressed on it."""
+
+
+def in_meeting(meeting_id: UUID, title: str) -> Via:
+    """Something a meeting did, or that somebody did to what a meeting did."""
+    return Via(kind="meeting", meeting_id=meeting_id, title=title)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +80,14 @@ class Principal:
     label: str
     scopes: frozenset[Scope]
     channel: Channel
+
+    via: Via | None = None
+    """Set where a change is made by voice or by a meeting — see :class:`Via`.
+    It says how, never who, and grants nothing."""
+
+    def by_way_of(self, via: Via) -> Self:
+        """The same caller, with everything they do from here on recorded as ``via``."""
+        return replace(self, via=via)
 
     def has(self, scope: Scope) -> bool:
         return scope in self.scopes

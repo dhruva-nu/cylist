@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response, status
+from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.voice_deps import voqalize
 from app.auth.dependencies import require
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
@@ -29,12 +30,6 @@ from app.services.voice import sessions
 from app.services.voice.gateway import Voqalize
 
 router = APIRouter(prefix="/voice", tags=["voice"])
-
-
-def voqalize(request: Request) -> Voqalize | None:
-    """The way to Voqalize, or None where voice is off."""
-    gateway: Voqalize | None = request.app.state.voqalize
-    return gateway
 
 
 @router.get("", response_model=VoiceStatus, summary="Is there voice, and am I in a session?")

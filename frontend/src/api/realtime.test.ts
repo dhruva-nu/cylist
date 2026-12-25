@@ -71,6 +71,12 @@ describe('parseEvent', () => {
     )
   })
 
+  it("reads a meeting's doorbell, which names the meeting and says nothing of the words", () => {
+    expect(
+      parseEvent('{"type":"meeting.changed","meeting_id":"m-1","at":"2026-10-12T14:31:02Z"}'),
+    ).toEqual({ type: 'meeting.changed', meeting_id: 'm-1', at: '2026-10-12T14:31:02Z' })
+  })
+
   it('ignores a feed doorbell that does not say which card', () => {
     expect(parseEvent('{"type":"agent.feed"}')).toBeNull()
     expect(parseEvent('{"type":"agent.feed","task_id":""}')).toBeNull()
@@ -123,6 +129,7 @@ describe('the frames the server sends', () => {
     ['no type', '{"at":"now"}'],
     ['an unknown type', '{"type":"board.exploded"}'],
     ['a feed doorbell for no card', '{"type":"agent.feed","at":"now"}'],
+    ['a meeting that is not named', '{"type":"meeting.changed","at":"now"}'],
   ])('drops a frame that is %s', (_name, data) => {
     expect(parseEvent(data)).toBeNull()
   })
