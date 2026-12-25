@@ -42,6 +42,7 @@ class EntityType(StrEnum):
     GOAL = "goal"
     HOOK = "hook"
     ITEM = "item"
+    MEETING = "meeting"
     PERSON = "person"
     PROJECT = "project"
     ROLE = "role"
@@ -108,6 +109,10 @@ class Verb(StrEnum):
     ITEM_UPDATED = "item.updated"
 
     LINK_ADDED = "link.added"
+
+    MEETING_DELETED = "meeting.deleted"
+    MEETING_ENDED = "meeting.ended"
+    MEETING_STARTED = "meeting.started"
 
     MEMBER_ROLE_SET = "member.role_set"
 
