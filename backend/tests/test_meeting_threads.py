@@ -358,6 +358,49 @@ class TestRefused:
         assert (await room.questions())[0]["status"] == "open"
 
 
+class TestOnlyWhatStandsSettles:
+    """A line that goes on may name a question it did not name before. If what it led
+    to is closed itself, or undone, closing the question with it would leave the thing
+    asked by nobody and on no card."""
+
+    async def test_two_questions_do_not_close_each_other(self, room: Room) -> None:
+        await room.say("Someone should test it.", OwnerQuestion(title="Test it"), turn="1")
+        [first] = await room.questions()
+        await room.say("Or try it.", settling(OwnerQuestion(title="Try it"), first), turn="2")
+        second = (await room.questions())[-1]
+
+        await room.say(
+            "Someone should test it now.",
+            settling(OwnerQuestion(title="Test it"), second),
+            turn="1",
+        )
+
+        assert [q["status"] for q in await room.questions()] == ["settled", "open"]
+
+    async def test_a_question_left_out_does_not(self, room: Room) -> None:
+        await room.say("Someone should test it.", OwnerQuestion(title="Test it"), turn="1")
+        [first] = await room.questions()
+        await room.say("Or try it.", OwnerQuestion(title="Try it"), turn="2")
+        await room.answer((await room.questions())[-1], choice="leave_out")
+
+        await room.say("Or try it out.", settling(OwnerQuestion(title="Try it"), first), turn="2")
+
+        assert [q["status"] for q in await room.questions()] == ["open", "left_out"]
+
+    async def test_nor_a_change_somebody_has_undone(self, room: Room) -> None:
+        await room.say("Someone should test it.", OwnerQuestion(title="Test it"), turn="1")
+        [first] = await room.questions()
+        await room.say("Rahul will.", new_card("Test it", room.rahul), turn="2")
+        await room.undo((await room.changes())[0])
+
+        await room.say(
+            "Rahul will do that.", settling(new_card("Test it", room.rahul), first), turn="2"
+        )
+
+        [question] = await room.questions()
+        assert question["status"] == "open"
+
+
 class TestLookingBack:
     async def test_the_last_lines_with_what_they_led_to_and_what_is_still_open(
         self, room: Room
@@ -380,11 +423,25 @@ class TestLookingBack:
             "Coffee?",
         ]
         assert [change.task_reference for change in back.changes] == [ref]
-        # Every open one however old, and what became of those the lines asked.
+        # An open one however old, and what became of those the lines asked.
         assert [(str(asked.id), asked.status.value) for asked in back.questions] == [
             (first["id"], "open"),
             (second["id"], "left_out"),
         ]
+
+    async def test_only_the_newest_open_questions(self, room: Room) -> None:
+        """What a reader is given cannot grow with the length of the meeting."""
+        for number in range(hearing.MAX_OPEN_QUESTIONS + 2):
+            await room.say(f"Someone should do {number}.", OwnerQuestion(title=f"Task {number}"))
+        await room.say("Coffee?")
+
+        async with room.database.session() as session:
+            principal = await acting_as(room.started_by)(session)
+            back = await hearing.look_back(session, principal, room.meeting_id, lines=1)
+
+        titles = [question.title for question in back.questions]
+        assert titles == [f"Task {n}" for n in range(2, hearing.MAX_OPEN_QUESTIONS + 2)]
+        assert set(back.asked) == {question.id for question in back.questions}
 
     async def test_not_for_somebody_who_is_no_longer_on_the_project(self, room: Room) -> None:
         hers = await room.run_by_the_member("Aditi's sync")

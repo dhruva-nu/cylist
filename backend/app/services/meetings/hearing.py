@@ -65,6 +65,7 @@ from app.services.commands.meetings import (
     Outcome,
     OwnerQuestion,
     Part,
+    Question,
 )
 from app.services.meetings import changes, lines, meetings, questions, writing
 from app.services.meetings.changes import Origin
@@ -135,6 +136,11 @@ async def mark_not_checked(session: AsyncSession, line_id: UUID, revision: int) 
     await _mark(session, line_id, revision, LineState.NOT_CHECKED)
 
 
+MAX_OPEN_QUESTIONS = 20
+"""How many open questions a line is read beside. Nobody answers one from an hour
+ago in passing, and what a reader is given has to stay small."""
+
+
 @dataclass(frozen=True)
 class Lately:
     """The last of a meeting, for reading what is said next beside it."""
@@ -144,8 +150,10 @@ class Lately:
     changes: list[MeetingChangeRead]
     """What those lines led to, what somebody has undone included."""
     questions: list[MeetingQuestionRead]
-    """Every one still open, however long ago it was asked, and whatever became of
-    the ones these lines asked or settled."""
+    """The newest still open, however long ago they were asked, and whatever became
+    of the ones these lines asked or settled."""
+    asked: dict[UUID, Question]
+    """What each of those questions would do, by its id, for an answer to be made of."""
 
 
 async def look_back(
@@ -178,22 +186,33 @@ async def look_back(
         .where(MeetingChange.line_id.in_(ids))
         .order_by(MeetingChange.heard_ms, MeetingChange.id)
     )
+    still_open = (
+        select(MeetingQuestion.id)
+        .where(
+            MeetingQuestion.meeting_id == meeting.id,
+            MeetingQuestion.status == QuestionStatus.OPEN,
+        )
+        .order_by(MeetingQuestion.heard_ms.desc(), MeetingQuestion.id.desc())
+        .limit(MAX_OPEN_QUESTIONS)
+    )
     asked = await session.scalars(
         select(MeetingQuestion)
         .where(
             MeetingQuestion.meeting_id == meeting.id,
             or_(
-                MeetingQuestion.status == QuestionStatus.OPEN,
+                MeetingQuestion.id.in_(still_open.scalar_subquery()),
                 MeetingQuestion.line_id.in_(ids),
                 MeetingQuestion.settled_line_id.in_(ids),
             ),
         )
         .order_by(MeetingQuestion.heard_ms, MeetingQuestion.id)
     )
+    questions_found = list(asked)
     return Lately(
         lines=[MeetingLineRead.model_validate(line) for line in heard],
         changes=await changes.read_all(session, list(done)),
-        questions=await questions.read_all(session, meeting, list(asked)),
+        questions=await questions.read_all(session, meeting, questions_found),
+        asked={row.id: questions.asked_in(row.asks) for row in questions_found},
     )
 
 
@@ -470,9 +489,11 @@ async def _settle_again(
         elif (
             outcome is not None
             and outcome.settles is not None
-            and not (isinstance(row, MeetingChange) and row.status is ChangeStatus.NOT_CHANGED)
+            and row.status in (ChangeStatus.APPLIED, QuestionStatus.OPEN)
         ):
-            # What it settles was only noticed with the rest of the sentence.
+            # What it settles was only noticed with the rest of the sentence. Only by
+            # something that stands: a question closed by one that is closed itself, or
+            # by a change somebody has undone, would be asked by nobody any more.
             late = await questions.find(session, meeting, outcome.settles)
             if late is not None and late.status is QuestionStatus.OPEN:
                 await questions.settle(session, late, line, row)

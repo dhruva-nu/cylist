@@ -168,8 +168,9 @@ class _Outcome(_Heard):
     def asked(self) -> dict[str, Any]:
         """What to keep of this. Not the quote, which is somebody's words: those are
         kept in the line alone, so that deleting it deletes them. And not what it
-        settles, which is no part of what was said: the next reading of the same
-        words finds that question closed, and has no reason to name it again."""
+        settles, which is no part of what was said. So whoever reads a line again
+        because it has grown must name the question again, although it is closed by
+        then: if what settled it is replaced and nothing names it, it is open again."""
         return self.model_dump(mode="json", exclude={"quote", "settles"})
 
 
