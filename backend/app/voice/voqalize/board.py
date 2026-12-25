@@ -51,6 +51,7 @@ from app.voice.board.pacing import Begin, End, Pacer, Say, Step
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
 from app.voice.board.turn import PATIENCE, StillReadingError
 from app.voice.calls import CallOverError, OpenCall
+from app.voice.failures import described
 from app.voice.gemini.client import least_thinking
 from app.voice.voqalize.silence import silence
 
@@ -185,10 +186,10 @@ class BoardBrain(GeminiBrain):
         self.session.dispatch(Look(target=subject.target, label=subject.label))
 
     def _show(self, answer: Answer | Opening) -> None:
-        """Bring up what is being talked about, unless that would lose something
-        typed. An answer can be heard without it."""
+        """Bring up what is being talked about, if it may be. An answer can be
+        heard without it."""
         screen = answer.screen
-        if screen is not None and not self._desk.page.form_open:
+        if screen is not None and self._may_show(answer):
             self.session.dispatch(
                 Open(
                     kind=screen.kind,
@@ -199,6 +200,12 @@ class BoardBrain(GeminiBrain):
                     status=screen.status,
                 )
             )
+
+    def _may_show(self, answer: Answer | Opening) -> bool:
+        """Whether it can be opened without losing what somebody is typing. A
+        card opens over whatever is there; anything else takes its place."""
+        screen = answer.screen
+        return not self._desk.page.form_open or (screen is not None and screen.kind == "card")
 
     # --- The turn --------------------------------------------------------------
 
@@ -218,14 +225,13 @@ class BoardBrain(GeminiBrain):
                     spoke = True
                     yield event
         except Exception as error:
-            # The model's failure, or ours. Its words could hold a card's, so
-            # only its kind is logged.
+            # The model's failure, or ours.
             logger.warning(
                 "A board voice turn failed",
                 extra={
                     "context": {
                         "voice_session_id": str(self._call.id),
-                        "error": type(error).__name__,
+                        "error": described(error),
                         "code": getattr(error, "code", None),
                     }
                 },
@@ -256,7 +262,8 @@ class BoardBrain(GeminiBrain):
             return "I can't find that.", False
         except (TimeoutError, CallOverError):
             return COULD_NOT, False
-        if self._desk.page.form_open:
+        if not self._may_show(opening):
+            self._call.line.notice("form_open")
             return FORM_OPEN, False
         if opening.subject is not None:
             self._pacer.spotter.know([opening.subject])

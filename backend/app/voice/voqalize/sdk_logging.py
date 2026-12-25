@@ -13,10 +13,11 @@ not parse quotes the message — it says where the line came from, and no more.
 from __future__ import annotations
 
 import logging
-import traceback
 from typing import TYPE_CHECKING
 
 from loguru import logger as loguru_logger
+
+from app.voice.failures import located
 
 if TYPE_CHECKING:
     from loguru import Message, Record
@@ -44,7 +45,7 @@ def forward_sdk_logs() -> None:
     loguru_logger.add(_forward, level="DEBUG", format="{message}", backtrace=False, diagnose=False)
     # At DEBUG these print whole messages, handshake headers and the key in
     # them included, so they are never let that low.
-    for chatty in ("websockets", "google_genai", "httpcore"):
+    for chatty in ("websockets", "google_genai", "httpcore", "httpcore2", "httpx2"):
         logging.getLogger(chatty).setLevel(logging.INFO)
 
 
@@ -73,6 +74,4 @@ def _raised(record: Record) -> str:
     exception = record["exception"]
     if exception is None or exception.type is None:
         return "unknown"
-    name = exception.type.__name__
-    frames = traceback.extract_tb(exception.traceback)
-    return f"{name} at {frames[-1].filename}:{frames[-1].lineno}" if frames else name
+    return located(exception.type, exception.traceback)

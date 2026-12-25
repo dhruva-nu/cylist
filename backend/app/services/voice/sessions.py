@@ -10,9 +10,9 @@ being listened to, so anything else is refused until it is paused or ended.
 
 **A row is only live while somebody vouches for it.** The worker stamps
 ``seen_at`` on the calls it holds. A row nobody has stamped for
-:data:`LOST_AFTER` is a page that never connected or a worker that died, and
-must not lock its person out of voice — so it does not count here, whether or
-not the sweep has ended it yet.
+:data:`~app.services.voice.liveness.LOST_AFTER` is a page that never connected
+or a worker that died, and must not lock its person out of voice — so it does
+not count here, whether or not the sweep has ended it yet.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import ColumnElement, and_, exists, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload
 
@@ -44,18 +44,20 @@ from app.db import Database
 from app.models.activity import Channel
 from app.models.api_token import ApiToken
 from app.models.person import Person
+from app.models.project import ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceProposal, VoiceSession
 from app.services.voice import proposals
 from app.services.voice.gateway import VoiceUnavailableError, Voqalize
+from app.services.voice.liveness import unvouched
 
 logger = logging.getLogger(__name__)
 
 STAMP_EVERY = timedelta(seconds=15)
 """How often the worker vouches for the calls it holds."""
 
-LOST_AFTER = timedelta(seconds=60)
-"""How long an open row goes unvouched for before it stops counting. Also what
-a page has to connect in, which takes a second or two when it works."""
+FINISH_WITHIN = timedelta(seconds=15)
+"""How long after a meeting's session ends the worker may still write down
+what it heard before the end."""
 
 type MeetingTitle = Callable[[AsyncSession, UUID], Awaitable[str | None]]
 """Reads a meeting's title. Handed in, because meetings are another part of
@@ -173,7 +175,7 @@ async def _make_way(session: AsyncSession, person_id: UUID, title_of: MeetingTit
         select(Person.id).where(Person.id == person_id).with_for_update(key_share=True)
     )
     mine = VoiceSession.person_id == person_id
-    await _end(session, mine, _unvouched(now()), reason=VoiceEndReason.LOST)
+    await _end(session, mine, unvouched(now()), reason=VoiceEndReason.LOST)
     meeting = await session.scalar(
         select(VoiceSession).where(
             mine, VoiceSession.ended_at.is_(None), VoiceSession.kind == VoiceKind.MEETING
@@ -201,7 +203,7 @@ async def live_for(
         select(VoiceSession).where(
             VoiceSession.person_id == principal.person_id,
             VoiceSession.ended_at.is_(None),
-            ~_unvouched(now()),
+            ~unvouched(now()),
         )
     )
     if voice_session is None:
@@ -282,14 +284,48 @@ async def principal_for(session: AsyncSession, voice_session_id: UUID) -> Princi
     sign-out or an archived account is felt by the very next thing it tries.
     Its scopes are those it started with, less any the credential has lost.
     """
+    return await _acting(session, voice_session_id, VoiceSession.ended_at.is_(None))
+
+
+async def principal_to_finish(session: AsyncSession, voice_session_id: UUID) -> Principal | None:
+    """Who a meeting's session writes down what it already heard as, or None.
+
+    :func:`principal_for`, and for :data:`FINISH_WITHIN` more once the session
+    has ended: somebody said it while the meeting was listening, and pausing
+    must not lose it. Leaving is another matter. Signing out, or being taken
+    off the project, stops this as it stops everything else, and board voice
+    never has it, since nothing it was still doing had been agreed to.
+    """
+    moment = now()
+    return await _acting(
+        session,
+        voice_session_id,
+        VoiceSession.kind == VoiceKind.MEETING,
+        or_(
+            VoiceSession.ended_at.is_(None),
+            and_(
+                VoiceSession.ended_at > moment - FINISH_WITHIN,
+                VoiceSession.end_reason != VoiceEndReason.SIGNED_OUT,
+            ),
+        ),
+        exists().where(
+            ProjectMember.project_id == VoiceSession.project_id,
+            ProjectMember.person_id == VoiceSession.person_id,
+        ),
+    )
+
+
+async def _acting(
+    session: AsyncSession, voice_session_id: UUID, *conditions: ColumnElement[bool]
+) -> Principal | None:
     found = (
         await session.execute(
             select(VoiceSession, ApiToken)
             .join(ApiToken, ApiToken.id == VoiceSession.token_id)
             .where(
                 VoiceSession.id == voice_session_id,
-                VoiceSession.ended_at.is_(None),
                 _credential_is_good(now()),
+                *conditions,
             )
             .options(joinedload(ApiToken.person))
         )
@@ -340,9 +376,24 @@ async def finish(session: AsyncSession, voice_session_id: UUID, reason: VoiceEnd
     await _end(session, VoiceSession.id == voice_session_id, reason=reason)
 
 
+async def never_opened(
+    session: AsyncSession, voice_session_id: UUID, voqalize_session_id: str
+) -> None:
+    """Record that a call could not be answered, if it was this session's call.
+
+    Both ids, as :func:`answer` asks: naming a session gives no say in it.
+    """
+    await _end(
+        session,
+        VoiceSession.id == voice_session_id,
+        VoiceSession.voqalize_session_id == voqalize_session_id,
+        reason=VoiceEndReason.FAILED,
+    )
+
+
 async def sweep_lost(session: AsyncSession) -> int:
     """End every row nobody has vouched for lately."""
-    return len(await _end(session, _unvouched(now()), reason=VoiceEndReason.LOST))
+    return len(await _end(session, unvouched(now()), reason=VoiceEndReason.LOST))
 
 
 # --- Shared -----------------------------------------------------------------
@@ -374,11 +425,6 @@ async def _end(
             },
         )
     return ended
-
-
-def _unvouched(moment: datetime) -> ColumnElement[bool]:
-    last_word = func.coalesce(VoiceSession.seen_at, VoiceSession.started_at)
-    return last_word < moment - LOST_AFTER
 
 
 def _credential_is_good(moment: datetime) -> ColumnElement[bool]:

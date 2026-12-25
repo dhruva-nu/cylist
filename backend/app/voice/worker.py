@@ -7,7 +7,9 @@ something Voqalize says.
 
 Exits 1 when the relay turns the key away or it has no keys to run with, which
 is for a person to fix; a dropped connection it re-dials by itself. On SIGTERM
-it takes no more calls, ends the ones it has, telling each page why, and goes.
+it takes no more calls, ends the ones it has, telling each page why, writes
+down what its meetings had already heard, and goes: within twenty seconds or
+so, which is what the Deployment's grace period is set from.
 
 It proves it is alive by touching :data:`HEARTBEAT_FILE`, from the same event
 loop the calls run on, so a worker stuck in one of them looks as dead as it is.
@@ -94,20 +96,22 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
     logger.info("Voice worker started", extra={"context": {"model": settings.voice_model}})
     try:
         await asyncio.wait({relay, stopping}, return_when=asyncio.FIRST_COMPLETED)
-        if relay.done():
+        cut_off = relay.done()
+        if cut_off:
             _log_relay_end(relay)
-            return 1
-        held = len(calls)
+        goodbye = GOODBYE_SECONDS if len(calls) and not cut_off else 0.0
         await calls.stop()
-        if held:
-            await asyncio.sleep(GOODBYE_SECONDS)
-        return 0
+        # Before anything is torn down: what is written here is told to the
+        # boards over the bus.
+        await asyncio.gather(asyncio.sleep(goodbye), calls.finished())
+        return 1 if cut_off else 0
     finally:
         for task in (relay, stopping, *background):
             task.cancel()
-        # The relay's cancellation closes every call still open, which writes
-        # to the database, so the pool goes last.
+        # The relay's cancellation closes any call that slipped in meanwhile,
+        # which writes to the database, so the pool goes last.
         await asyncio.gather(relay, stopping, *background, return_exceptions=True)
+        await calls.finished()
         await database.dispose()
         HEARTBEAT_FILE.unlink(missing_ok=True)
         logger.info("Voice worker stopped")

@@ -270,11 +270,15 @@ class TestOpening:
     async def test_unsaved_text_wins(self, board: Board, worker: OnBoard) -> None:
         async with worker.on(board.me) as voice:
             await voice.shows(form_open=True)
-            assert await voice.ask("Open one", [Call("open_card", {"card": "1"})]) == FORM_OPEN
+            assert await voice.ask("Go to Today", [Call("open_today", {})]) == FORM_OPEN
             assert voice.told("open") == []
+            assert {"code": "form_open"} in voice.told("notice")
             # A question can be answered without moving anything.
-            await voice.ask("Is one blocked?", [Call("read_card", {"card": "1"})], ["It is."])
+            await voice.ask("What's blocked?", [Call("list_blocked", {})], ["One is."])
             assert voice.told("open") == []
+            # A card opens over the form, and takes nothing with it.
+            await voice.ask("Open one", [Call("open_card", {"card": "1"})])
+            assert [told["ref"] for told in voice.told("open")] == ["CYL-1"]
 
 
 class TestWhatThisMeans:

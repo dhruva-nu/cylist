@@ -36,6 +36,7 @@ from app.models.voice import (
     VoiceProposalStatus,
     VoiceSession,
 )
+from app.services.voice.liveness import unvouched
 
 type Applier = Callable[[AsyncSession, Principal, VoiceProposal], Awaitable[bool]]
 """Makes the change as this person, in this transaction, and says whether it
@@ -222,12 +223,13 @@ async def drop_waiting(
 
 def _belongs_to(principal: Principal, *, live: bool) -> ColumnElement[bool]:
     """That the change was read back to this person — and, with ``live``, in a
-    session that is still going."""
+    session that is still going. One whose worker has died is not, though the
+    sweep may take a minute more to say so."""
     owned = exists().where(
         VoiceSession.id == VoiceProposal.voice_session_id,
         VoiceSession.person_id == principal.person_id,
     )
-    return owned.where(VoiceSession.ended_at.is_(None)) if live else owned
+    return owned.where(VoiceSession.ended_at.is_(None), ~unvouched(now())) if live else owned
 
 
 async def _not_claimed(session: AsyncSession, principal: Principal, proposal_id: UUID) -> Decision:
@@ -244,5 +246,8 @@ async def _not_claimed(session: AsyncSession, principal: Principal, proposal_id:
     if status is None:
         raise NotFoundError("No change of yours is waiting with that id.")
     if status is VoiceProposalStatus.WAITING:
+        lost = ~_belongs_to(principal, live=True)
+        if await drop_waiting(session, VoiceProposal.id == proposal_id, lost):
+            return Decision(Outcome.ALREADY_DECIDED, VoiceProposalStatus.CANCELLED)
         return Decision(Outcome.TOO_SOON, status)
     return Decision(Outcome.ALREADY_DECIDED, status)
