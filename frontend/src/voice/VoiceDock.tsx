@@ -13,7 +13,7 @@ import { Button, MicIcon, StopIcon } from '../components/ui'
 import { useVoiceState } from './context'
 import type { VoiceController, VoiceState, VoiceTrouble } from './controller'
 import { PHASE_LABELS, PHASE_LINES, failureLabel } from './copy'
-import type { VoicePhase } from './session'
+import { levelOf, type VoicePhase } from './session'
 import { VoiceBars } from './VoiceBars'
 import styles from './VoiceDock.module.css'
 
@@ -146,14 +146,11 @@ function LiveBubble({
   phase: Exclude<VoicePhase, 'idle'>
   controller: VoiceController
 }) {
-  const level = () =>
-    phase === 'speaking' ? controller.session.outputLevel() : controller.session.inputLevel()
-
   return (
     <div className={styles.bubble}>
       <div className={styles.head}>
         <span className={styles.label}>{PHASE_LABELS[phase]}</span>
-        <VoiceBars phase={phase} level={level} />
+        <VoiceBars phase={phase} level={() => levelOf(controller.session, phase)} />
       </div>
       <p className={styles.line} data-notice={state.notice ? '' : undefined}>
         <span>{liveLine(state, phase)}</span>

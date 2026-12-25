@@ -5,7 +5,13 @@
  * scroll.
  *
  * Dialogs nest. A card opened from the day report is one over the other, and
- * only the innermost of them answers the keyboard — see `stack` below.
+ * only the innermost of them answers the keyboard. Each one listens on the
+ * document rather than on its own panel, because a focus trap has to see the
+ * Tab that would take focus out of it — and a listener on the document is a
+ * listener every other open dialog also has. Left alone, Escape closed the
+ * whole stack at once, and the outer trap kept hauling Tab back out of the
+ * inner dialog it knows nothing about. So a dialog acts on a key only while it
+ * is the last one on the stack: see `modalStack`.
  *
  * The voice controls, where they are drawn, are one more stop on that cycle:
  * see `modalCompanion`.
@@ -17,25 +23,10 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { modalCompanion, useModalCompanion } from './modalCompanion'
 import { SCRIM_ATTRIBUTE, syncInert } from './modalInert'
+import { DialogContext, enterStack, innermostDialog } from './modalStack'
 import { Overlay } from './Overlay'
 import { Button } from './ui'
 import styles from './Modal.module.css'
-
-/**
- * Every dialog currently open, innermost last.
- *
- * Each one listens on the document rather than on its own panel, because a
- * focus trap has to see the Tab that would take focus out of it — and a
- * listener on the document is a listener every other open dialog also has.
- * Left alone, Escape closed the whole stack at once, and the outer trap kept
- * hauling Tab back out of the inner dialog it knows nothing about. So a
- * dialog acts on a key only while it is the last one on this list.
- *
- * Membership is kept by an effect with no dependencies, so a dialog holds its
- * place across its parent's re-renders rather than being popped and pushed
- * back on top of whatever it had opened.
- */
-const stack: symbol[] = []
 
 const FOCUSABLE = [
   'a[href]',
@@ -127,8 +118,10 @@ export function Modal({
    * its own effect for exactly that reason.
    */
   useEffect(() => {
-    const token = stackToken.current
-    stack.push(token)
+    // Held for as long as the dialog is up, so it keeps its place across its
+    // parent's re-renders rather than being popped and pushed back on top of
+    // whatever it had opened.
+    const leaveStack = enterStack(stackToken.current)
 
     opener.current = document.activeElement
     const { overflow } = document.body.style
@@ -144,8 +137,7 @@ export function Modal({
     syncInert()
 
     return () => {
-      const position = stack.lastIndexOf(token)
-      if (position !== -1) stack.splice(position, 1)
+      leaveStack()
       // An outer dialog set this to `hidden` before this one did, so what is
       // put back here is `hidden` too, and the page stays still until the last
       // dialog goes.
@@ -166,7 +158,7 @@ export function Modal({
       // Only the innermost dialog answers. Anything further out is behind this
       // one and behind its scrim, and a key it acted on would be a key the
       // reader aimed at something else.
-      if (stack.at(-1) !== token) return
+      if (innermostDialog() !== token) return
 
       if (event.key === 'Escape') {
         onClose()
@@ -228,8 +220,10 @@ export function Modal({
               </Button>
             </div>
           </div>
-          {children}
-          <div className={styles.footer}>{footer}</div>
+          <DialogContext.Provider value={stackToken.current}>
+            {children}
+            <div className={styles.footer}>{footer}</div>
+          </DialogContext.Provider>
         </div>
       </div>
     </Overlay>

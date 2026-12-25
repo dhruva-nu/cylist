@@ -52,7 +52,8 @@ export type Unsubscribe = () => void
 export interface VoiceSession {
   /**
    * Begin. Returns at once and never throws: what comes of it arrives in the
-   * snapshot, as a phase or as a failure, so there is one place to look.
+   * snapshot, as a phase or as a failure, so there is one place to look. The
+   * snapshot says `connecting` before this returns.
    */
   start(): void
   /** End, and release the microphone. The snapshot says `idle` before this returns. */
@@ -64,9 +65,18 @@ export interface VoiceSession {
   inputLevel(): number
   /** How loud the voice is this instant, 0 to 1. */
   outputLevel(): number
-  /** Commands from the brain, already through `parseCommand`. */
+  /**
+   * Commands from the brain, already through `parseCommand`. One that belongs
+   * to an earlier run is never delivered, neither after `stop` nor after the
+   * next `start`: the shell could not tell it from a command of this one.
+   */
   onCommand(listener: (command: VoiceCommand) => void): Unsubscribe
   send(message: PageMessage): void
+}
+
+/** How loud whoever has the floor is: the voice while it speaks, the person otherwise. */
+export function levelOf(session: VoiceSession, phase: VoicePhase): number {
+  return phase === 'speaking' ? session.outputLevel() : session.inputLevel()
 }
 
 /** Whether the microphone is live, which is exactly when the edge may be lit. */

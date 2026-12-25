@@ -21,6 +21,7 @@ import {
   failureLine,
   isError,
   outcomeLine,
+  refusedLine,
   settledLine,
 } from './copy'
 import type { VoiceServices } from './services'
@@ -76,8 +77,26 @@ export interface VoiceState {
   change: AskedChange | null
   /** The card the voice has open, over whatever page this is. */
   openCard: string | null
-  /** The cards whose dialogs are up and can show a change to them, once each time. */
+  /** The dialog opened only to ask, because no other in front could show the change. */
+  question: Question | null
+  /** The card whose dialog is in front and can show a change to it, or `NEW_CARD`. */
   hosts: readonly string[]
+}
+
+/** Stands where a card's reference would, for a card that has none yet. */
+export const NEW_CARD = 'new card'
+
+export interface Question {
+  /** The card it is about, or `NEW_CARD`. */
+  about: string
+  /** Changes when it has to be opened afresh, over whatever has covered it. */
+  turn: number
+}
+
+/** What dialog has to be in front for `change` to be seen, or null while nothing does. */
+export function needsShowing(change: AskedChange | null): string | null {
+  if (change === null || change.status === 'saving') return null
+  return change.cardRef ?? NEW_CARD
 }
 
 type OpenListener = (target: OpenTarget) => void
@@ -92,6 +111,11 @@ export class VoiceController {
   readonly #proposals: VoiceServices['proposals']
   readonly #listeners = new Set<() => void>()
   readonly #openListeners = new Set<OpenListener>()
+  /** Changes that were cancelled here and whose answer is not back yet. */
+  readonly #cancelling = new Map<string, AskedChange>()
+  /** Changes that are over and have been said to be: the voice and an answer both say so. */
+  readonly #over = new Set<string>()
+  #turns = 0
   /** A yes given with the button whose answer is not back yet. */
   #confirming: Promise<ProposalOutcome> | null = null
   /** Counts sessions, so that what one of them left behind cannot speak over the next. */
@@ -115,6 +139,7 @@ export class VoiceController {
       tucked: readStored(TUCKED_KEY) !== 'no',
       change: null,
       openCard: null,
+      question: null,
       hosts: [],
     }
   }
@@ -156,6 +181,9 @@ export class VoiceController {
   start(): void {
     if (this.#state.phase !== 'idle') return
     this.#run += 1
+    this.#told = null
+    // What the last session was refused has nothing to do with this one.
+    if (this.#state.change?.status === 'refused') this.#set({ change: null })
     if (this.#state.tucked) this.setTucked(false)
     this.#set({ trouble: null, notice: null, lookup: null, look: null, heard: '' })
     this.session.start()
@@ -163,12 +191,17 @@ export class VoiceController {
 
   stop(): void {
     if (this.#state.phase === 'idle') return
+    const { change } = this.#state
     const dropped = this.#dropWaiting()
-    // The server drops it with the session as well, so a failure here leaves
-    // nothing behind that a yes could still reach.
-    dropped?.catch(() => undefined)
     this.session.stop()
-    announce(dropped ? 'Voice off. Nothing was changed.' : 'Voice off.')
+    announce('Voice off.')
+    if (!dropped || !change) return
+    // A yes said aloud a moment ago may have got there first, so what became
+    // of it is told once it is known rather than assumed.
+    dropped.then(
+      (outcome) => this.#settle(change, outcome),
+      () => this.#settle(change, null),
+    )
   }
 
   setTucked(tucked: boolean): void {
@@ -201,7 +234,9 @@ export class VoiceController {
   // --- The card and the change waiting on it ---------------------------------
 
   openCard(reference: string): void {
-    if (this.#state.openCard !== reference) this.#set({ openCard: reference })
+    const { openCard, question } = this.#state
+    if (openCard === reference || question?.about === reference) return
+    this.#set({ openCard: reference })
   }
 
   /** Close the card the voice opened. Closing over a waiting change drops it. */
@@ -211,7 +246,36 @@ export class VoiceController {
     this.#set({ openCard: null })
   }
 
-  /** Say that a dialog showing `reference` is up, and can show a change to it. */
+  /**
+   * Open a dialog for the change that needs showing, there being none in front
+   * that shows it. One already opened for it is left as it is: it may still be
+   * loading, and says so itself if it is `covered`.
+   */
+  ask(): void {
+    const about = needsShowing(this.#state.change)
+    if (about !== null && this.#state.question?.about !== about) this.#askInFront(about)
+  }
+
+  /** Say that a dialog that could show a change to `reference` is behind another. */
+  covered(reference: string): void {
+    const { change, question, hosts } = this.#state
+    if (needsShowing(change) !== reference || hosts.includes(reference)) return
+    if (question?.about === reference) this.#askInFront(reference)
+  }
+
+  /** Close the dialog that asks. Closing over a waiting change drops it. */
+  closeQuestion(): void {
+    const { question, change } = this.#state
+    if (question !== null && change?.cardRef === question.about) this.cancel()
+    this.#set({ question: null })
+  }
+
+  /** Go on from the dialog that asks to another card. */
+  leaveQuestionFor(reference: string): void {
+    this.#set({ question: null, openCard: reference })
+  }
+
+  /** Say that a dialog showing `reference` is in front, and can show a change to it. */
   host(reference: string): Unsubscribe {
     this.#set({ hosts: [...this.#state.hosts, reference] })
     return () => {
@@ -226,18 +290,25 @@ export class VoiceController {
     this.#set({ change: { ...change, status: 'saving', error: null } })
     const answer = this.#proposals.confirm(change.id)
     this.#confirming = answer
+    const run = this.#run
     answer
       .then(
         (outcome) => {
           this.#sendDecided(change.id)
-          this.#settle(change.id, outcome)
+          this.#settle(change, outcome)
         },
         (error: unknown) => {
-          if (this.#state.change?.id !== change.id) return
+          if (this.#over.has(change.id)) return
+          const retry = mayRetry(error)
+          const current = this.#state.change?.id === change.id
           // A yes that never reached the server can be given again. One that
           // was refused cannot, and nor can one whose session is over.
-          const again = mayRetry(error) && this.#state.phase !== 'idle'
-          this.#set({ change: { ...change, status: again ? 'waiting' : 'refused', error } })
+          if (current && retry && this.#run === run && this.#state.phase !== 'idle') {
+            this.#set({ change: { ...change, status: 'waiting', error } })
+            return
+          }
+          if (current) this.#set({ change: { ...change, status: 'refused', error } })
+          announce(retry ? settledLine(null, change) : refusedLine(error))
         },
       )
       .finally(() => {
@@ -246,27 +317,32 @@ export class VoiceController {
   }
 
   cancel(): void {
-    const { change, phase } = this.#state
+    const { change } = this.#state
     if (!change || change.status === 'saving') return
-    if (change.status === 'refused') {
-      this.#set({ change: null })
-      return
-    }
     this.#set({ change: null })
+    if (change.status === 'refused') return
     const run = this.#run
-    this.#proposals.cancel(change.id).then(
-      (outcome) => {
-        this.#sendDecided(change.id)
-        announce(outcomeLine(change, outcome))
-      },
-      (error: unknown) => {
-        // Still waiting on the server, where a yes would still make it. Hiding
-        // that would be telling the person it is gone when it is not.
-        const superseded = this.#state.change !== null || this.#run !== run
-        if (phase === 'idle' || this.#state.phase === 'idle' || superseded) return
-        this.#set({ change: { ...change, status: 'waiting', error } })
-      },
-    )
+    this.#cancelling.set(change.id, change)
+    this.#proposals
+      .cancel(change.id)
+      .then(
+        (outcome) => {
+          this.#sendDecided(change.id)
+          this.#settle(change, outcome)
+        },
+        (error: unknown) => {
+          // The voice has said how it ended, or something else is asked by now.
+          if (this.#over.has(change.id) || this.#state.change !== null) return
+          if (mayRetry(error) && this.#run === run && this.#state.phase !== 'idle') {
+            // Still waiting on the server, where a yes would still make it.
+            // Hiding that would be saying it is gone when it is not.
+            this.#set({ change: { ...change, status: 'waiting', error } })
+          } else {
+            this.#settle(change, null)
+          }
+        },
+      )
+      .finally(() => this.#cancelling.delete(change.id))
   }
 
   // --- What the session says -------------------------------------------------
@@ -314,7 +390,10 @@ export class VoiceController {
     const finish = (outcome: ProposalOutcome | null) => {
       if (this.#run === run) say(`${line} ${settledLine(outcome, change)}`)
     }
-    settled.then(finish, (error: unknown) => finish(mayRetry(error) ? null : 'cancelled'))
+    // A yes the server refused made nothing. A cancel it refused says nothing
+    // about what a yes said aloud may have done before it.
+    const refused = change?.status === 'saving' ? 'cancelled' : null
+    settled.then(finish, (error: unknown) => finish(mayRetry(error) ? null : refused))
   }
 
   #onCommand(command: VoiceCommand): void {
@@ -326,7 +405,7 @@ export class VoiceController {
         else this.#openListeners.forEach((listener) => listener(command.open))
         return
       case 'look':
-        this.#set({ look: { target: command.target, label: command.label, drawn: true } })
+        this.#look(command.target, command.label)
         return
       case 'clear_look':
         this.#set({ look: null })
@@ -339,7 +418,7 @@ export class VoiceController {
         announce(askingLine(command.proposal))
         return
       case 'proposal_closed':
-        this.#settle(command.proposalId, command.outcome)
+        this.#onClosed(command.proposalId, command.outcome)
         return
       case 'notice': {
         const notice = Object.hasOwn(NOTICES, command.code) ? NOTICES[command.code] : undefined
@@ -350,16 +429,46 @@ export class VoiceController {
     }
   }
 
+  #look(target: string, label: string): void {
+    const { look } = this.#state
+    // Looked at again, it is no more on this page than it was.
+    this.#set({ look: { target, label, drawn: look?.target === target ? look.drawn : true } })
+  }
+
+  /** The brain says a change is over: the one on screen, or one just cancelled. */
+  #onClosed(proposalId: string, outcome: ProposalOutcome): void {
+    const { change } = this.#state
+    const closed = change?.id === proposalId ? change : this.#cancelling.get(proposalId)
+    if (closed) this.#settle(closed, outcome)
+  }
+
   // --- The rest --------------------------------------------------------------
 
-  /** A waiting change is over. Whichever of the button and the voice says so first. */
-  #settle(proposalId: string, outcome: ProposalOutcome): void {
-    const { change, openCard } = this.#state
-    if (change?.id !== proposalId) return
-    // Made: the card goes back where it came from, so the board can be seen.
-    const done = outcome === 'confirmed' && openCard !== null && openCard === change.cardRef
-    this.#set({ change: null, ...(done ? { openCard: null } : {}) })
-    announce(outcomeLine(change, outcome))
+  /**
+   * A change is over. Whichever of the button and the voice says so first is
+   * heard. Null is not knowing how it ended.
+   */
+  #settle(change: AskedChange, outcome: ProposalOutcome | null): void {
+    if (this.#over.has(change.id)) return
+    this.#over.add(change.id)
+    if (this.#state.change?.id === change.id) {
+      this.#set({ change: null })
+      if (outcome === 'confirmed') this.#putAway(change)
+    }
+    announce(outcome === null ? settledLine(null, change) : outcomeLine(change, outcome))
+  }
+
+  /** The card that was open for a change goes, so the board can be seen with it made. */
+  #putAway(change: AskedChange): void {
+    const { question, openCard } = this.#state
+    // Only the one that asked: a card under it may be in the middle of an edit.
+    if (question !== null && question.about === change.cardRef) this.#set({ question: null })
+    else if (openCard !== null && openCard === change.cardRef) this.#set({ openCard: null })
+  }
+
+  #askInFront(about: string): void {
+    this.#turns += 1
+    this.#set({ question: { about, turn: this.#turns } })
   }
 
   /** Take back the change that is waiting, if one is, and say how that went. */

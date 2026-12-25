@@ -10,37 +10,25 @@ import { OpenCard } from '../components/OpenCard'
 import { Overlay } from '../components/Overlay'
 import { NewCardDialog } from './AskedChange'
 import { useVoiceState } from './context'
-import type { VoiceController } from './controller'
+import { NEW_CARD, needsShowing, type VoiceController } from './controller'
 import { LookAt } from './LookAt'
+import { levelOf } from './session'
 import { VoiceDock } from './VoiceDock'
 import { VoiceGlow } from './VoiceGlow'
 
 export function VoiceLayer({ controller }: { controller: VoiceController }) {
-  const { phase, change } = useVoiceState(controller)
+  const { phase } = useVoiceState(controller)
   useContextMessages(controller)
   useVoiceKeys(controller)
 
   return (
     <>
       <Overlay>
-        <VoiceGlow
-          phase={phase}
-          level={() =>
-            phase === 'speaking'
-              ? controller.session.outputLevel()
-              : controller.session.inputLevel()
-          }
-        />
+        <VoiceGlow phase={phase} level={() => levelOf(controller.session, phase)} />
       </Overlay>
       <LookAt controller={controller} />
       <VoiceCard controller={controller} />
-      {change?.kind === 'create_card' ? (
-        <NewCardDialog
-          change={change}
-          onConfirm={() => controller.confirm()}
-          onCancel={() => controller.cancel()}
-        />
-      ) : null}
+      <VoiceQuestion controller={controller} />
       <VoiceDock controller={controller} />
     </>
   )
@@ -83,24 +71,9 @@ function useVoiceKeys(controller: VoiceController): void {
   }, [controller])
 }
 
-/**
- * The card the voice has open.
- *
- * Opened by a command, or because a change to it is waiting and no dialog on
- * screen can show that: the question must not go unseen because the person
- * went to another page, or has the card open in its form.
- */
+/** The card the voice was asked to open. */
 function VoiceCard({ controller }: { controller: VoiceController }) {
-  const { openCard, change, hosts } = useVoiceState(controller)
-  const unseen =
-    change?.status === 'waiting' && change.cardRef !== null && !hosts.includes(change.cardRef)
-      ? change.cardRef
-      : null
-
-  useEffect(() => {
-    if (unseen !== null) controller.openCard(unseen)
-  }, [controller, unseen])
-
+  const { openCard } = useVoiceState(controller)
   if (openCard === null) return null
   return (
     <OpenCard
@@ -108,6 +81,45 @@ function VoiceCard({ controller }: { controller: VoiceController }) {
       reference={openCard}
       onOpen={(reference) => controller.openCard(reference)}
       onClose={() => controller.closeCard()}
+    />
+  )
+}
+
+/**
+ * A dialog of its own for a change that no dialog in front can show.
+ *
+ * A new card always needs one. A change to a card needs one when the card is
+ * not open, or is open in its form, or under something else: the question must
+ * not go unseen, and nor may what the person is in the middle of be taken away
+ * to make room for it. The same goes for being told that it was refused.
+ */
+function VoiceQuestion({ controller }: { controller: VoiceController }) {
+  const { change, question, hosts } = useVoiceState(controller)
+  const about = needsShowing(change)
+  const unseen = about !== null && !hosts.includes(about) ? about : null
+  useEffect(() => {
+    if (unseen !== null) controller.ask()
+  }, [controller, unseen])
+
+  if (question === null) return null
+  if (question.about === NEW_CARD) {
+    if (change?.kind !== 'create_card') return null
+    return (
+      <NewCardDialog
+        key={question.turn}
+        change={change}
+        onConfirm={() => controller.confirm()}
+        onCancel={() => controller.cancel()}
+      />
+    )
+  }
+  return (
+    <OpenCard
+      key={question.turn}
+      projectKey={projectKeyOf(question.about)}
+      reference={question.about}
+      onOpen={(reference) => controller.leaveQuestionFor(reference)}
+      onClose={() => controller.closeQuestion()}
     />
   )
 }

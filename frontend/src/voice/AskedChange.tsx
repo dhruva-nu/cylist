@@ -6,10 +6,12 @@
  * one here.
  */
 
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { Modal, ModalBody } from '../components/Modal'
+import { useDialogPlace } from '../components/modalStack'
 import { Button, ErrorNotice } from '../components/ui'
-import type { AskedChange as Change } from './controller'
+import { VoiceContext } from './context'
+import { NEW_CARD, needsShowing, type AskedChange as Change } from './controller'
 import { SAVING_LABELS, askingLine } from './copy'
 import styles from './AskedChange.module.css'
 
@@ -95,11 +97,32 @@ export function NewCardDialog({
       }
     >
       <ModalBody>
+        <ShowsAsked about={NEW_CARD} change={change} />
         <KeepsFocus on={change.status} />
         <AskedFields change={change} />
       </ModalBody>
     </Modal>
   )
+}
+
+/**
+ * Say, from inside a dialog, that it shows changes to `about`.
+ *
+ * True only while it is in front. A dialog with another over it is inert, and
+ * a question asked there is asked of nobody.
+ */
+export function ShowsAsked({ about, change }: { about: string; change: Change | null }) {
+  const controller = useContext(VoiceContext)
+  const place = useDialogPlace()
+  useEffect(() => {
+    if (place === 'front') return controller?.host(about)
+  }, [controller, about, place])
+
+  const asking = needsShowing(change) === about ? change?.id : undefined
+  useEffect(() => {
+    if (place === 'behind' && asking !== undefined) controller?.covered(about)
+  }, [controller, about, place, asking])
+  return null
 }
 
 /**

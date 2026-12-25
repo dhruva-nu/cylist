@@ -149,6 +149,19 @@ describe('commands', () => {
     expect(voice.state()).toMatchObject({ look: null, lookup: null })
   })
 
+  it('still knows that something is not on this view when it is looked at again', () => {
+    voice.start()
+    session.connect()
+    session.command({ type: 'look', target: 'card:ATL-99', label: 'ATL-99' })
+    voice.setLookDrawn(false)
+
+    session.command({ type: 'look', target: 'card:ATL-99', label: 'ATL-99 · due date' })
+    expect(voice.state().look).toMatchObject({ label: 'ATL-99 · due date', drawn: false })
+
+    session.command({ type: 'look', target: 'card:ATL-41', label: 'ATL-41' })
+    expect(voice.state().look?.drawn).toBe(true)
+  })
+
   it('obeys nothing that arrives with no session on', () => {
     session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } })
     session.command({ type: 'propose', proposal: MOVE })
@@ -292,7 +305,107 @@ describe('a waiting change', () => {
 
     expect(cancel).toHaveBeenCalledWith('p1')
     expect(change()).toBeNull()
-    expect(currentAnnouncement()).toBe('Voice off. Nothing was changed.')
+    expect(currentAnnouncement()).toBe('Voice off.')
+  })
+
+  it.each<[ProposalOutcome, string]>([
+    ['cancelled', 'Nothing was changed.'],
+    ['confirmed', 'ATL-41 moved.'],
+  ])(
+    'says what became of it once that is known, with the session over: %s',
+    async (outcome, line) => {
+      cancel.mockResolvedValue(outcome)
+      asking()
+
+      voice.stop()
+      await settle()
+
+      expect(currentAnnouncement()).toBe(line)
+    },
+  )
+
+  it('does not claim to know what became of it when the session ends and nobody answers', async () => {
+    cancel.mockRejectedValue(offline())
+    asking()
+
+    voice.stop()
+    await settle()
+
+    expect(currentAnnouncement()).toBe('Open ATL-41 to see whether the change was made.')
+  })
+
+  it('stays away when the server refuses to cancel it, which it would every time', async () => {
+    cancel.mockRejectedValue(refusal())
+    asking()
+
+    voice.cancel()
+    await settle()
+
+    expect(change()).toBeNull()
+    expect(currentAnnouncement()).toBe('Open ATL-41 to see whether the change was made.')
+  })
+
+  it.each([
+    ['is lost', () => Promise.reject(offline())],
+    ['arrives', () => Promise.resolve<ProposalOutcome>('confirmed')],
+  ])('is over once the voice says so, though the answer to Cancel %s', async (_how, answer) => {
+    let release: () => void = () => undefined
+    const held = new Promise<void>((resolve) => (release = resolve))
+    cancel.mockReturnValue(held.then(answer))
+    asking()
+    voice.cancel()
+
+    session.command({ type: 'proposal_closed', proposalId: 'p1', outcome: 'confirmed' })
+    expect(currentAnnouncement()).toBe('ATL-41 moved.')
+    clearAnnouncement()
+    release()
+    await settle()
+
+    expect(change()).toBeNull()
+    expect(currentAnnouncement()).toBe('')
+  })
+
+  it('says why it was refused, and forgets that when another session starts', async () => {
+    confirm.mockRejectedValue(refusal())
+    asking()
+    voice.confirm()
+    await settle()
+    expect(currentAnnouncement()).toBe('It has open sub-tasks. Nothing was changed.')
+
+    voice.stop()
+    voice.start()
+
+    expect(change()).toBeNull()
+  })
+
+  it('cannot be given a yes in the next session, however the last one’s failed', async () => {
+    let fail: (error: Error) => void = () => undefined
+    confirm.mockReturnValue(new Promise((_, reject) => (fail = reject)))
+    asking()
+    voice.confirm()
+    voice.stop()
+    voice.start()
+    session.connect()
+
+    fail(offline())
+    await settle()
+
+    expect(change()?.status).toBe('refused')
+    expect(currentAnnouncement()).toBe('Open ATL-41 to see whether the change was made.')
+  })
+
+  it('has its answer told though another is being asked by then', async () => {
+    let answer: (outcome: ProposalOutcome) => void = () => undefined
+    confirm.mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    asking()
+    voice.confirm()
+    session.command({ type: 'propose', proposal: { ...MOVE, id: 'p2' } })
+
+    answer('confirmed')
+    await settle()
+
+    expect(currentAnnouncement()).toBe('ATL-41 moved.')
+    expect(change()).toMatchObject({ id: 'p2', status: 'waiting' })
   })
 })
 
@@ -325,6 +438,16 @@ describe('a session that ends by itself', () => {
     voice.start()
 
     expect(voice.state().trouble).toBeNull()
+  })
+
+  it('says why again when the next one fails for the very same reason', () => {
+    const failure: VoiceFailure = { reason: 'microphone' }
+    voice.start()
+    session.fail(failure)
+    voice.start()
+    session.fail(failure)
+
+    expect(voice.state().trouble).not.toBeNull()
   })
 
   it.each<[ProposalOutcome, string]>([
