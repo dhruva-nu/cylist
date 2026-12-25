@@ -106,16 +106,19 @@ export function DayReportPanel() {
   )
 }
 
-function ReportDialog({
+export function ReportDialog({
   projectKey,
+  initialDay,
   onOpenCard,
   onClose,
 }: {
   projectKey: string
+  /** The day it opens on, as 2026-12-25. Today, unless told. */
+  initialDay?: string | null
   onOpenCard: (reference: string) => void
   onClose: () => void
 }) {
-  const [day, setDay] = useState(localToday)
+  const [day, setDay] = useState(() => initialDay ?? localToday())
   const [copied, setCopied] = useState(false)
   const zone = localZone()
   const today = localToday()

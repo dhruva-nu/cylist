@@ -24,6 +24,21 @@ export function enterStack(dialog: symbol): () => void {
   }
 }
 
+/** Put a dialog that is already there on top of the others. */
+export function raise(dialog: symbol): void {
+  const position = stack.lastIndexOf(dialog)
+  if (position === -1) return
+  stack.splice(position, 1)
+  stack.push(dialog)
+  listeners.forEach((listener) => listener())
+}
+
+/**
+ * How many times whoever holds a dialog has asked for it back in front. Given
+ * by what draws it, since only a change of it moves anything.
+ */
+export const RaisedContext = createContext(0)
+
 export function innermostDialog(): symbol | null {
   return stack.at(-1) ?? null
 }

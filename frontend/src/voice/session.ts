@@ -44,7 +44,15 @@ export interface VoiceSnapshot {
 
 /** What the page tells the brain. */
 export type PageMessage =
-  | { type: 'context'; path: string; project_key: string | null }
+  | {
+      type: 'context'
+      path: string
+      project_key: string | null
+      /** The card whose dialog is in front, which is what "this" means. */
+      card_ref: string | null
+      /** Whether a form is open that going elsewhere would lose. */
+      form_open: boolean
+    }
   | { type: 'proposal_decided'; proposal_id: string }
 
 export type Unsubscribe = () => void

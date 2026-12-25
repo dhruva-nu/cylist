@@ -653,6 +653,23 @@ describe('what the person has typed', () => {
     expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
   })
 
+  it('comes back in front, with what was typed, from under another somebody typed in', async () => {
+    await speakTo()
+    await open('ATL-41')
+    await typeTitle()
+    await open('ATL-42')
+    await inFrontIs('ATL-42')
+    await typeComment()
+
+    await open('ATL-41')
+
+    await waitFor(() => expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy())
+    expect(document.activeElement?.closest('[role="dialog"]')).toBe(
+      screen.getAllByRole('dialog', { hidden: true }).at(-1),
+    )
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2)
+  })
+
   it('outlasts a yes given in the dialog it was typed in', async () => {
     await speakTo()
     await ask()

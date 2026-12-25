@@ -58,6 +58,8 @@ const ENDINGS: Readonly<Record<string, VoiceFailure | null>> = {
   limit: { reason: 'time-limit' },
   replaced: { reason: 'moved' },
   worker_stopped: { reason: 'unavailable' },
+  failed: { reason: 'unavailable' },
+  lost: { reason: 'connection-lost' },
 }
 
 const IDLE: VoiceSnapshot = { phase: 'idle', heard: '', failure: null }

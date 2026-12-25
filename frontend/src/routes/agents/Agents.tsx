@@ -35,6 +35,7 @@ import { PageHead } from '../../components/Shell'
 import { useAnnouncer } from '../../components/ui'
 import styles from './Agents.module.css'
 import { Connect } from './ConnectSection'
+import { Sessions } from './SessionsSection'
 import { Skills } from './SkillsSection'
 
 export function Agents() {
@@ -51,6 +52,7 @@ export function Agents() {
         </Link>{' '}
         — a line on the <code>learned.md</code> of the topic it belongs to.
       </PageHead>
+      <Sessions projectKey={projectKey} />
       <Connect announce={announce} />
       <Skills projectKey={projectKey} announce={announce} />
     </>

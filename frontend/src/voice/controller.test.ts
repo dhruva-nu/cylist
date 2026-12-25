@@ -122,6 +122,8 @@ describe('what is remembered', () => {
   })
 })
 
+const HERE = { type: 'context', path: '/p/ATL/board', project_key: 'ATL' }
+
 describe('the page', () => {
   it('is told to the brain when a session begins and whenever it changes', () => {
     voice.setContext('/p/ATL/board', 'ATL')
@@ -132,9 +134,30 @@ describe('the page', () => {
     voice.setContext('/', null)
 
     expect(session.sent).toEqual([
-      { type: 'context', path: '/p/ATL/board', project_key: 'ATL' },
-      { type: 'context', path: '/', project_key: null },
+      { ...HERE, card_ref: null, form_open: false },
+      { type: 'context', path: '/', project_key: null, card_ref: null, form_open: false },
     ])
+  })
+
+  it('says which card is in front, and again as the person starts to speak', () => {
+    voice.setContext('/p/ATL/board', 'ATL')
+    voice.start()
+    session.connect()
+    const away = voice.dialogDrawn(null, {
+      about: 'ATL-41',
+      asks: true,
+      inFront: true,
+      holdsText: () => false,
+    })
+    expect(session.sent.at(-1)).toEqual({ ...HERE, card_ref: 'ATL-41', form_open: false })
+
+    away()
+    expect(session.sent.at(-1)).toEqual({ ...HERE, card_ref: null, form_open: false })
+
+    document.body.innerHTML = '<form><textarea>A runbook</textarea></form>'
+    session.become('hearing')
+    expect(session.sent.at(-1)).toEqual({ ...HERE, card_ref: null, form_open: true })
+    document.body.innerHTML = ''
   })
 })
 
@@ -171,17 +194,23 @@ describe('commands', () => {
     expect(voice.state()).toMatchObject({ dialogs: [], change: null })
   })
 
-  it('opens a card itself and hands every other page on', () => {
-    const opened = vi.fn()
-    voice.onOpen(opened)
+  it('opens one thing at a time, and hands on only a page to go to', () => {
+    const went = vi.fn()
+    const goal = { kind: 'goal', ref: 'ATL-G1' } as const
+    voice.onGo(went)
     voice.start()
     session.connect()
 
     session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } })
-    session.command({ type: 'open', open: { kind: 'today' } })
-
     expect(voice.state().dialogs).toMatchObject([{ about: 'ATL-41' }])
-    expect(opened.mock.calls).toEqual([[{ kind: 'today' }]])
+
+    session.command({ type: 'open', open: { kind: 'report', projectKey: 'ATL', day: null } })
+    expect(voice.state()).toMatchObject({ dialogs: [], report: { projectKey: 'ATL', day: null } })
+    expect(went).not.toHaveBeenCalled()
+
+    session.command({ type: 'open', open: goal })
+    expect(voice.state()).toMatchObject({ dialogs: [], report: null })
+    expect(went.mock.calls).toEqual([[goal]])
   })
 
   it('shows a notice it knows and ignores one it does not', () => {

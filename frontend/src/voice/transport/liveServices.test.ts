@@ -206,6 +206,8 @@ describe('what goes wrong', () => {
     ['limit', { reason: 'time-limit' }],
     ['replaced', { reason: 'moved' }],
     ['worker_stopped', { reason: 'unavailable' }],
+    ['failed', { reason: 'unavailable' }],
+    ['lost', { reason: 'connection-lost' }],
     ['user', null],
     ['signed_out', null],
   ])('tells why the brain ended it: %s', async (code, expected) => {
@@ -356,15 +358,14 @@ describe('a conversation', () => {
   })
 
   it('sends the brain a message by its name, and none before the call is up', async () => {
-    const told = { type: 'context', path: '/today', project_key: null } as const
+    const about = { path: '/p/ATL/board', project_key: 'ATL', card_ref: null, form_open: false }
+    const told = { type: 'context', ...about } as const
     session.send(told)
     session.start()
     session.send(told)
     await vi.waitFor(() => expect(phase()).toBe('listening'))
     session.send(told)
-    expect(line.sent).toEqual([
-      { event: 'context', payload: { path: '/today', project_key: null } },
-    ])
+    expect(line.sent).toEqual([{ event: 'context', payload: about }])
   })
 })
 

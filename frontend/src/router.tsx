@@ -16,8 +16,10 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import type { TaskStatus } from './api/client'
 import { BASE_PATH } from './api/basePath'
 import { Shell } from './components/Shell'
+import { isStatus } from './components/taskLabels'
 import { EmptyState } from './components/ui'
 
 const rootRoute = createRootRoute({ component: Shell })
@@ -49,14 +51,16 @@ const projectBoardRoute = createRoute({
   // `?q=` so a board can be linked to already filtered — which is how a goal's
   // page hands you its own cards — and `?who=` for whose cards it shows
   // (CYLIST-99), so a shared link shows the same people. `?board=` is which
-  // template's board — `bug`, `design-task` — see `board/boards.ts`. Anything
+  // template's board — `bug`, `design-task` — see `board/boards.ts` — and
+  // `?status=` narrows it to the blocked, say. Anything
   // else in the query string is dropped rather than carried.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { q?: string; who?: string; board?: string } => ({
+  ): { q?: string; who?: string; board?: string; status?: TaskStatus } => ({
     ...(typeof search.q === 'string' && search.q ? { q: search.q } : {}),
     ...(typeof search.who === 'string' && search.who ? { who: search.who } : {}),
     ...(typeof search.board === 'string' && search.board ? { board: search.board } : {}),
+    ...(isStatus(search.status) ? { status: search.status } : {}),
   }),
 })
 

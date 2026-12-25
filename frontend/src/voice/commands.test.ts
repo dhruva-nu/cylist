@@ -16,13 +16,23 @@ describe('parseCommand', () => {
       type: 'open',
       open: { kind: 'card', ref: 'ATL-41' },
     })
-    expect(parseCommand({ type: 'open', kind: 'board', project_key: 'HWL' })).toEqual({
+    const onHwl = (open: object) => parseCommand({ type: 'open', project_key: 'HWL', ...open })
+    expect(onHwl({ kind: 'board', ref: null })).toEqual({
       type: 'open',
-      open: { kind: 'board', projectKey: 'HWL' },
+      open: { kind: 'board', projectKey: 'HWL', status: null },
     })
-    expect(parseCommand({ type: 'open', kind: 'report' })).toEqual({
+    expect(onHwl({ kind: 'board', status: 'blocked' })).toEqual({
       type: 'open',
-      open: { kind: 'report', day: null },
+      open: { kind: 'board', projectKey: 'HWL', status: 'blocked' },
+    })
+    expect(onHwl({ kind: 'report', day: '2026-12-25' })).toEqual({
+      type: 'open',
+      open: { kind: 'report', projectKey: 'HWL', day: '2026-12-25' },
+    })
+    expect(onHwl({ kind: 'report', day: 'yesterday' })).toBeNull()
+    expect(onHwl({ kind: 'today' })).toEqual({
+      type: 'open',
+      open: { kind: 'today', projectKey: 'HWL' },
     })
     expect(parseCommand({ type: 'look', target: 'card:ATL-41', label: 'ATL-41' })).toEqual({
       type: 'look',

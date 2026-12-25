@@ -3,14 +3,17 @@
  * the controls in the corner, and the dialogs the voice opens.
  */
 
-import { useMatchRoute, useRouterState } from '@tanstack/react-router'
+import { useMatchRoute, useNavigate, useRouterState } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { stripBase } from '../api/basePath'
+import { ReportDialog } from '../components/DayReport'
+import { RaisedContext } from '../components/modalStack'
 import { OpenCard } from '../components/OpenCard'
 import { Overlay } from '../components/Overlay'
 import { NewCardDialog } from './AskedChange'
 import { VoiceDialogKey, useVoiceState } from './context'
 import { NEW_CARD, type VoiceController } from './controller'
+import { go } from './destinations'
 import { LookAt } from './LookAt'
 import { levelOf } from './session'
 import { VoiceDock } from './VoiceDock'
@@ -19,6 +22,7 @@ import { VoiceGlow } from './VoiceGlow'
 export function VoiceLayer({ controller }: { controller: VoiceController }) {
   const { phase } = useVoiceState(controller)
   useContextMessages(controller)
+  useGoing(controller)
   useVoiceKeys(controller)
 
   return (
@@ -39,6 +43,12 @@ function useContextMessages(controller: VoiceController): void {
   const match = useMatchRoute()({ to: '/p/$projectKey', fuzzy: true })
   const projectKey = match ? match.projectKey : null
   useEffect(() => controller.setContext(path, projectKey), [controller, path, projectKey])
+}
+
+/** Go where the voice says to. */
+function useGoing(controller: VoiceController): void {
+  const navigate = useNavigate()
+  useEffect(() => controller.onGo((target) => go(navigate, target)), [controller, navigate])
 }
 
 /**
@@ -79,27 +89,38 @@ function useVoiceKeys(controller: VoiceController): void {
  * waits and again if it is refused: neither must go unseen.
  */
 function VoiceDialogs({ controller }: { controller: VoiceController }) {
-  const { change, front, dialogs } = useVoiceState(controller)
+  const { change, front, dialogs, report } = useVoiceState(controller)
   useEffect(() => controller.ask(), [controller, change, front, dialogs])
 
   return (
     <>
-      {dialogs.map(({ key, about }) => (
+      {report ? (
+        <ReportDialog
+          key={`${report.projectKey} ${report.day}`}
+          projectKey={report.projectKey}
+          initialDay={report.day}
+          onOpenCard={(reference) => controller.openCard(reference)}
+          onClose={() => controller.closeReport()}
+        />
+      ) : null}
+      {dialogs.map(({ key, about, raised }) => (
         <VoiceDialogKey.Provider key={key} value={key}>
-          {about !== NEW_CARD ? (
-            <OpenCard
-              projectKey={projectKeyOf(about)}
-              reference={about}
-              onOpen={(reference) => controller.openCard(reference)}
-              onClose={() => controller.closeDialog(key)}
-            />
-          ) : change?.kind === 'create_card' ? (
-            <NewCardDialog
-              change={change}
-              onConfirm={() => controller.confirm()}
-              onCancel={() => controller.cancel()}
-            />
-          ) : null}
+          <RaisedContext.Provider value={raised}>
+            {about !== NEW_CARD ? (
+              <OpenCard
+                projectKey={projectKeyOf(about)}
+                reference={about}
+                onOpen={(reference) => controller.openCard(reference)}
+                onClose={() => controller.closeDialog(key)}
+              />
+            ) : change?.kind === 'create_card' ? (
+              <NewCardDialog
+                change={change}
+                onConfirm={() => controller.confirm()}
+                onCancel={() => controller.cancel()}
+              />
+            ) : null}
+          </RaisedContext.Provider>
         </VoiceDialogKey.Provider>
       ))}
     </>

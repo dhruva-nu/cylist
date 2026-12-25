@@ -84,10 +84,14 @@ export function refusedLine(error: unknown): string {
   return `${errorMessage(error)} ${NOTHING_CHANGED}`
 }
 
+/** Why the page stays where it is. */
+export const FORM_OPEN = 'You have a form open. Save or close it, then ask again.'
+
 /** Notices the brain may put in the bubble, by code. A code not here is ignored. */
 export const NOTICES: Readonly<Record<string, string>> = {
   ending_soon: 'Voice stops in 5 minutes.',
   could_not_answer: 'Voice couldn’t do that. Try asking again.',
+  form_open: FORM_OPEN,
 }
 
 /** What the confirming button says while its request is out. */
