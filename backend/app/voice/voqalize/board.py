@@ -56,7 +56,7 @@ from app.voice.voqalize.silence import silence
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATIENCE: Final = 10.0
+MODEL_PATIENCE: Final = 15.0
 """Seconds a model may say nothing before the person is told it failed."""
 
 OPENING_PATIENCE: Final = 5.0
@@ -352,6 +352,9 @@ class BoardBrain(GeminiBrain):
         await self._desk.settle()
 
     # --- What the model may do -------------------------------------------------
+    #
+    # A model leaves out an argument with nothing required in it, so where that
+    # is so it has a default: without one the call fails before it gets here.
 
     @property
     def tools(self) -> list[Callable[..., Any]]:
@@ -404,21 +407,21 @@ class BoardBrain(GeminiBrain):
         """Open a project's board, or one of its other pages."""
         return self._later(lambda look: look.open_area(args.page, args.project))
 
-    async def open_today(self, args: NamedProject) -> str:
+    async def open_today(self, args: NamedProject = NamedProject()) -> str:
         """Open Today, the planner for their day. For "go to Today"."""
         return self._later(lambda look: look.open_today(args.project))
 
-    async def open_day_report(self, args: NamedDay) -> str:
+    async def open_day_report(self, args: NamedDay = NamedDay()) -> str:
         """Open the report of what happened on a day, without reading it to them."""
         return self._later(lambda look: look.open_report(args.day, args.project))
 
     @needs_result_now
-    async def list_blocked(self, args: NamedProject) -> str:
+    async def list_blocked(self, args: NamedProject = NamedProject()) -> str:
         """Which cards are blocked, why, and who they wait on. For "what's blocked"."""
         return await self._ask("list_tasks status=blocked", self._desk.quick.blocked(args.project))
 
     @needs_result_now
-    async def list_cards(self, args: WhichCards) -> str:
+    async def list_cards(self, args: WhichCards = WhichCards()) -> str:
         """Which cards are in a column, somebody's, under a goal, due or late. With
         nothing given, how many are in each column. Only what they asked to narrow by."""
         return await self._ask(
@@ -441,7 +444,7 @@ class BoardBrain(GeminiBrain):
         return await self._ask("get_task", self._desk.quick.card(args.card))
 
     @needs_result_now
-    async def list_goals(self, args: NamedProject) -> str:
+    async def list_goals(self, args: NamedProject = NamedProject()) -> str:
         """The project's goals and how far along each is."""
         return await self._ask("list_goals", self._desk.quick.goals(args.project))
 
@@ -451,16 +454,16 @@ class BoardBrain(GeminiBrain):
         return await self._ask("get_goal", self._desk.quick.goal(args.goal, args.project))
 
     @needs_result_now
-    async def list_agents(self, args: NamedProject) -> str:
+    async def list_agents(self, args: NamedProject = NamedProject()) -> str:
         """Which agents are working, on which cards, and what any is waiting for."""
         return await self._ask("list_agent_sessions", self._desk.quick.agents(args.project))
 
     @needs_result_now
-    async def read_my_day(self, args: NamedProject) -> str:
+    async def read_my_day(self, args: NamedProject = NamedProject()) -> str:
         """What is on their own plate today: their plan, and their cards due or late."""
         return await self._ask("today", self._desk.quick.plate(args.project))
 
     @needs_result_now
-    async def read_day_report(self, args: NamedDay) -> str:
+    async def read_day_report(self, args: NamedDay = NamedDay()) -> str:
         """What happened on the project on a day. For "give me yesterday's report"."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
