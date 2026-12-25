@@ -207,7 +207,7 @@ class TestStarting:
         self, settings: Settings, database: Database, voqalize: FakeVoqalize
     ) -> None:
         async with client_for(with_voice(settings), database) as client:
-            client.app.state.voqalize = voqalize.gateway()  # type: ignore[attr-defined]
+            client.app.state.voqalize = voqalize.gateway()
             await bootstrap_sign_in(client)
 
             status = await client.get("/voice")
@@ -225,7 +225,7 @@ class TestStarting:
     async def test_a_read_only_token_may_look_and_not_start(self, caller: AsyncClient) -> None:
         token = (await caller.post("/tokens", json={"name": "r", "scopes": ["read"]})).json()
         headers = {"Authorization": f"Bearer {token['token']}"}
-        async with client_on(caller.app) as reader:  # type: ignore[attr-defined]
+        async with client_on(caller.app) as reader:
             assert (await reader.get("/voice", headers=headers)).json()["enabled"] is True
             refused = await reader.post("/voice/sessions", json=START, headers=headers)
         assert refused.status_code == 403
@@ -449,7 +449,7 @@ class TestEnding:
             {"name": "Aditi K", "kind": "team", "title": "Engineer", "responsibilities": "All."},
             "aditi@cylist.dev",
         )
-        async with client_on(caller.app) as aditi:  # type: ignore[attr-defined]
+        async with client_on(caller.app) as aditi:
             accepted = await aditi.post(
                 "/auth/accept-invite",
                 json={"token": invitation, "password": INVITEE_PASSWORD},
