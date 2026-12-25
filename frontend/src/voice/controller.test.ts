@@ -166,7 +166,7 @@ describe('commands', () => {
     session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } })
     session.command({ type: 'propose', proposal: MOVE })
 
-    expect(voice.state()).toMatchObject({ openCard: null, change: null })
+    expect(voice.state()).toMatchObject({ dialogs: [], change: null })
   })
 
   it('opens a card itself and hands every other page on', () => {
@@ -178,7 +178,7 @@ describe('commands', () => {
     session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } })
     session.command({ type: 'open', open: { kind: 'today' } })
 
-    expect(voice.state().openCard).toBe('ATL-41')
+    expect(voice.state().dialogs).toMatchObject([{ about: 'ATL-41' }])
     expect(opened.mock.calls).toEqual([[{ kind: 'today' }]])
   })
 
@@ -234,7 +234,7 @@ describe('a waiting change', () => {
 
     session.command({ type: 'proposal_closed', proposalId: 'p1', outcome: 'confirmed' })
 
-    expect(voice.state()).toMatchObject({ change: null, openCard: null })
+    expect(voice.state()).toMatchObject({ change: null, dialogs: [] })
     expect(confirm).not.toHaveBeenCalled()
   })
 
@@ -257,7 +257,7 @@ describe('a waiting change', () => {
 
     session.command({ type: 'propose', proposal: { ...MOVE, id: 'p2' } })
     voice.openCard('ATL-41')
-    voice.closeCard()
+    voice.state().dialogs.forEach(({ key }) => voice.closeDialog(key))
     expect(cancel).toHaveBeenLastCalledWith('p2')
     expect(change()).toBeNull()
   })

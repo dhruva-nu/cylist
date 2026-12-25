@@ -10,6 +10,9 @@ export function useVoiceState(controller: VoiceController): VoiceState {
   return useSyncExternalStore(controller.subscribe, controller.state)
 }
 
+/** Which of the voice's own dialogs a component is in. Null in one opened from the page. */
+export const VoiceDialogKey = createContext<number | null>(null)
+
 const silent = () => () => undefined
 
 export interface AskedOfCard {
@@ -21,7 +24,7 @@ export interface AskedOfCard {
 /**
  * The change the voice is asking about on this card, or null.
  *
- * A dialog that shows it says so with `ShowsAsked`, which is what stops the
+ * A dialog that shows it says so with `TellsVoice`, which is what stops the
  * voice opening a second one on a card somebody already has in front of them.
  */
 export function useAskedOfCard(reference: string): AskedOfCard | null {

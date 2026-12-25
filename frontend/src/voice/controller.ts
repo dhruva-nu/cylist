@@ -75,28 +75,37 @@ export interface VoiceState {
   follow: boolean
   tucked: boolean
   change: AskedChange | null
-  /** The card the voice has open, over whatever page this is. */
-  openCard: string | null
-  /** The dialog opened only to ask, because no other in front could show the change. */
-  question: Question | null
-  /** The card whose dialog is in front and can show a change to it, or `NEW_CARD`. */
-  hosts: readonly string[]
+  /** The dialogs the voice opened, over whatever page this is, innermost last. */
+  dialogs: readonly VoiceDialog[]
+  /** The dialog in front, whoever opened it, while it is one about a card. */
+  front: DialogInFront | null
 }
 
 /** Stands where a card's reference would, for a card that has none yet. */
 export const NEW_CARD = 'new card'
 
-export interface Question {
-  /** The card it is about, or `NEW_CARD`. */
+export interface VoiceDialog {
+  key: number
+  /** The card it shows, or `NEW_CARD`. */
   about: string
-  /** Changes when it has to be opened afresh, over whatever has covered it. */
-  turn: number
+  /** Whether something typed in it is not saved. Null until the card has loaded. */
+  holdsText: (() => boolean) | null
 }
 
-/** What dialog has to be in front for `change` to be seen, or null while nothing does. */
+export interface DialogInFront {
+  about: string
+  /** Whether it can show a change that is waiting. The form of a card cannot. */
+  asks: boolean
+}
+
+/** What the dialog in front has to be about for `change` to be seen, or null while nothing does. */
 export function needsShowing(change: AskedChange | null): string | null {
   if (change === null || change.status === 'saving') return null
   return change.cardRef ?? NEW_CARD
+}
+
+function holdsText(dialog: VoiceDialog): boolean {
+  return dialog.holdsText?.() ?? false
 }
 
 type OpenListener = (target: OpenTarget) => void
@@ -115,7 +124,7 @@ export class VoiceController {
   readonly #cancelling = new Map<string, AskedChange>()
   /** Changes that are over and have been said to be: the voice and an answer both say so. */
   readonly #over = new Set<string>()
-  #turns = 0
+  #lastKey = 0
   /** A yes given with the button whose answer is not back yet. */
   #confirming: Promise<ProposalOutcome> | null = null
   /** Counts sessions, so that what one of them left behind cannot speak over the next. */
@@ -138,9 +147,8 @@ export class VoiceController {
       follow: readStored(FOLLOW_KEY) !== 'off',
       tucked: readStored(TUCKED_KEY) !== 'no',
       change: null,
-      openCard: null,
-      question: null,
-      hosts: [],
+      dialogs: [],
+      front: null,
     }
   }
 
@@ -231,58 +239,62 @@ export class VoiceController {
     if (look && look.drawn !== drawn) this.#set({ look: { ...look, drawn } })
   }
 
-  // --- The card and the change waiting on it ---------------------------------
+  // --- The dialogs the voice opens -------------------------------------------
+  //
+  // Unsaved work wins: one of them goes to make room for the next only if
+  // nothing typed in it would go with it. Otherwise it stays underneath.
 
   openCard(reference: string): void {
-    const { openCard, question } = this.#state
-    if (openCard === reference || question?.about === reference) return
-    this.#set({ openCard: reference })
+    if (this.#state.front?.about === reference || this.#isLoading(reference)) return
+    const kept = this.#state.dialogs.filter(holdsText)
+    // Kept for what was typed in it, it is what "open it" means.
+    if (kept.at(-1)?.about === reference) this.#set({ dialogs: kept })
+    else this.#open(reference, kept)
   }
 
-  /** Close the card the voice opened. Closing over a waiting change drops it. */
-  closeCard(): void {
-    const { openCard, change } = this.#state
-    if (openCard !== null && change?.cardRef === openCard) this.cancel()
-    this.#set({ openCard: null })
+  /** Put the change that needs showing in front, if the dialog there does not show it. */
+  ask(): void {
+    const { change, front, dialogs } = this.#state
+    const about = needsShowing(change)
+    if (about === null || (front?.about === about && front.asks) || this.#isLoading(about)) return
+    // What was being read before the question is gone back to after it.
+    const before = dialogs.filter((dialog) => dialog.about !== about).at(-1)
+    this.#open(
+      about,
+      dialogs.filter((dialog) => dialog === before || holdsText(dialog)),
+    )
+  }
+
+  /** Close one of them. Closing over a change it is asking about drops that. */
+  closeDialog(key: number): void {
+    const { dialogs, change } = this.#state
+    const closed = dialogs.find((dialog) => dialog.key === key)
+    if (closed && closed.about === needsShowing(change)) this.cancel()
+    this.#set({ dialogs: this.#state.dialogs.filter((dialog) => dialog !== closed) })
   }
 
   /**
-   * Open a dialog for the change that needs showing, there being none in front
-   * that shows it. One already opened for it is left as it is: it may still be
-   * loading, and says so itself if it is `covered`.
+   * Hear from a dialog about a card what it is and where. `key` is null for
+   * one that somebody opened from the page.
    */
-  ask(): void {
-    const about = needsShowing(this.#state.change)
-    if (about !== null && this.#state.question?.about !== about) this.#askInFront(about)
-  }
-
-  /** Say that a dialog that could show a change to `reference` is behind another. */
-  covered(reference: string): void {
-    const { change, question, hosts } = this.#state
-    if (needsShowing(change) !== reference || hosts.includes(reference)) return
-    if (question?.about === reference) this.#askInFront(reference)
-  }
-
-  /** Close the dialog that asks. Closing over a waiting change drops it. */
-  closeQuestion(): void {
-    const { question, change } = this.#state
-    if (question !== null && change?.cardRef === question.about) this.cancel()
-    this.#set({ question: null })
-  }
-
-  /** Go on from the dialog that asks to another card. */
-  leaveQuestionFor(reference: string): void {
-    this.#set({ question: null, openCard: reference })
-  }
-
-  /** Say that a dialog showing `reference` is in front, and can show a change to it. */
-  host(reference: string): Unsubscribe {
-    this.#set({ hosts: [...this.#state.hosts, reference] })
+  dialogDrawn(
+    key: number | null,
+    {
+      inFront,
+      holdsText,
+      ...drawn
+    }: DialogInFront & { inFront: boolean; holdsText: () => boolean },
+  ): Unsubscribe {
+    const front = inFront ? drawn : null
+    if (front) this.#set({ front })
+    this.#setHoldsText(key, holdsText)
     return () => {
-      const at = this.#state.hosts.indexOf(reference)
-      this.#set({ hosts: this.#state.hosts.filter((_, index) => index !== at) })
+      if (front && this.#state.front === front) this.#set({ front: null })
+      this.#setHoldsText(key, null)
     }
   }
+
+  // --- The change that is waiting --------------------------------------------
 
   confirm(): void {
     const { change } = this.#state
@@ -414,6 +426,7 @@ export class VoiceController {
         this.#set({ lookup: command.label })
         return
       case 'propose':
+        this.#over.delete(command.proposal.id)
         this.#set({ change: { ...command.proposal, status: 'waiting', error: null } })
         announce(askingLine(command.proposal))
         return
@@ -460,15 +473,30 @@ export class VoiceController {
 
   /** The card that was open for a change goes, so the board can be seen with it made. */
   #putAway(change: AskedChange): void {
-    const { question, openCard } = this.#state
-    // Only the one that asked: a card under it may be in the middle of an edit.
-    if (question !== null && question.about === change.cardRef) this.#set({ question: null })
-    else if (openCard !== null && openCard === change.cardRef) this.#set({ openCard: null })
+    const about = change.cardRef ?? NEW_CARD
+    this.#set({
+      dialogs: this.#state.dialogs.filter((dialog) => dialog.about !== about || holdsText(dialog)),
+    })
   }
 
-  #askInFront(about: string): void {
-    this.#turns += 1
-    this.#set({ question: { about, turn: this.#turns } })
+  #open(about: string, under: readonly VoiceDialog[]): void {
+    this.#lastKey += 1
+    this.#set({ dialogs: [...under, { key: this.#lastKey, about, holdsText: null }] })
+  }
+
+  /** Whether a dialog about it is on its way, and will be in front once it is drawn. */
+  #isLoading(about: string): boolean {
+    const last = this.#state.dialogs.at(-1)
+    return last?.about === about && last.holdsText === null
+  }
+
+  #setHoldsText(key: number | null, holdsText: VoiceDialog['holdsText']): void {
+    if (key === null) return
+    this.#set({
+      dialogs: this.#state.dialogs.map((dialog) =>
+        dialog.key === key ? { ...dialog, holdsText } : dialog,
+      ),
+    })
   }
 
   /** Take back the change that is waiting, if one is, and say how that went. */

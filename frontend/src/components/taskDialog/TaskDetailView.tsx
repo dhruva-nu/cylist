@@ -21,7 +21,7 @@ import { SubtasksRead } from './Subtasks'
 import { useCommentAuthor } from './useCommentAuthor'
 import { useCommentDeleting } from './useCommentDeleting'
 import { useRefreshTask } from './useRefreshTask'
-import { AskedFields, AskingFooter, KeepsFocus, ShowsAsked } from '../../voice/AskedChange'
+import { AskedFields, AskingFooter, KeepsFocus, TellsVoice } from '../../voice/AskedChange'
 import { useAskedOfCard } from '../../voice/context'
 import { voiceTarget } from '../../voice/targets'
 import shared from './shared.module.css'
@@ -111,7 +111,7 @@ export function TaskDetailView({
       }
     >
       <ModalBody>
-        <ShowsAsked about={task.reference} change={asked?.change ?? null} />
+        <TellsVoice about={task.reference} />
         <KeepsFocus on={asked?.change.status ?? 'none'} />
         {asked ? <AskedFields change={asked.change} /> : null}
 

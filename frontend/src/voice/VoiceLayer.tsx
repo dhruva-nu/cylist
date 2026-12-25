@@ -9,8 +9,8 @@ import { stripBase } from '../api/basePath'
 import { OpenCard } from '../components/OpenCard'
 import { Overlay } from '../components/Overlay'
 import { NewCardDialog } from './AskedChange'
-import { useVoiceState } from './context'
-import { NEW_CARD, needsShowing, type VoiceController } from './controller'
+import { VoiceDialogKey, useVoiceState } from './context'
+import { NEW_CARD, type VoiceController } from './controller'
 import { LookAt } from './LookAt'
 import { levelOf } from './session'
 import { VoiceDock } from './VoiceDock'
@@ -27,8 +27,7 @@ export function VoiceLayer({ controller }: { controller: VoiceController }) {
         <VoiceGlow phase={phase} level={() => levelOf(controller.session, phase)} />
       </Overlay>
       <LookAt controller={controller} />
-      <VoiceCard controller={controller} />
-      <VoiceQuestion controller={controller} />
+      <VoiceDialogs controller={controller} />
       <VoiceDock controller={controller} />
     </>
   )
@@ -71,56 +70,39 @@ function useVoiceKeys(controller: VoiceController): void {
   }, [controller])
 }
 
-/** The card the voice was asked to open. */
-function VoiceCard({ controller }: { controller: VoiceController }) {
-  const { openCard } = useVoiceState(controller)
-  if (openCard === null) return null
-  return (
-    <OpenCard
-      projectKey={projectKeyOf(openCard)}
-      reference={openCard}
-      onOpen={(reference) => controller.openCard(reference)}
-      onClose={() => controller.closeCard()}
-    />
-  )
-}
-
 /**
- * A dialog of its own for a change that no dialog in front can show.
+ * The cards the voice opened, and the question it is waiting on.
  *
- * A new card always needs one. A change to a card needs one when the card is
- * not open, or is open in its form, or under something else: the question must
- * not go unseen, and nor may what the person is in the middle of be taken away
- * to make room for it. The same goes for being told that it was refused.
+ * A change is asked about in whatever dialog on its card is in front. Where
+ * there is none — the card is not open, or is open in its form, or is under
+ * something else, or is not written yet — it gets one here, for as long as it
+ * waits and again if it is refused: neither must go unseen.
  */
-function VoiceQuestion({ controller }: { controller: VoiceController }) {
-  const { change, question, hosts } = useVoiceState(controller)
-  const about = needsShowing(change)
-  const unseen = about !== null && !hosts.includes(about) ? about : null
-  useEffect(() => {
-    if (unseen !== null) controller.ask()
-  }, [controller, unseen])
+function VoiceDialogs({ controller }: { controller: VoiceController }) {
+  const { change, front, dialogs } = useVoiceState(controller)
+  useEffect(() => controller.ask(), [controller, change, front, dialogs])
 
-  if (question === null) return null
-  if (question.about === NEW_CARD) {
-    if (change?.kind !== 'create_card') return null
-    return (
-      <NewCardDialog
-        key={question.turn}
-        change={change}
-        onConfirm={() => controller.confirm()}
-        onCancel={() => controller.cancel()}
-      />
-    )
-  }
   return (
-    <OpenCard
-      key={question.turn}
-      projectKey={projectKeyOf(question.about)}
-      reference={question.about}
-      onOpen={(reference) => controller.leaveQuestionFor(reference)}
-      onClose={() => controller.closeQuestion()}
-    />
+    <>
+      {dialogs.map(({ key, about }) => (
+        <VoiceDialogKey.Provider key={key} value={key}>
+          {about !== NEW_CARD ? (
+            <OpenCard
+              projectKey={projectKeyOf(about)}
+              reference={about}
+              onOpen={(reference) => controller.openCard(reference)}
+              onClose={() => controller.closeDialog(key)}
+            />
+          ) : change?.kind === 'create_card' ? (
+            <NewCardDialog
+              change={change}
+              onConfirm={() => controller.confirm()}
+              onCancel={() => controller.cancel()}
+            />
+          ) : null}
+        </VoiceDialogKey.Provider>
+      ))}
+    </>
   )
 }
 

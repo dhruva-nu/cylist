@@ -17,7 +17,7 @@ import { Announcer } from '../components/Announcer'
 import { Modal } from '../components/Modal'
 import { OpenCard } from '../components/OpenCard'
 import { mountPage, scrollIntoView } from '../test/dom'
-import type { Proposal, ProposalOutcome } from './commands'
+import type { Proposal, ProposalOutcome, VoiceCommand } from './commands'
 import { connectVoiceServices } from './services'
 import { voiceTarget } from './targets'
 import { fakeSession, type FakeSession } from './testing/fakeSession'
@@ -171,16 +171,21 @@ function inFront() {
   return within(dialog)
 }
 
+/** A button that can be used, once there is one. */
+const button = (name: string) => waitFor(() => inFront().getByRole('button', { name }))
+
 /**
- * Not in `act`, but as `waitFor` does it: the dialog this opens takes focus,
+ * Not in `act`, but as `waitFor` does it: a dialog this opens takes focus,
  * user-event has wrapped `focus` in an `act` of its own, and one inside another
  * that is already flushing leaves the rest of the flush outside both.
  */
-const ask = (proposal: Proposal = MOVE) =>
+const tell = (command: VoiceCommand) =>
   getConfig().asyncWrapper(() => {
-    session.command({ type: 'propose', proposal })
+    session.command(command)
     return Promise.resolve()
   })
+const ask = (proposal: Proposal = MOVE) => tell({ type: 'propose', proposal })
+const open = (ref: string) => tell({ type: 'open', open: { kind: 'card', ref } })
 
 describe('where voice is off', () => {
   it.each([
@@ -371,7 +376,7 @@ describe('with a dialog open', () => {
 
   it('leaves focus on the mic when a dialog closes behind it', async () => {
     await speakTo()
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } }))
+    await open('ATL-41')
     await screen.findByRole('heading', { name: 'Design ledger event schema' })
     await ask()
     const mic = screen.getByRole('button', { name: 'End voice session' })
@@ -462,11 +467,11 @@ describe('a change that is waiting', () => {
     await speakTo()
     await press('Open the card')
     await screen.findByRole('heading', { name: CARD.title })
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-42' } }))
+    await open('ATL-42')
     await screen.findByRole('heading', { name: 'The other card' })
 
     await ask()
-    await userEvent.click(await inFront().findByRole('button', { name: 'Move to Done' }))
+    await userEvent.click(await button('Move to Done'))
 
     // Answered, it goes back to what was being read.
     await waitFor(() => expect(inFront().getByText('The other card')).toBeTruthy())
@@ -478,33 +483,55 @@ describe('a change that is waiting', () => {
     await ask()
     await screen.findByRole('button', { name: 'Move to Done' })
 
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-42' } }))
+    await open('ATL-42')
     await screen.findByRole('heading', { name: 'The other card' })
 
-    expect(await inFront().findByRole('button', { name: 'Move to Done' })).toBeTruthy()
+    expect(await button('Move to Done')).toBeTruthy()
     expect(cancel).not.toHaveBeenCalled()
   })
 
   it('comes back in front as a new card too', async () => {
     await speakTo()
     await ask(CREATE)
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-42' } }))
+    await open('ATL-42')
     await screen.findByRole('heading', { name: 'The other card' })
 
-    expect(await inFront().findByRole('button', { name: 'Create card' })).toBeTruthy()
+    expect(await button('Create card')).toBeTruthy()
   })
 
   it('is asked over a card the voice opened and the person is editing', async () => {
     await speakTo()
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } }))
+    await open('ATL-41')
     await userEvent.click(await screen.findByRole('button', { name: 'Edit task' }))
     await userEvent.type(screen.getByDisplayValue(CARD.title), ', again')
 
     await ask()
-    await userEvent.click(await inFront().findByRole('button', { name: 'Move to Done' }))
+    await userEvent.click(await button('Move to Done'))
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
 
     expect(screen.getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('is asked over the form of the very card it was asked about before', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+    await userEvent.click(await button('Edit task'))
+
+    await ask({ ...MOVE, id: 'p3' })
+
+    expect(await button('Move to Done')).toBeTruthy()
+  })
+
+  it('is asked again under an id that was settled before, and can be settled again', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+
+    await ask()
+    await userEvent.click(await button('Move to Done'))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('opens the card again to say it was refused, when it was closed meanwhile', async () => {
@@ -550,10 +577,107 @@ describe('a change that is waiting', () => {
   })
 })
 
+describe('what the person has typed', () => {
+  const MOVE_OTHER: Proposal = { ...MOVE, id: 'p4', cardRef: 'ATL-42' }
+
+  const typeComment = async () =>
+    userEvent.type(await waitFor(() => inFront().getByLabelText('Add a comment')), 'Numbers sent.')
+  const typeTitle = async () => {
+    await userEvent.click(await button('Edit task'))
+    await userEvent.type(inFront().getByDisplayValue(CARD.title), ', again')
+  }
+  const answerNo = async () => userEvent.click(await button('Cancel'))
+  const inFrontIs = (title: string) =>
+    waitFor(() => inFront().getByRole('heading', { name: title }))
+  /** Close what is in front, and what comes to the front behind it. */
+  const close = async () => {
+    const [cross] = inFront().getAllByRole('button', { name: 'Close' })
+    await userEvent.click(cross as HTMLElement)
+  }
+
+  it('is there under another card opened while a question waits', async () => {
+    await speakTo()
+    await ask()
+    await typeComment()
+
+    await open('ATL-42')
+    await inFrontIs('ATL-41')
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(3))
+    await close()
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+
+  it('is there under a question about another card', async () => {
+    await speakTo()
+    await ask()
+    await answerNo()
+    await typeComment()
+
+    await ask(MOVE_OTHER)
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+
+  it('is there under a question about another card when it was typed in the form', async () => {
+    await speakTo()
+    await ask()
+    await answerNo()
+    await typeTitle()
+
+    await ask(MOVE_OTHER)
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('is there under another card the voice opens, and is gone back to when asked for', async () => {
+    await speakTo()
+    await open('ATL-41')
+    await typeTitle()
+
+    await open('ATL-42')
+    await inFrontIs('ATL-42')
+    await open('ATL-41')
+
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('outlasts a yes given in the dialog it was typed in', async () => {
+    await speakTo()
+    await ask()
+    await typeComment()
+
+    await userEvent.click(inFront().getByRole('button', { name: 'Move to Done' }))
+    await waitFor(() => expect(screen.queryByText(/Voice asks/)).toBeNull())
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+})
+
 describe('a card the voice opens', () => {
+  it('takes the place of the last one, and may be the last one again', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+
+    await open('ATL-42')
+    await screen.findByRole('heading', { name: 'The other card' })
+    await open('ATL-41')
+
+    await waitFor(() => expect(inFront().getByRole('heading', { name: CARD.title })).toBeTruthy())
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
   it('has its checklist outlined once it has loaded', async () => {
     await speakTo()
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } }))
+    await open('ATL-41')
     act(() => session.command({ type: 'look', target: 'check:item', label: 'ATL-41 · checklist' }))
 
     const item = await screen.findByText('Write it down')
