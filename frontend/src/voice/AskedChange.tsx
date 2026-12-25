@@ -6,10 +6,12 @@
  * one here.
  */
 
-import { useEffect, useRef } from 'react'
+import { useContext, useEffect, useRef } from 'react'
 import { Modal, ModalBody } from '../components/Modal'
+import { useDialogPlace } from '../components/modalStack'
 import { Button, ErrorNotice } from '../components/ui'
-import type { AskedChange as Change } from './controller'
+import { VoiceContext, VoiceDialogKey } from './context'
+import { NEW_CARD, type AskedChange as Change } from './controller'
 import { SAVING_LABELS, askingLine } from './copy'
 import styles from './AskedChange.module.css'
 
@@ -95,11 +97,48 @@ export function NewCardDialog({
       }
     >
       <ModalBody>
+        <TellsVoice about={NEW_CARD} />
         <KeepsFocus on={change.status} />
         <AskedFields change={change} />
       </ModalBody>
     </Modal>
   )
+}
+
+/** What can be typed in. A date or a tick is a choice, and is saved as it is made. */
+const TEXT_BOXES = 'textarea, input[type="text"], input:not([type])'
+
+/**
+ * Tell the voice, from inside a dialog, which card it is about, whether it is
+ * in front, and whether something typed in it would be lost with it.
+ *
+ * Only what is in front is any use to ask in: a dialog with another over it is
+ * inert. A `form` cannot ask at all, and always has something to lose. For the
+ * rest the boxes are looked at when it matters, so that the half dozen places
+ * on a card that take text need not each report what is typed in them.
+ */
+export function TellsVoice({ about, form = false }: { about: string; form?: boolean }) {
+  const controller = useContext(VoiceContext)
+  const key = useContext(VoiceDialogKey)
+  const place = useDialogPlace()
+  const mark = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (place === null) return
+    const holdsText = () => {
+      const boxes = mark.current
+        ?.closest('[role="dialog"]')
+        ?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TEXT_BOXES)
+      return form || [...(boxes ?? [])].some((box) => box.value.trim() !== '')
+    }
+    return controller?.dialogDrawn(key, {
+      about,
+      asks: !form,
+      inFront: place === 'front',
+      holdsText,
+    })
+  }, [controller, key, place, about, form])
+  return <span ref={mark} hidden />
 }
 
 /**

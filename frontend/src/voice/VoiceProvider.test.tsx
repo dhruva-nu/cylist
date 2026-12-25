@@ -8,16 +8,16 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, getConfig, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { API_BASE } from '../api/http'
+import { API_BASE, ApiError } from '../api/http'
 import { Announcer } from '../components/Announcer'
 import { Modal } from '../components/Modal'
 import { OpenCard } from '../components/OpenCard'
 import { mountPage, scrollIntoView } from '../test/dom'
-import type { Proposal, ProposalOutcome } from './commands'
+import type { Proposal, ProposalOutcome, VoiceCommand } from './commands'
 import { connectVoiceServices } from './services'
 import { voiceTarget } from './targets'
 import { fakeMeetingSession, fakeSession, type FakeSession } from './testing/fakeSession'
@@ -61,6 +61,15 @@ const MOVE: Proposal = {
   fields: [{ label: 'Column', from: 'Todo', to: 'Done' }],
 }
 
+const CREATE: Proposal = {
+  id: 'p2',
+  kind: 'create_card',
+  cardRef: null,
+  summary: 'create this card?',
+  confirmLabel: 'Create card',
+  fields: [{ label: 'Title', from: null, to: 'Runbook for a lost node' }],
+}
+
 let answers: Record<string, unknown>
 let session: FakeSession
 const confirm = vi.fn<(id: string) => Promise<ProposalOutcome>>()
@@ -81,6 +90,7 @@ beforeEach(() => {
     '/me': { person: PERSON, scopes: [] },
     '/voice': { enabled: true },
     '/tasks/ATL-41': CARD,
+    '/tasks/ATL-42': { ...CARD, id: 'other-id', reference: 'ATL-42', title: 'The other card' },
     '/projects/ATL/columns': { columns: [{ id: 'todo', name: 'Todo', outcomes: [] }] },
     '/projects/ATL/members': { members: [PERSON] },
     '/projects/ATL/templates': empty,
@@ -158,7 +168,28 @@ async function speakTo() {
 }
 
 const dock = () => within(screen.getByRole('region', { name: 'Voice' }))
-const ask = (proposal: Proposal = MOVE) => act(() => session.command({ type: 'propose', proposal }))
+/** What can be used: every dialog but the innermost is inert. */
+function inFront() {
+  const dialog = screen.getAllByRole('dialog').find((one) => one.parentElement?.inert !== true)
+  if (!dialog) throw new Error('No dialog is in front.')
+  return within(dialog)
+}
+
+/** A button that can be used, once there is one. */
+const button = (name: string) => waitFor(() => inFront().getByRole('button', { name }))
+
+/**
+ * Not in `act`, but as `waitFor` does it: a dialog this opens takes focus,
+ * user-event has wrapped `focus` in an `act` of its own, and one inside another
+ * that is already flushing leaves the rest of the flush outside both.
+ */
+const tell = (command: VoiceCommand) =>
+  getConfig().asyncWrapper(() => {
+    session.command(command)
+    return Promise.resolve()
+  })
+const ask = (proposal: Proposal = MOVE) => tell({ type: 'propose', proposal })
+const open = (ref: string) => tell({ type: 'open', open: { kind: 'card', ref } })
 
 describe('where voice is off', () => {
   it.each([
@@ -349,9 +380,9 @@ describe('with a dialog open', () => {
 
   it('leaves focus on the mic when a dialog closes behind it', async () => {
     await speakTo()
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } }))
+    await open('ATL-41')
     await screen.findByRole('heading', { name: 'Design ledger event schema' })
-    ask()
+    await ask()
     const mic = screen.getByRole('button', { name: 'End voice session' })
     mic.focus()
 
@@ -365,7 +396,7 @@ describe('with a dialog open', () => {
 describe('a change that is waiting', () => {
   it('opens the card, shows what would change, and puts the card’s own edits away', async () => {
     await speakTo()
-    ask()
+    await ask()
 
     const dialog = within(await screen.findByRole('dialog', { name: 'ATL-41' }))
     expect(dialog.getByText('Voice asks: move ATL-41 to Done?')).toBeTruthy()
@@ -377,7 +408,7 @@ describe('a change that is waiting', () => {
 
   it('is made once by the button, and gives the page back', async () => {
     await speakTo()
-    ask()
+    await ask()
     await userEvent.dblClick(await screen.findByRole('button', { name: 'Move to Done' }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
@@ -387,7 +418,7 @@ describe('a change that is waiting', () => {
 
   it('goes on Escape before the dialog does, and leaves focus in the dialog', async () => {
     await speakTo()
-    ask()
+    await ask()
     ;(await screen.findByRole('button', { name: 'Move to Done' })).focus()
 
     await userEvent.keyboard('{Escape}')
@@ -402,7 +433,7 @@ describe('a change that is waiting', () => {
 
   it('goes when the dialog is closed over it', async () => {
     await speakTo()
-    ask()
+    await ask()
     await screen.findByRole('button', { name: 'Move to Done' })
 
     await press('Close')
@@ -416,7 +447,7 @@ describe('a change that is waiting', () => {
     await press('Open the card')
     await screen.findByRole('heading', { name: CARD.title })
 
-    ask()
+    await ask()
 
     expect(await screen.findByRole('button', { name: 'Move to Done' })).toBeTruthy()
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
@@ -429,17 +460,109 @@ describe('a change that is waiting', () => {
     const title = screen.getByDisplayValue(CARD.title)
     await userEvent.type(title, ', again')
 
-    ask()
+    await ask()
     await userEvent.click(await screen.findByRole('button', { name: 'Move to Done' }))
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
 
     expect(screen.getByDisplayValue(`${CARD.title}, again`)).toBe(title)
   })
 
+  it('is asked in front when its card is open under another', async () => {
+    await speakTo()
+    await press('Open the card')
+    await screen.findByRole('heading', { name: CARD.title })
+    await open('ATL-42')
+    await screen.findByRole('heading', { name: 'The other card' })
+
+    await ask()
+    await userEvent.click(await button('Move to Done'))
+
+    // Answered, it goes back to what was being read.
+    await waitFor(() => expect(inFront().getByText('The other card')).toBeTruthy())
+    expect(confirm.mock.calls).toEqual([['p1']])
+  })
+
+  it('comes back in front when the voice opens another card over it', async () => {
+    await speakTo()
+    await ask()
+    await screen.findByRole('button', { name: 'Move to Done' })
+
+    await open('ATL-42')
+    await screen.findByRole('heading', { name: 'The other card' })
+
+    expect(await button('Move to Done')).toBeTruthy()
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
+  it('comes back in front as a new card too', async () => {
+    await speakTo()
+    await ask(CREATE)
+    await open('ATL-42')
+    await screen.findByRole('heading', { name: 'The other card' })
+
+    expect(await button('Create card')).toBeTruthy()
+  })
+
+  it('is asked over a card the voice opened and the person is editing', async () => {
+    await speakTo()
+    await open('ATL-41')
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit task' }))
+    await userEvent.type(screen.getByDisplayValue(CARD.title), ', again')
+
+    await ask()
+    await userEvent.click(await button('Move to Done'))
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+
+    expect(screen.getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('is asked over the form of the very card it was asked about before', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+    await userEvent.click(await button('Edit task'))
+
+    await ask({ ...MOVE, id: 'p3' })
+
+    expect(await button('Move to Done')).toBeTruthy()
+  })
+
+  it('is asked again under an id that was settled before, and can be settled again', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+
+    await ask()
+    await userEvent.click(await button('Move to Done'))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('opens the card again to say it was refused, when it was closed meanwhile', async () => {
+    let refuse: (error: Error) => void = () => undefined
+    confirm.mockReturnValue(new Promise((_, reject) => (refuse = reject)))
+    await speakTo()
+    await ask()
+    await userEvent.click(await screen.findByRole('button', { name: 'Move to Done' }))
+    await press('Close')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    act(() => refuse(new ApiError(409, 'conflict', 'It has open sub-tasks.')))
+    expect(await screen.findByText('It has open sub-tasks.')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe(
+      'It has open sub-tasks. Nothing was changed.',
+    )
+
+    await userEvent.click(screen.getAllByRole('button', { name: 'Close' })[0] as HTMLElement)
+    await press('Open the card')
+    await screen.findByRole('heading', { name: CARD.title })
+    expect(screen.queryByText('It has open sub-tasks.')).toBeNull()
+  })
+
   it('says in the dialog why the server would not make it', async () => {
     confirm.mockRejectedValue(new Error('It has open sub-tasks.'))
     await speakTo()
-    ask()
+    await ask()
     await userEvent.click(await screen.findByRole('button', { name: 'Move to Done' }))
 
     expect(await screen.findByText('It has open sub-tasks.')).toBeTruthy()
@@ -447,16 +570,9 @@ describe('a change that is waiting', () => {
 
   it('shows a card that does not exist yet as it would be written', async () => {
     await speakTo()
-    ask({
-      id: 'p2',
-      kind: 'create_card',
-      cardRef: null,
-      summary: 'create this card?',
-      confirmLabel: 'Create card',
-      fields: [{ label: 'Title', from: null, to: 'Runbook for a lost node' }],
-    })
+    await ask(CREATE)
 
-    const draft = within(screen.getByRole('dialog', { name: 'New card' }))
+    const draft = within(await screen.findByRole('dialog', { name: 'New card' }))
     expect(draft.getByText('Runbook for a lost node')).toBeTruthy()
     await userEvent.click(draft.getByRole('button', { name: 'Cancel' }))
 
@@ -465,10 +581,107 @@ describe('a change that is waiting', () => {
   })
 })
 
+describe('what the person has typed', () => {
+  const MOVE_OTHER: Proposal = { ...MOVE, id: 'p4', cardRef: 'ATL-42' }
+
+  const typeComment = async () =>
+    userEvent.type(await waitFor(() => inFront().getByLabelText('Add a comment')), 'Numbers sent.')
+  const typeTitle = async () => {
+    await userEvent.click(await button('Edit task'))
+    await userEvent.type(inFront().getByDisplayValue(CARD.title), ', again')
+  }
+  const answerNo = async () => userEvent.click(await button('Cancel'))
+  const inFrontIs = (title: string) =>
+    waitFor(() => inFront().getByRole('heading', { name: title }))
+  /** Close what is in front, and what comes to the front behind it. */
+  const close = async () => {
+    const [cross] = inFront().getAllByRole('button', { name: 'Close' })
+    await userEvent.click(cross as HTMLElement)
+  }
+
+  it('is there under another card opened while a question waits', async () => {
+    await speakTo()
+    await ask()
+    await typeComment()
+
+    await open('ATL-42')
+    await inFrontIs('ATL-41')
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(3))
+    await close()
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+
+  it('is there under a question about another card', async () => {
+    await speakTo()
+    await ask()
+    await answerNo()
+    await typeComment()
+
+    await ask(MOVE_OTHER)
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+
+  it('is there under a question about another card when it was typed in the form', async () => {
+    await speakTo()
+    await ask()
+    await answerNo()
+    await typeTitle()
+
+    await ask(MOVE_OTHER)
+    await inFrontIs('ATL-42')
+    await close()
+
+    expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('is there under another card the voice opens, and is gone back to when asked for', async () => {
+    await speakTo()
+    await open('ATL-41')
+    await typeTitle()
+
+    await open('ATL-42')
+    await inFrontIs('ATL-42')
+    await open('ATL-41')
+
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
+    expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('outlasts a yes given in the dialog it was typed in', async () => {
+    await speakTo()
+    await ask()
+    await typeComment()
+
+    await userEvent.click(inFront().getByRole('button', { name: 'Move to Done' }))
+    await waitFor(() => expect(screen.queryByText(/Voice asks/)).toBeNull())
+
+    expect(inFront().getByDisplayValue('Numbers sent.')).toBeTruthy()
+  })
+})
+
 describe('a card the voice opens', () => {
+  it('takes the place of the last one, and may be the last one again', async () => {
+    await speakTo()
+    await ask()
+    await userEvent.click(await button('Cancel'))
+
+    await open('ATL-42')
+    await screen.findByRole('heading', { name: 'The other card' })
+    await open('ATL-41')
+
+    await waitFor(() => expect(inFront().getByRole('heading', { name: CARD.title })).toBeTruthy())
+    expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
   it('has its checklist outlined once it has loaded', async () => {
     await speakTo()
-    act(() => session.command({ type: 'open', open: { kind: 'card', ref: 'ATL-41' } }))
+    await open('ATL-41')
     act(() => session.command({ type: 'look', target: 'check:item', label: 'ATL-41 · checklist' }))
 
     const item = await screen.findByText('Write it down')

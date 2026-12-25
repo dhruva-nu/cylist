@@ -9,15 +9,16 @@ import { stripBase } from '../api/basePath'
 import { OpenCard } from '../components/OpenCard'
 import { Overlay } from '../components/Overlay'
 import { NewCardDialog } from './AskedChange'
-import { useVoiceState } from './context'
-import type { VoiceController } from './controller'
+import { VoiceDialogKey, useVoiceState } from './context'
+import { NEW_CARD, type VoiceController } from './controller'
 import { LookAt } from './LookAt'
 import { useCorner } from './meetingContext'
+import { levelOf } from './session'
 import { VoiceDock } from './VoiceDock'
 import { VoiceGlow } from './VoiceGlow'
 
 export function VoiceLayer({ controller }: { controller: VoiceController }) {
-  const { phase, change } = useVoiceState(controller)
+  const { phase } = useVoiceState(controller)
   const corner = useCorner()
   useContextMessages(controller)
   useVoiceKeys(controller)
@@ -25,24 +26,10 @@ export function VoiceLayer({ controller }: { controller: VoiceController }) {
   return (
     <>
       <Overlay>
-        <VoiceGlow
-          phase={phase}
-          level={() =>
-            phase === 'speaking'
-              ? controller.session.outputLevel()
-              : controller.session.inputLevel()
-          }
-        />
+        <VoiceGlow phase={phase} level={() => levelOf(controller.session, phase)} />
       </Overlay>
       <LookAt controller={controller} />
-      <VoiceCard controller={controller} />
-      {change?.kind === 'create_card' ? (
-        <NewCardDialog
-          change={change}
-          onConfirm={() => controller.confirm()}
-          onCancel={() => controller.cancel()}
-        />
-      ) : null}
+      <VoiceDialogs controller={controller} />
       {corner === 'mic' ? <VoiceDock controller={controller} /> : null}
     </>
   )
@@ -86,31 +73,38 @@ function useVoiceKeys(controller: VoiceController): void {
 }
 
 /**
- * The card the voice has open.
+ * The cards the voice opened, and the question it is waiting on.
  *
- * Opened by a command, or because a change to it is waiting and no dialog on
- * screen can show that: the question must not go unseen because the person
- * went to another page, or has the card open in its form.
+ * A change is asked about in whatever dialog on its card is in front. Where
+ * there is none — the card is not open, or is open in its form, or is under
+ * something else, or is not written yet — it gets one here, for as long as it
+ * waits and again if it is refused: neither must go unseen.
  */
-function VoiceCard({ controller }: { controller: VoiceController }) {
-  const { openCard, change, hosts } = useVoiceState(controller)
-  const unseen =
-    change?.status === 'waiting' && change.cardRef !== null && !hosts.includes(change.cardRef)
-      ? change.cardRef
-      : null
+function VoiceDialogs({ controller }: { controller: VoiceController }) {
+  const { change, front, dialogs } = useVoiceState(controller)
+  useEffect(() => controller.ask(), [controller, change, front, dialogs])
 
-  useEffect(() => {
-    if (unseen !== null) controller.openCard(unseen)
-  }, [controller, unseen])
-
-  if (openCard === null) return null
   return (
-    <OpenCard
-      projectKey={projectKeyOf(openCard)}
-      reference={openCard}
-      onOpen={(reference) => controller.openCard(reference)}
-      onClose={() => controller.closeCard()}
-    />
+    <>
+      {dialogs.map(({ key, about }) => (
+        <VoiceDialogKey.Provider key={key} value={key}>
+          {about !== NEW_CARD ? (
+            <OpenCard
+              projectKey={projectKeyOf(about)}
+              reference={about}
+              onOpen={(reference) => controller.openCard(reference)}
+              onClose={() => controller.closeDialog(key)}
+            />
+          ) : change?.kind === 'create_card' ? (
+            <NewCardDialog
+              change={change}
+              onConfirm={() => controller.confirm()}
+              onCancel={() => controller.cancel()}
+            />
+          ) : null}
+        </VoiceDialogKey.Provider>
+      ))}
+    </>
   )
 }
 

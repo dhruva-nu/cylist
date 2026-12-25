@@ -1,5 +1,6 @@
 /** Everything the voice shell says on screen, in one place to read it through. */
 
+import { errorMessage } from '../api/http'
 import type { MeetingPauseReason } from '../api/meetingTypes'
 import type { Proposal, ProposalKind, ProposalOutcome } from './commands'
 import type { VoiceFailure, VoicePhase } from './session'
@@ -92,6 +93,11 @@ export function meetingLostLine(reason: Exclude<MeetingPauseReason, 'pressed'>):
   return reason === 'connection_lost'
     ? 'Connection lost. Nothing is being heard.'
     : 'Listening stopped after an hour.'
+}
+
+/** Why a change was not made, when the server would not take the yes. */
+export function refusedLine(error: unknown): string {
+  return `${errorMessage(error)} ${NOTHING_CHANGED}`
 }
 
 /** Notices the brain may put in the bubble, by code. A code not here is ignored. */
