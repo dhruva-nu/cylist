@@ -1,26 +1,155 @@
-"""Three changes to a card that can be made from more than one place.
+"""The changes to a card that can be made from more than one place.
 
-Finishing a sub-task, ticking a box and moving a card's stage are what the
-board's own routes do — and what ticking a linked to-do on a day's plan does
-too. Each is written here once, change and history line together, so the two
-paths cannot drift: a to-do ticked is the card changed exactly as the board
-would change it, and recorded the same way.
+The board's own routes make all of them. Ticking a linked to-do on a day's plan
+finishes a sub-task, ticks a box or moves a stage as well, and a meeting being
+listened to creates cards, comments on them, and undoes both. Each is written
+here once, change and history line together, so the paths cannot drift: whichever
+way it was asked for, the card is changed exactly as the board would change it,
+and recorded the same way.
 
 None of these checks who may: the caller does — the route with its guard, and
-the day's plan with the same rules (``may_write_card``, ``may_stage_card``) the
+the others with the same rules (``may_write_card``, ``may_stage_card``) the
 board's guards apply.
 """
 
 from __future__ import annotations
 
+from uuid import UUID
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
-from app.models.activity import Verb
-from app.models.task import Task, TaskChecklistItem
-from app.services import tasks
-from app.services.commands.tasks import ChecklistItemUpdate
+from app.models.activity import EntityType, Verb
+from app.models.project import Project
+from app.models.task import Task, TaskChecklistItem, TaskComment
+from app.services import activity, mentions, tasks
+from app.services.commands.tasks import (
+    ChecklistItemCreate,
+    ChecklistItemUpdate,
+    CommentCreate,
+    TaskCreate,
+    TaskStatusChange,
+    TaskUpdate,
+)
 from app.services.tasks.recording import record_on_card
+
+
+async def create(
+    session: AsyncSession, principal: Principal, project: Project, body: TaskCreate
+) -> Task:
+    """Add a card to the board, and start its history."""
+    task = await tasks.create(session, project, body, creator_id=principal.person_id)
+    await record_on_card(session, principal, Verb.TASK_CREATED, task, {"title": task.title})
+    return task
+
+
+async def update(session: AsyncSession, principal: Principal, task: Task, body: TaskUpdate) -> Task:
+    """Change a card's fields, and say which on its history."""
+    updated, changes = await tasks.update(session, task, body)
+    await record_on_card(session, principal, Verb.TASK_UPDATED, updated, {"changes": changes})
+    return updated
+
+
+async def change_status(
+    session: AsyncSession, principal: Principal, task: Task, body: TaskStatusChange
+) -> Task:
+    """Stall a card or set it going again, and say so on its history."""
+    updated, entry = await tasks.change_status(session, task, body)
+    status_change = tasks.field_change("status", "status", entry.meta["from"], entry.meta["to"])
+    await record_on_card(
+        session,
+        principal,
+        Verb.TASK_STATUS_CHANGED,
+        updated,
+        {**entry.meta, "changes": [status_change]},
+    )
+    return updated
+
+
+async def delete(session: AsyncSession, principal: Principal, task: Task) -> None:
+    """Take a card off the board for good, and leave a line that says it was there."""
+    project_id, reference = task.project_id, task.reference
+    await tasks.delete(session, task)
+    # No entity id: the card is gone, and the reference is what the entry
+    # still has to name it by.
+    await activity.record(
+        session,
+        principal,
+        Verb.TASK_DELETED,
+        entity_type=EntityType.TASK,
+        project_id=project_id,
+        payload={"reference": reference},
+    )
+
+
+async def comment(
+    session: AsyncSession, principal: Principal, task: Task, body: CommentCreate
+) -> TaskComment:
+    """Say something on a card, and quote it on its history."""
+    entry = await tasks.comment(session, task, body)
+    tagged = await mentions.tagged_on_project(session, task.project_id, entry.body)
+    await record_on_card(
+        session,
+        principal,
+        Verb.TASK_COMMENTED,
+        task,
+        {
+            "comment_id": str(entry.id),
+            # The words, not just the fact of them: a history line reading
+            # "Added a comment." sends you to the card to find out what for.
+            # Kept in the entry rather than looked up through `comment_id`, so
+            # the record still says what was said after the comment is edited.
+            "comment": activity.excerpt(entry.body),
+            # Who it tagged, read from the whole text rather than the excerpt
+            # and kept for the same reason: a hook asking "did this comment
+            # tag somebody?" gets the answer as it was when it was said.
+            "mentioned": [{"id": str(person.id), "name": person.name} for person in tagged],
+        },
+    )
+    return entry
+
+
+async def delete_comment(session: AsyncSession, principal: Principal, entry: TaskComment) -> None:
+    """Take a remark off a card, and say what it was on its history."""
+    task = await tasks.get(session, entry.task_id)
+    comment_id, said = entry.id, entry.body
+    await tasks.delete_comment(session, entry)
+    await record_on_card(
+        session,
+        principal,
+        Verb.TASK_COMMENT_DELETED,
+        task,
+        {"comment_id": str(comment_id), "comment": activity.excerpt(said)},
+    )
+
+
+async def add_checklist_item(
+    session: AsyncSession, principal: Principal, task: Task, body: ChecklistItemCreate
+) -> TaskChecklistItem:
+    """Add a tick box to a card, and say so on its history."""
+    item = await tasks.add_checklist_item(session, task, body)
+    await record_on_card(
+        session, principal, Verb.TASK_CHECKLIST_ADDED, task, _box(item.id, item.title)
+    )
+    return item
+
+
+async def delete_checklist_item(
+    session: AsyncSession, principal: Principal, item: TaskChecklistItem
+) -> None:
+    """Take a tick box off a card, and say so on its history."""
+    task = await tasks.get(session, item.task_id)
+    item_id, title = item.id, item.title
+    await tasks.delete_checklist_item(session, item)
+    await record_on_card(
+        session, principal, Verb.TASK_CHECKLIST_DELETED, task, _box(item_id, title)
+    )
+
+
+def _box(item_id: UUID, title: str) -> dict[str, str]:
+    """A tick box as its card's history names it: by its words, for a reader, and by
+    its id, for telling two boxes with the same words apart."""
+    return {"item_id": str(item_id), "title": title}
 
 
 async def finish(
@@ -60,7 +189,7 @@ async def update_checklist_item(
         principal,
         Verb.TASK_CHECKLIST_UPDATED,
         task,
-        {"title": updated.title, "state": updated.state.value},
+        {**_box(updated.id, updated.title), "state": updated.state.value},
     )
     return updated
 
