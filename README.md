@@ -8,6 +8,8 @@ the same board you do.
 
 *[Watch the launch film with sound](cylist-launch-video/cylist-launch.mp4) (1 minute).*
 
+https://github.com/user-attachments/assets/827ef1a4-e461-4017-a924-77f229bab432
+
 | Area | What it holds |
 | --- | --- |
 | **Board** | Tasks as cards across named columns, with priorities, due dates, sub-tasks and checklists. A card put *on hold* or *blocked* has to say why, and the last column says how the work ended: Done, Cancelled, In prod. |
