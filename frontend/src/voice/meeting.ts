@@ -14,7 +14,7 @@ import { ApiError, errorMessage } from '../api/http'
 import type { Meeting, MeetingInput, MeetingStarted } from '../api/meetingTypes'
 import { announce } from '../components/announcements'
 import { NOTICES, failureLine, meetingLostLine } from './copy'
-import type { VoiceServices } from './services'
+import type { VoiceConnection, VoiceServices } from './services'
 import {
   isLive,
   type Unsubscribe,
@@ -32,6 +32,8 @@ export interface MeetingTrouble {
   line: string
   /** The other meeting that is in the way, where that is the trouble. */
   inTheWay: Pick<HeldMeeting, 'id' | 'project_key'> | null
+  /** Whether this tab was listening to it and has been stopped, which starting again undoes. */
+  stopped: boolean
 }
 
 export interface MeetingVoiceState {
@@ -85,6 +87,12 @@ export class MeetingVoice {
   readonly #listeners = new Set<() => void>()
   #line: Line | null = null
   #state: MeetingVoiceState = NO_MEETING
+  /**
+   * Everything said to the server so far has been answered. The next stretch of
+   * listening waits for it: a start that was cancelled still makes a meeting,
+   * and until that is taken away again nothing else can be started.
+   */
+  #settled: Promise<unknown> = Promise.resolve()
 
   constructor(services: MeetingServices) {
     this.#services = services
@@ -132,21 +140,9 @@ export class MeetingVoice {
 
     const session = this.#services.createSession({
       silent: true,
-      open: async () => {
-        try {
-          const started = await ask()
-          if (this.#line === line) await this.#services.remember(started.meeting)
-          // Asked again, because keeping it takes a moment too.
-          if (this.#line !== line) {
-            this.#abandon(started.meeting, meeting === null)
-            throw new Error('The microphone was let go of before the meeting began.')
-          }
-          this.#set({ meeting: heldOf(started.meeting), joined: true })
-          return started.voice.connection
-        } catch (error) {
-          line.refusal = { error }
-          throw error
-        }
+      open: () => {
+        const before = this.#settled
+        return this.#keepTrack(this.#join(line, meeting === null, before, ask))
       },
     })
     const quiet = [
@@ -171,17 +167,49 @@ export class MeetingVoice {
     session.start()
   }
 
+  /** Have the server begin, once it is done with whatever came before. */
+  async #join(
+    line: Line,
+    isNew: boolean,
+    before: Promise<unknown>,
+    ask: () => Promise<MeetingStarted>,
+  ): Promise<VoiceConnection> {
+    const letGoOf = () => new Error('The microphone was let go of before the meeting began.')
+    try {
+      await before
+      if (this.#line !== line) throw letGoOf()
+      const started = await ask()
+      if (this.#line === line) await this.#services.remember(started.meeting)
+      // Asked again, because keeping it takes a moment too.
+      if (this.#line !== line) {
+        await this.#abandon(started.meeting, isNew)
+        throw letGoOf()
+      }
+      this.#set({ meeting: heldOf(started.meeting), joined: true })
+      return started.voice.connection
+    } catch (error) {
+      line.refusal = { error }
+      throw error
+    }
+  }
+
+  #keepTrack<T>(request: Promise<T>): Promise<T> {
+    this.#settled = Promise.allSettled([this.#settled, request])
+    return request
+  }
+
   /** Stop listening, and have the server stop the clock. Never rejects: see `trouble`. */
   async pause(meeting: HeldMeeting): Promise<void> {
     const mine = this.#state.meeting?.id === meeting.id
     if (mine) this.letGo()
     try {
-      await this.#services.remember(await this.#services.api.pauseMeeting(meeting.id))
+      const paused = this.#keepTrack(this.#services.api.pauseMeeting(meeting.id))
+      await this.#services.remember(await paused)
       if (mine) this.settle(meeting.id)
       announce('Paused. Not listening.')
     } catch (error) {
       const line = errorMessage(error)
-      this.#set({ trouble: { meeting, line, inTheWay: null } })
+      this.#set({ trouble: { meeting, line, inTheWay: null, stopped: false } })
       announce(line)
     }
   }
@@ -190,7 +218,15 @@ export class MeetingVoice {
   letGo(): void {
     if (this.#line === null) return
     this.#hangUp(this.#line)
-    this.#set({ phase: 'idle', joined: false, notice: null })
+    const { meeting, trouble } = this.#state
+    // Whatever was refused because of this one no longer would be.
+    const over = trouble?.inTheWay != null && trouble.inTheWay.id === meeting?.id
+    this.#set({
+      phase: 'idle',
+      joined: false,
+      notice: null,
+      ...(over ? { trouble: null } : {}),
+    })
   }
 
   /** The server says the meeting is no longer being listened to, so there is nothing to hold. */
@@ -204,7 +240,7 @@ export class MeetingVoice {
     const { meeting } = this.#state
     if (this.#line === null) return
     this.letGo()
-    this.#set({ meeting: null, trouble: { meeting, line, inTheWay: null } })
+    this.#set({ meeting: null, trouble: { meeting, line, inTheWay: null, stopped: true } })
     announce(line)
   }
 
@@ -234,18 +270,19 @@ export class MeetingVoice {
     this.letGo()
     const trouble =
       line.refusal === null
-        ? { meeting, line: lineOf(failure), inTheWay: null }
+        ? { meeting, line: lineOf(failure), inTheWay: null, stopped: line.heard }
         : {
             meeting,
             line: errorMessage(line.refusal.error),
             inTheWay: inTheWayOf(line.refusal.error),
+            stopped: false,
           }
     this.#set({ trouble })
     announce(trouble.line)
     // Created, and never connected: nothing on the far side will notice a line
     // dropping that was never up, so it is told. One that did drop is left for
     // the server to find, which is how it comes to record why.
-    if (meeting && joined && !line.heard) this.#pauseQuietly(meeting.id)
+    if (meeting && joined && !line.heard) void this.#keepTrack(this.#pauseQuietly(meeting.id))
   }
 
   // --- The rest --------------------------------------------------------------
@@ -261,20 +298,18 @@ export class MeetingVoice {
    * A meeting nobody has been heard in is taken away again; one that was being
    * resumed goes back to being paused.
    */
-  #abandon(meeting: Meeting, isNew: boolean): void {
-    if (isNew) this.#services.api.deleteMeeting(meeting.id).catch(() => undefined)
-    else this.#pauseQuietly(meeting.id)
+  async #abandon(meeting: Meeting, isNew: boolean): Promise<void> {
+    if (!isNew) return this.#pauseQuietly(meeting.id)
+    await this.#services.api.deleteMeeting(meeting.id).catch(() => undefined)
   }
 
-  #pauseQuietly(meetingId: string): void {
-    this.#services.api.pauseMeeting(meetingId).then(
-      async (meeting) => {
-        await this.#services.remember(meeting)
-        this.settle(meetingId)
-      },
+  async #pauseQuietly(meetingId: string): Promise<void> {
+    try {
+      await this.#services.remember(await this.#services.api.pauseMeeting(meetingId))
+      this.settle(meetingId)
+    } catch {
       // A session nothing connects to is over within a minute, server-side.
-      () => undefined,
-    )
+    }
   }
 
   /** Why `wanted` cannot be listened to: this tab is already listening. */
@@ -284,6 +319,7 @@ export class MeetingVoice {
       meeting: wanted,
       line: failureLine({ reason: 'meeting-live', title }),
       inTheWay: this.#state.meeting,
+      stopped: false,
     }
   }
 

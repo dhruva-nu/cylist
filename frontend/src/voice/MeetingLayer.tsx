@@ -26,13 +26,13 @@ export function MeetingLayer({ voice }: { voice: MeetingVoice }) {
   useLeavePrompt(phase !== 'idle')
 
   // The meeting's page says what went wrong too. Having been read there, it
-  // does not follow its reader about the rest of the app.
+  // does not follow its reader about the rest of the app: not even where
+  // another meeting is being listened to, whose bar it would turn up in.
   const showing = useShowingMeeting()
   useEffect(() => {
     if (showing === null) return
     return () => {
-      const { phase: now, trouble } = voice.state()
-      if (now === 'idle' && trouble?.meeting?.id === showing) voice.dismissTrouble()
+      if (voice.state().trouble?.meeting?.id === showing) voice.dismissTrouble()
     }
   }, [showing, voice])
 
@@ -42,6 +42,7 @@ export function MeetingLayer({ voice }: { voice: MeetingVoice }) {
         <VoiceGlow phase={phase} level={voice.level} />
       </Overlay>
       {meeting ? <KeepInStep key={meeting.id} meeting={meeting} voice={voice} /> : null}
+      <TroubleWatch voice={voice} />
       {corner === 'meeting' ? <MeetingBar voice={voice} /> : null}
     </>
   )
@@ -63,12 +64,16 @@ function useLeavePrompt(listening: boolean): void {
  * It can be paused from another tab and ended by an admin, and the hour can run
  * out. The microphone goes off as soon as any of that is known, without waiting
  * for the line to be cut.
+ *
+ * So the server is asked, and asked while nobody is looking at the tab: the
+ * socket holds its nudges back from a hidden one, and says nothing at all to
+ * somebody who has been taken off the project.
  */
 function KeepInStep({ meeting, voice }: { meeting: HeldMeeting; voice: MeetingVoice }) {
   const queryClient = useQueryClient()
   const { state } = useMeetingVoice()
-  const { data, error } = useMeeting(meeting.id, meeting.project_key)
   const listening = state.phase !== 'idle'
+  const { data, error } = useMeeting(meeting.id, meeting.project_key, { watched: listening })
   const gone = error instanceof ApiError && error.code === 'not_found'
 
   useEffect(() => {
@@ -85,6 +90,43 @@ function KeepInStep({ meeting, voice }: { meeting: HeldMeeting; voice: MeetingVo
     else if (!listening) voice.settle(meeting.id)
   }, [data, gone, listening, meeting.id, queryClient, state.joined, voice])
 
+  return null
+}
+
+/** Take back what is said to be wrong once it no longer is. */
+function TroubleWatch({ voice }: { voice: MeetingVoice }) {
+  const { state } = useMeetingVoice()
+  const { meeting: held, trouble } = state
+  if (trouble?.inTheWay) {
+    const { id } = trouble.inTheWay
+    return <DismissOnce key={id} meeting={trouble.inTheWay} is="stopped" voice={voice} />
+  }
+  // One still held has not been found to be paused yet, and may only seem live.
+  if (trouble?.stopped && trouble.meeting && trouble.meeting.id !== held?.id) {
+    return (
+      <DismissOnce key={trouble.meeting.id} meeting={trouble.meeting} is="live" voice={voice} />
+    )
+  }
+  return null
+}
+
+function DismissOnce({
+  meeting,
+  is,
+  voice,
+}: {
+  meeting: Pick<HeldMeeting, 'id' | 'project_key'>
+  is: 'live' | 'stopped'
+  voice: MeetingVoice
+}) {
+  // Only what is said from now on: what is cached may be from before the trouble.
+  const { data, error, isFetchedAfterMount } = useMeeting(meeting.id, meeting.project_key)
+  const gone = error instanceof ApiError && error.code === 'not_found'
+  const live = !gone && data?.phase === 'live'
+  const over = isFetchedAfterMount && (is === 'live' ? live : gone || (data !== undefined && !live))
+  useEffect(() => {
+    if (over) voice.dismissTrouble()
+  }, [over, voice])
   return null
 }
 

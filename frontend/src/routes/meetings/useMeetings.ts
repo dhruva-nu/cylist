@@ -9,20 +9,41 @@
  */
 
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { useMemo } from 'react'
-import { ApiError, api, type Meeting, type MeetingLine } from '../../api/client'
-import { queryKeys } from '../../api/queries'
+import { useEffect, useMemo, useRef } from 'react'
+import { ApiError, api, type Meeting, type MeetingLine, type MeetingPhase } from '../../api/client'
+import { queryKeys, useInvalidate } from '../../api/queries'
 import { useBoardSocket } from '../useBoardSocket'
 
 const POLL_MS = 2_500
+/** Nothing is being said while it is paused, but somebody may press Resume. */
+const PAUSED_POLL_MS = 10_000
+/**
+ * How long after it stops there may still be something to come. What was heard
+ * before Pause or End is gone through for up to 15 seconds after it, and the
+ * rest is for the last of that to be asked about.
+ */
+const STILL_FINISHING_MS = 20_000
+
+/** How long to wait before asking again of a meeting that has been in `phase` for a while. */
+export function pollEvery(phase: MeetingPhase | undefined, forMs: number): number | false {
+  if (phase === undefined) return false
+  if (phase === 'live' || forMs < STILL_FINISHING_MS) return POLL_MS
+  return phase === 'paused' ? PAUSED_POLL_MS : false
+}
 
 /**
- * How a meeting is read. Never from a cache alone: what was missed while the
- * page was elsewhere was missed for good, because no socket was listening.
+ * The pace at which a meeting is asked about where no socket tells of it.
+ *
+ * Timed from when this page learnt of the phase and not from the server's
+ * clock, which need not agree with this one.
  */
-function useKeptLive(projectKey: string, live: boolean) {
+function usePace(projectKey: string): (phase: MeetingPhase | undefined) => number | false {
   const { connected } = useBoardSocket(projectKey)
-  return { staleTime: 0, refetchInterval: live && !connected ? POLL_MS : (false as const) }
+  const since = useRef<{ phase: MeetingPhase | undefined; at: number }>({ phase: undefined, at: 0 })
+  return (phase) => {
+    if (since.current.phase !== phase) since.current = { phase, at: Date.now() }
+    return connected ? false : pollEvery(phase, Date.now() - since.current.at)
+  }
 }
 
 /** A project's meetings, newest first, a page at a time. */
@@ -36,13 +57,27 @@ export function useMeetingList(projectKey: string) {
   })
 }
 
-export function useMeeting(meetingId: string, projectKey: string) {
-  const { staleTime, refetchInterval } = useKeptLive(projectKey, true)
+/**
+ * One meeting, never from a cache alone: what was missed while the page was
+ * elsewhere was missed for good, because no socket was listening.
+ */
+export function useMeeting(
+  meetingId: string,
+  projectKey: string,
+  {
+    watched = false,
+  }: {
+    /** Ask whatever the socket says, and in a hidden tab too: a microphone hangs on the answer. */
+    watched?: boolean
+  } = {},
+) {
+  const pace = usePace(projectKey)
   return useQuery({
     queryKey: queryKeys.meeting(meetingId),
     queryFn: ({ signal }) => api.getMeeting(meetingId, signal),
-    staleTime,
-    refetchInterval: (query) => (query.state.data?.phase === 'live' ? refetchInterval : false),
+    staleTime: 0,
+    refetchInterval: (query) => (watched ? POLL_MS : pace(query.state.data?.phase)),
+    refetchIntervalInBackground: watched,
     // A meeting that is not there will not be there in a second either.
     retry: (failures, error) =>
       !(error instanceof ApiError && error.code === 'not_found') && failures < 2,
@@ -109,9 +144,25 @@ function firstUnsettled(pages: LinePages['pages']): number {
 }
 
 /** Everything said, changed and asked in a meeting. */
-export function useMeetingRecord(meetingId: string, projectKey: string, live: boolean) {
+export function useMeetingRecord(meetingId: string, projectKey: string, phase: MeetingPhase) {
   const queryClient = useQueryClient()
-  const kept = useKeptLive(projectKey, live)
+  const invalidate = useInvalidate()
+  const pace = usePace(projectKey)
+  const kept = { staleTime: 0, refetchInterval: () => pace(phase) }
+
+  // Read once more whenever it stops or goes on, socket or no socket: the last
+  // thing before the change may be what the change was heard ahead of.
+  const read = useRef(phase)
+  useEffect(() => {
+    if (read.current === phase) return
+    read.current = phase
+    void invalidate(
+      queryKeys.meetingLines(meetingId),
+      queryKeys.meetingChanges(meetingId),
+      queryKeys.meetingQuestions(meetingId),
+    )
+  }, [invalidate, meetingId, phase])
+
   const lines = useQuery({
     queryKey: queryKeys.meetingLines(meetingId),
     queryFn: ({ signal }) =>
@@ -133,10 +184,15 @@ export function useMeetingRecord(meetingId: string, projectKey: string, live: bo
     ...kept,
   })
   const said = useMemo(() => lines.data?.pages.flatMap((page) => page.items), [lines.data])
+  // One that was asked again, better, is not asked twice.
+  const asked = useMemo(
+    () => questions.data?.filter((question) => question.replaced_by === null),
+    [questions.data],
+  )
   return {
     lines: said,
     changes: changes.data,
-    questions: questions.data,
+    questions: asked,
     error: lines.error ?? changes.error ?? questions.error,
   }
 }

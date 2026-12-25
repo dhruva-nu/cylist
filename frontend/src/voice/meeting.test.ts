@@ -114,6 +114,7 @@ describe('starting', () => {
     api.startMeeting.mockReturnValue(new Promise((resolve) => (answer = resolve)))
     voice.start('ATL', INPUT)
     const allowed = session().allow()
+    await settled()
     voice.letGo()
     answer(STARTED)
     await allowed
@@ -140,6 +141,92 @@ describe('starting', () => {
 
     expect(api.pauseMeeting).toHaveBeenCalledWith(MEETING.id)
     expect(voice.state().trouble?.line).toMatch(/isn.t available right now/)
+  })
+})
+
+describe('trying again at once', () => {
+  /** An answer that comes when the test says so. */
+  function late<T>() {
+    let come: (value: T) => void = () => undefined
+    const promise = new Promise<T>((resolve) => (come = resolve))
+    return { promise, come }
+  }
+
+  it('starts another only when the one just cancelled has been taken away', async () => {
+    const started = late<MeetingStarted>()
+    const deleted = late<unknown>()
+    api.startMeeting.mockReturnValueOnce(started.promise)
+    api.deleteMeeting.mockReturnValueOnce(deleted.promise)
+    voice.start('ATL', INPUT)
+    void session().allow()
+    await settled()
+    voice.letGo()
+    voice.start('ATL', INPUT)
+    const second = session().allow()
+
+    await settled()
+    expect(api.startMeeting).toHaveBeenCalledTimes(1)
+    started.come(STARTED)
+    await settled()
+    expect(api.deleteMeeting).toHaveBeenCalledWith(MEETING.id)
+    expect(api.startMeeting).toHaveBeenCalledTimes(1)
+    deleted.come({ ok: true })
+    await second
+    expect(api.startMeeting).toHaveBeenCalledTimes(2)
+    expect(voice.state()).toMatchObject({ phase: 'listening', trouble: null })
+  })
+
+  it('pauses a resume that was cancelled, and waits for that before the next', async () => {
+    const resumed = late<MeetingStarted>()
+    const paused = late<Meeting>()
+    api.resumeMeeting.mockReturnValueOnce(resumed.promise)
+    voice.resume(MEETING)
+    void session().allow()
+    await settled()
+    voice.letGo()
+    api.pauseMeeting.mockReturnValueOnce(paused.promise)
+    resumed.come(STARTED)
+    await settled()
+    expect(api.pauseMeeting).toHaveBeenCalledWith(MEETING.id)
+    expect(api.deleteMeeting).not.toHaveBeenCalled()
+
+    voice.resume(MEETING)
+    const second = session().allow()
+    await settled()
+    expect(api.resumeMeeting).toHaveBeenCalledTimes(1)
+    paused.come(PAUSED)
+    await second
+    expect(api.resumeMeeting).toHaveBeenCalledTimes(2)
+    expect(voice.state()).toMatchObject({ phase: 'listening', trouble: null })
+  })
+
+  it('waits for Pause to be answered before it resumes', async () => {
+    await listening()
+    const paused = late<Meeting>()
+    api.pauseMeeting.mockReturnValueOnce(paused.promise)
+    void voice.pause(MEETING)
+    voice.resume(MEETING)
+    const allowed = session().allow()
+    await settled()
+    expect(api.resumeMeeting).not.toHaveBeenCalled()
+    paused.come(PAUSED)
+    await allowed
+    expect(voice.state()).toMatchObject({ phase: 'listening', meeting: { id: MEETING.id } })
+  })
+
+  it('asks for nothing when it is cancelled again while it waits', async () => {
+    const started = late<MeetingStarted>()
+    api.startMeeting.mockReturnValueOnce(started.promise)
+    voice.start('ATL', INPUT)
+    void session().allow()
+    await settled()
+    voice.letGo()
+    voice.start('ATL', INPUT)
+    const second = session().allow()
+    voice.letGo()
+    started.come(STARTED)
+    await second
+    expect(api.startMeeting).toHaveBeenCalledTimes(1)
   })
 })
 

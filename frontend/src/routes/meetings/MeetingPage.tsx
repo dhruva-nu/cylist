@@ -91,14 +91,14 @@ function MeetingView({
   const viewerId = useViewerId()
   const may = usePermissions(projectKey)
   const members = useMembers(projectKey).data
-  const record = useMeetingRecord(meetingId, projectKey, phase === 'live')
+  const record = useMeetingRecord(meetingId, projectKey, phase)
   const { lines, changes, questions } = record
   const [card, setCard] = useState<string | null>(null)
   const [view, setView] = useState<'changes' | 'transcript'>('changes')
   /** The line to show, once: a line asked for twice has to be gone to twice. */
   const [goTo, setGoTo] = useState<{ lineId: string } | null>(null)
   const { state } = useMeetingVoice()
-  useAnnounceNews(phase === 'live', changes, questions)
+  useAnnounceNews(viewerId, changes, questions)
 
   const page = useMemo<MeetingPageValue>(
     () => ({
@@ -109,7 +109,6 @@ function MeetingView({
       may,
       openCard: setCard,
     }),
-    // `may` is made anew each time and reads the same grid until that changes.
     [meetingId, projectKey, viewerId, members, may],
   )
   const toLine = useCallback((lineId: string) => {
