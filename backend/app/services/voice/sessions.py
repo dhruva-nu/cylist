@@ -115,6 +115,10 @@ async def start(
         raise ServiceUnavailableError("Voice isn't set up on this server.", reason=Reason.VOICE_OFF)
     if principal.person_id is None or principal.token_id is None:
         raise ForbiddenError("Sign in as a person to use voice.")
+    if kind is VoiceKind.MEETING and project_id is None:
+        # Its last words are finished with only for somebody still on the project,
+        # so without one they would be dropped at the end, and nobody would know.
+        raise ValueError("a meeting is heard on a project")
     zone = zone_for(tz)
 
     await _make_way(session, principal.person_id)

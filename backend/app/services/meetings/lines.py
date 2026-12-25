@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -35,6 +35,12 @@ async def page(
     return [MeetingLineRead.model_validate(line) for line in window.rows], window.next
 
 
+STILL_ARRIVING = timedelta(seconds=5)
+"""How long after a meeting stops its last words may take to get here. A page lets
+go of the microphone before it says Pause, so nothing in them was said since. The
+worker stops taking any within about a second; this is for a slow one."""
+
+
 async def record(
     session: AsyncSession,
     meeting: Meeting,
@@ -48,7 +54,7 @@ async def record(
 
     ``meeting`` is held by :func:`~app.services.meetings.meetings.lock`. Returns
     ``None`` for words that are not the meeting's: spoken through a session it is
-    no longer heard through, or after it stopped listening.
+    no longer heard through, or too long after it stopped listening to be its last words.
     """
     if not _belongs(meeting, voice_session_id, heard_at) or not text.strip():
         return None
@@ -90,9 +96,9 @@ def _belongs(meeting: Meeting, voice_session_id: UUID, heard_at: datetime) -> bo
         return False
     if meeting.phase is MeetingPhase.LIVE:
         return True
-    # Stopped, but this is how it was last heard: what was being said when Pause
-    # was pressed arrives a moment after it.
-    return meeting.stopped_at is not None and heard_at <= meeting.stopped_at
+    # Stopped, but this is how it was last heard: what was being said when Pause was
+    # pressed is still being put into words, and arrives a moment after it.
+    return meeting.stopped_at is not None and heard_at <= meeting.stopped_at + STILL_ARRIVING
 
 
 async def _move_quotes(session: AsyncSession, line: MeetingLine, text: str) -> None:

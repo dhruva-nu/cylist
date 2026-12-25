@@ -75,7 +75,7 @@ class MeetingListener:
         self._reading = asyncio.create_task(self._read(), name=f"cylist-meeting-read-{call.id}")
 
     def heard(self, ordinal: int, text: str) -> None:
-        if text.strip():
+        if text.strip() and not self._call.is_over:
             self._unwritten.put_nowait(_Said(ordinal, text, now()))
 
     async def finish(self) -> None:

@@ -811,16 +811,20 @@ class TestPauseAndResume:
         assert [line["text"] for line in lines] == ["Before the break.", "After the break."]
         assert lines[1]["heard_ms"] >= lines[0]["heard_ms"]
 
-    async def test_what_is_said_after_pause_is_not_kept(self, table: Table) -> None:
-        """Even in the second before the worker notices that it is off the air."""
+    async def test_words_that_arrive_a_moment_after_pause_are_kept(self, table: Table) -> None:
+        """They were said before it: the microphone was off by the time it was pressed,
+        and putting them into words took until now."""
         await table.speak("Before the break.")
         await table.starter.post(f"/meetings/{table.meeting_id}/pause")
         [ears] = table.listeners
-        ears.heard(2, "My private life.")
+        ears.heard(2, "And that is all.")
         await table.calls.look(now())
+        ears.heard(3, "My private life.")
         await table.calls.finished()
 
-        assert [line["text"] for line in await table.lines()] == ["Before the break."]
+        said = await table.lines()
+        assert [line["text"] for line in said] == ["Before the break.", "And that is all."]
+        assert [line["state"] for line in said] == ["checked", "checked"]
 
     async def test_a_line_still_being_read_when_it_resumes_is_done_once(self, table: Table) -> None:
         table.model.on(LOAD_TEST, [load_test()])

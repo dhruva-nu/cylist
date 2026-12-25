@@ -13,6 +13,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy import func, select, update
 
+from app.auth.principal import Channel, Principal
 from app.config import Settings
 from app.core.clock import now
 from app.db import Database
@@ -535,3 +536,21 @@ class TestTheWorkersSide:
         async with database.session() as session:
             await sessions.finish(session, UUID(started), VoiceEndReason.CLOSED)
         assert (await rows(database))[0].end_reason is VoiceEndReason.USER
+
+
+async def test_a_meeting_is_heard_on_a_project(database: Database, voqalize: FakeVoqalize) -> None:
+    """Without one its last words would be dropped as it ended; see
+    :func:`~app.services.voice.sessions.principal_to_finish`."""
+    somebody = Principal(uuid4(), uuid4(), "Dhruva N", frozenset(), Channel.WEB)
+    async with database.session() as session:
+        with pytest.raises(ValueError, match="on a project"):
+            await sessions.start(
+                database,
+                session,
+                somebody,
+                voqalize.gateway(),
+                kind=VoiceKind.MEETING,
+                tz=None,
+                meeting_id=uuid4(),
+            )
+    assert await rows(database) == []

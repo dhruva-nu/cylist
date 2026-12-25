@@ -526,7 +526,7 @@ class TestACallThatCannotBeOpened:
             await worker.calls.finished()
 
         assert driver.errors == []
-        assert notices == ([] if where == "take" else ["failed"])
+        assert notices == ["failed"]
         assert await end_reason(database, row) is VoiceEndReason.FAILED
         assert len(worker.calls) == 0
         assert "A voice call could not be opened" in caplog.text
@@ -547,7 +547,7 @@ class TestACallThatCannotBeOpened:
         monkeypatch.setattr(sessions, "answer", breaks)
         row = await open_session(database, person_id)
         async with worker.call(str(uuid4()), {"voice_session_id": str(row.id)}) as driver:
-            assert await until_hung_up(driver) == []
+            assert await until_hung_up(driver) == ["failed"]
         assert await end_reason(database, row) is None
 
 
