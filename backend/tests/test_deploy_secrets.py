@@ -165,6 +165,7 @@ class TestTheKeysFile:
             ("CYLIST_GEMINI_API_KEY", "''"),
             ("CYLIST_GEMINI_API_KEY", ""),
             ("CYLIST_VOICE_MODEL", '"gemini-flash"'),
+            ("CYLIST_VOICE_MEETING_MODEL", '"gemini-flash"'),
             ("CYLIST_VOQALIZE_CORTEX_URL", "https://relay.example.test/agent"),
             ("CYLIST_VOQALIZE_CORTEX_URL", "relay.example.test/agent"),
             ("CYLIST_VOQALIZE_CORTEX_URL", "wss://"),

@@ -751,7 +751,8 @@ CYLIST_VOQALIZE_API_KEY=     the agent's sk_ key
 CYLIST_VOQALIZE_AGENT_ID=
 CYLIST_VOQALIZE_CORTEX_URL=  wss://…/agent
 CYLIST_GEMINI_API_KEY=
-CYLIST_VOICE_MODEL=          optional; leave the line out for the default
+CYLIST_VOICE_MODEL=          optional; talks to people, so a fast one
+CYLIST_VOICE_MEETING_MODEL=  optional; reads what is said in meetings
 ```
 
 The next deploy of slot 1 makes the Secret `cylist-slot-1-voice` from it and

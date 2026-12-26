@@ -274,6 +274,10 @@ class Settings(BaseSettings):
     """Picked for how soon it starts to answer, which on a call is what counts:
     `scripts/voice_phrases.py` is how to compare another."""
 
+    voice_meeting_model: str = "gemini-2.5-flash"
+    """Reads what is said in a meeting. Nobody waits to hear it, so it is picked
+    for what it understands: `scripts/meeting_phrases.py` compares another."""
+
     # --- Push notifications ---------------------------------------------
     fcm_service_account_file: Path | None = None
     """A Firebase service-account key (JSON), for pushing to the phone app.

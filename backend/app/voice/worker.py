@@ -64,7 +64,7 @@ GOODBYE_SECONDS: Final = 2.0
 def brains_for(settings: Settings) -> dict[VoiceKind, BrainFor]:
     """Which brain answers which kind of session."""
     client = client_for(settings)
-    reader = PatientReader(GeminiReader(client, settings.voice_model))
+    reader = PatientReader(GeminiReader(client, settings.voice_meeting_model))
     return {
         VoiceKind.BOARD: lambda call: BoardBrain(call, client=client, model=settings.voice_model),
         VoiceKind.MEETING: lambda call: MeetingBrain(
@@ -103,7 +103,8 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
         asyncio.create_task(calls.watch(), name="cylist-voice-watch"),
         asyncio.create_task(_beat(), name="cylist-voice-heartbeat"),
     ]
-    logger.info("Voice worker started", extra={"context": {"model": settings.voice_model}})
+    models = {"board": settings.voice_model, "meeting": settings.voice_meeting_model}
+    logger.info("Voice worker started", extra={"context": {"models": models}})
     try:
         await asyncio.wait({relay, stopping}, return_when=asyncio.FIRST_COMPLETED)
         cut_off = relay.done()

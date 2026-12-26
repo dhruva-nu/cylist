@@ -53,7 +53,8 @@ grep -q '^CYLIST_DATABASE_URL=.' "$dir/app.env" ||
   { echo "no CYLIST_DATABASE_URL in $dir/app.env" >&2; exit 1; }
 
 VOICE_REQUIRED=(CYLIST_VOQALIZE_API_KEY CYLIST_VOQALIZE_AGENT_ID CYLIST_VOQALIZE_CORTEX_URL CYLIST_GEMINI_API_KEY)
-voice_names="$(IFS='|'; echo "${VOICE_REQUIRED[*]}|CYLIST_VOICE_MODEL")"
+VOICE_OPTIONAL=(CYLIST_VOICE_MODEL CYLIST_VOICE_MEETING_MODEL)
+voice_names="$(IFS='|'; echo "${VOICE_REQUIRED[*]}|${VOICE_OPTIONAL[*]}")"
 if grep -qE "^($voice_names)=" "$dir/app.env"; then
   echo "$dir/app.env has voice keys; a dev slot's belong in voice-slot-N.env, and no other environment has voice" >&2
   exit 1
@@ -69,7 +70,7 @@ if [[ -n "$slot" && -f "$voice_env" ]]; then
   for name in "${VOICE_REQUIRED[@]}"; do
     grep -qE "^$name=[^[:space:]]" "$voice_env" || { echo "no $name in $voice_env" >&2; exit 1; }
   done
-  for name in "${VOICE_REQUIRED[@]}" CYLIST_VOICE_MODEL; do
+  for name in "${VOICE_REQUIRED[@]}" "${VOICE_OPTIONAL[@]}"; do
     if grep -qE "^$name=.*[\"']" "$voice_env"; then
       echo "$name in $voice_env has quotes; write the value without them" >&2
       exit 1

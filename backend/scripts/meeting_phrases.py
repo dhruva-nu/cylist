@@ -340,7 +340,8 @@ async def main(args: argparse.Namespace) -> None:
     database = Database.configured(settings)
     try:
         who = await make_board(database)
-        reader = PatientReader(Aloud(GeminiReader(client_for(settings), settings.voice_model)))
+        gemini = GeminiReader(client_for(settings), settings.voice_meeting_model)
+        reader = PatientReader(Aloud(gemini))
         wanted = {int(number) for number in args.only.split(",")} if args.only else None
         for number, scene in enumerate(SCENES, start=1):
             if wanted is None or number in wanted:
