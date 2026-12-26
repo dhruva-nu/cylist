@@ -88,7 +88,10 @@ export interface VoiceState {
 }
 
 /** What can be opened that has a page of its own. */
-export type Destination = Extract<OpenTarget, { kind: 'board' | 'goal' | 'area' }>
+export type Destination =
+  | Extract<OpenTarget, { kind: 'board' | 'goal' | 'area' }>
+  /** The board that is already on screen, with nothing on it filtered out. */
+  | { kind: 'whole-board'; projectKey: string }
 
 export interface OpenReport {
   projectKey: string
@@ -571,6 +574,7 @@ export class VoiceController {
       this.#set({ change: null })
       if (outcome === 'confirmed') this.#putAway(change)
     }
+    if (outcome === 'confirmed') this.#showOnBoard(change)
     announce(outcome === null ? settledLine(null, change) : outcomeLine(change, outcome))
   }
 
@@ -580,6 +584,18 @@ export class VoiceController {
     this.#set({
       dialogs: this.#state.dialogs.filter((dialog) => dialog.about !== about || holdsText(dialog)),
     })
+  }
+
+  /**
+   * Let go of the board's filters, where the board is what is on screen: it
+   * opens on your own cards, and the one just changed may be somebody else's.
+   */
+  #showOnBoard({ cardRef }: AskedChange): void {
+    const projectKey = this.#place?.projectKey
+    if (!projectKey || this.#place?.path !== `/p/${projectKey}/board`) return
+    if (cardRef !== null && !cardRef.startsWith(`${projectKey}-`)) return
+    if (!isLive(this.#state.phase) || this.#holdsForm()) return
+    this.#go({ kind: 'whole-board', projectKey })
   }
 
   #open(about: string, under: readonly VoiceDialog[]): void {

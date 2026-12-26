@@ -8,7 +8,7 @@ import { API_BASE } from '../api/http'
 import { closePlanner } from '../components/today/planner'
 import { router } from '../router'
 import { FakeWebSocket, mountPage } from '../test/dom'
-import type { OpenTarget } from './commands'
+import type { OpenTarget, Proposal, ProposalOutcome } from './commands'
 import { connectVoiceServices } from './services'
 import { fakeSession, type FakeSession } from './testing/fakeSession'
 
@@ -77,15 +77,17 @@ const ANSWERS: Record<string, unknown> = {
 
 let session: FakeSession
 let asked: string[]
+const cancel = vi.fn<(id: string) => Promise<ProposalOutcome>>()
 
 beforeEach(() => {
   asked = []
+  cancel.mockReset().mockResolvedValue('cancelled')
   closePlanner()
   session = fakeSession()
   connectVoiceServices({
     createSession: () => session,
     createMeetingSession: () => session,
-    proposals: { confirm: vi.fn(), cancel: vi.fn() },
+    proposals: { confirm: vi.fn(), cancel },
   })
   vi.stubGlobal(
     'fetch',
@@ -248,6 +250,96 @@ describe('what the voice opens', () => {
     expect(address()).toBe('/p/ATL/agents')
     expect(screen.getByDisplayValue('The laptop')).toBeTruthy()
     expect(screen.getByText('You have a form open. Save or close it, then ask again.')).toBeTruthy()
+  })
+})
+
+describe('a change the voice made, on the board', () => {
+  const MOVE: Proposal = {
+    id: 'p1',
+    kind: 'move',
+    cardRef: 'ATL-2',
+    summary: 'move ATL-2 to Done?',
+    confirmLabel: 'Move to Done',
+    fields: [],
+  }
+  const ask = (proposal = MOVE) => act(() => session.command({ type: 'propose', proposal }))
+  const close = (outcome: ProposalOutcome) =>
+    act(() => session.command({ type: 'proposal_closed', proposalId: 'p1', outcome }))
+  const searched = () => screen.getByLabelText<HTMLInputElement>('Search tasks').value
+
+  /** On a board that shows only your own cards, and only those searched for. */
+  async function narrowed() {
+    await speakTo('/p/ATL/board')
+    await screen.findByText('Scrape interval')
+    await userEvent.type(screen.getByLabelText('Search tasks'), 'scrape')
+    await waitFor(() => expect(cardOnBoard('Index rebuild')).toBeNull())
+  }
+
+  it.each([
+    ['moved', MOVE],
+    ['written', { ...MOVE, kind: 'create_card' as const, cardRef: null }],
+  ])('is seen, though the card %s is somebody else’s', async (_, proposal) => {
+    await narrowed()
+    ask(proposal)
+    expect(cardOnBoard('Log shipping')).toBeNull()
+
+    close('confirmed')
+
+    await screen.findByText('Log shipping')
+    expect(searched()).toBe('')
+  })
+
+  it('leaves which template’s board it is', async () => {
+    await speakTo('/p/ATL/board?board=general&status=active')
+    await screen.findByText('Scrape interval')
+    ask()
+    close('confirmed')
+    await waitFor(() => expect(address()).toBe('/p/ATL/board?who=everyone&board=general'))
+  })
+
+  it('changes no filter when it was not made', async () => {
+    await narrowed()
+    ask()
+    close('stale')
+    expect(address()).toBe('/p/ATL/board')
+    expect(searched()).toBe('scrape')
+  })
+
+  it('changes no filter once voice is off', async () => {
+    cancel.mockResolvedValue('confirmed')
+    await narrowed()
+    ask()
+    await userEvent.keyboard('{Control>}.{/Control}')
+    await waitFor(() => expect(cancel).toHaveBeenCalled())
+    await act(() => Promise.resolve())
+    expect(address()).toBe('/p/ATL/board')
+    expect(searched()).toBe('scrape')
+  })
+
+  it('changes no filter behind a form that is being filled in', async () => {
+    await narrowed()
+    await userEvent.click(screen.getByRole('button', { name: '+ Add a task' }))
+    const form = within(await screen.findByRole('dialog', { name: 'New task' }))
+    const [box] = await form.findAllByRole('textbox')
+    if (!box) throw new Error('The form has nothing to type in.')
+    await userEvent.type(box, 'Half a thought')
+    ask()
+    close('confirmed')
+    expect(address()).toBe('/p/ATL/board')
+    expect(searched()).toBe('scrape')
+  })
+
+  it('goes nowhere from another page, or from another project’s board', async () => {
+    await speakTo('/p/ATL/goals')
+    ask()
+    close('confirmed')
+    expect(address()).toBe('/p/ATL/goals')
+
+    act(() => router.history.push('/p/ATL/board'))
+    await screen.findByText('Scrape interval')
+    ask({ ...MOVE, cardRef: 'HWL-2' })
+    close('confirmed')
+    expect(address()).toBe('/p/ATL/board')
   })
 })
 
