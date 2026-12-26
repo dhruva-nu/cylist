@@ -294,6 +294,12 @@ async def pause(
     if meeting.phase is MeetingPhase.LIVE:
         await _close_voice(session, meeting, voice)
         await _pause(session, meeting, PauseReason.PRESSED)
+    elif meeting.pause_reason is PauseReason.CONNECTION_LOST:
+        # The page lets go of the microphone before it says Pause, and the call was
+        # seen to close first. It was not lost: they stopped it.
+        meeting.pause_reason = PauseReason.PRESSED
+        await session.flush()
+        announce(session, meeting)
     return await read(session, meeting)
 
 

@@ -255,6 +255,21 @@ class TestStoppingFromThePage:
             assert paused.status_code == 200, paused.text
             assert (await office.meeting(started))[0] == "paused"
 
+    async def test_a_press_is_a_press_though_the_line_was_seen_to_close_first(
+        self, office: Office
+    ) -> None:
+        """The page lets go of the microphone before it says Pause, so the worker
+        often sees the call close first. Nothing was lost."""
+        started = await office.start()
+        call, _ = await office.take(started)
+        await office.goes(call)
+        assert await office.meeting(started) == ("paused", "connection_lost")
+
+        paused = await office.aditi.post(f"/meetings/{started['meeting']['id']}/pause")
+
+        assert paused.json()["pause_reason"] == "pressed"
+        assert await office.meeting(started) == ("paused", "pressed")
+
 
 class TestTheCallEnding:
     @pytest.mark.parametrize(
