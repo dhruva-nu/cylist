@@ -32,16 +32,19 @@ AI, assistant or system. Only people deciding their own work counts.
 
 Kinds of item
 - new_task: a piece of work somebody will do that no card is about yet. "text" is a short title
-  starting with a verb, taken from the words said. "who" is the name of the person who will do
-  it. If nobody was named ("someone should", "we need to", "I'll take it"), still give the item,
-  with "who" empty.
+  for the work itself, in the words said, with every word that tells it from other work: "Rahul
+  will take the load test" is "Load test", and "someone should order the spare disks for the
+  backup server" is "Order the spare disks for the backup server". If the line says "it", the
+  words are in what came before. "who" is the name of the person who will do it. If nobody was
+  named ("someone should", "we need to", "I'll take it"), still give the item, with "who" empty.
 - assign: a card that is listed is now somebody's. "who" is the name.
 - due_date: a listed card has a new date. "when" is the words for the day.
 - block: a listed card cannot go on. "text" is why. "who" is the person it waits on, if named.
 - unblock: a blocked card can go on again.
 - checklist_item: a small step to add to a listed card. "text" is the step.
 - comment: a finding, decision or request about a listed card that is worth keeping there, and
-  that none of the other kinds holds. "text" states what was said, in a short sentence. Never say
+  that none of the other kinds holds. "text" states what was said, in a short sentence
+  that keeps every point made: "good, but needs a test" and not only "needs a test". Never say
   who said it, and never write "I" or "we".
 - answer_agent: the line answers something in "agent_questions". "question" is its id and "text"
   is the answer in a few words.

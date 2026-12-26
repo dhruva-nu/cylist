@@ -41,7 +41,7 @@ from app.models.agent_session import (
     AgentSessionState,
 )
 from app.models.api_token import ApiToken, TokenKind
-from app.models.meeting import Meeting, MeetingPhase
+from app.models.meeting import LineState, Meeting, MeetingPhase
 from app.models.person import Person, PersonKind
 from app.models.project import Project
 from app.models.task import TaskStatus, TaskType
@@ -111,8 +111,9 @@ class Aloud:
         began = time.monotonic()
         try:
             reading = await self._reader.read(page)
-        except Exception as error:
-            print(f"      model: {type(error).__name__} {error}")
+        except BaseException as error:  # cancelled, if it took too long
+            took = time.monotonic() - began
+            print(f"      model, {took:.1f}s: {type(error).__name__} {error}", flush=True)
             raise
         print(f"      model, {time.monotonic() - began:.1f}s:")
         for item in reading.items:
@@ -264,9 +265,12 @@ async def play(
     for ordinal, line in enumerate(scene.lines, start=1):
         print(f"    {line!r}")
         listener.heard(ordinal, line)
-        await asyncio.sleep(every)
-        async with call.finishing() as (session, principal):
-            lately = await hearing.look_back(session, principal, meeting_id)
+        for _ in range(60):
+            await asyncio.sleep(1)
+            async with call.finishing() as (session, principal):
+                lately = await hearing.look_back(session, principal, meeting_id)
+            if lately.lines and lately.lines[-1].state is not LineState.CHECKING:
+                break
         print(f"      line: {lately.lines[-1].state.value}")
         for change in lately.changes:
             if change.id not in shown:
@@ -285,6 +289,8 @@ async def play(
                 print(f"      asks: {asked.text} {asked.due_date or ''} {could_be}")
         shown |= {change.id for change in lately.changes}
         shown |= {asked.id for asked in lately.questions}
+        sys.stdout.flush()
+        await asyncio.sleep(every)
     await calls.stop()
     await calls.finished()
     async with database.session() as session:
