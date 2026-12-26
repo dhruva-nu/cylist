@@ -103,7 +103,7 @@ export function Modal({
    */
   widest?: boolean
   /** What the voice calls what this is a dialog of, where it may point at it. */
-  target?: string
+  target?: string | undefined
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef<Element | null>(null)
