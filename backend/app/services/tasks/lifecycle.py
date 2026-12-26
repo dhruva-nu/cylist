@@ -11,7 +11,7 @@ from app.models.board import BoardColumn
 from app.models.project import Project
 from app.models.task import Task, TaskStatus
 from app.models.template import TaskTemplate
-from app.services import columns, goals, projects, templates
+from app.services import columns, goals, project_agents, projects, templates
 from app.services.commands.tasks import TaskCreate
 from app.services.tasks.dates import set_column_due_dates
 from app.services.tasks.numbering import next_number, next_sub_number
@@ -24,6 +24,7 @@ _LOADED_ON_CREATE = (
     "column",
     "template",
     "goal",
+    "agent",
     "waiting_on",
     "parent",
     "checklist",
@@ -62,8 +63,8 @@ async def create(
 
     Raises:
         UnprocessableRequestError: if the assignee is not a project member, if
-            no assignee was named and none can be assumed, if the template or
-            the goal belongs to another project, if a sub-task is given a goal
+            no assignee was named and none can be assumed, if the template,
+            the goal or the agent belongs to another project, if a sub-task is given a goal
             of its own, if ``parent`` is itself a sub-task, if ``parent`` is
             finished — see :mod:`app.services.tasks.parentage` — or if the
             goal is achieved, which a new and so open card cannot be put on.
@@ -71,6 +72,7 @@ async def create(
     assignee_id = await _assignee_for(session, project, data, creator_id)
     template = await templates.require_template(session, project.id, data.template_id)
     await goals.require_goal(session, project.id, data.goal_id)
+    await project_agents.require_agent(session, project.id, data.agent_id)
 
     number: int | None = None
     sub_number: int | None = None
@@ -109,6 +111,7 @@ async def create(
         assignee_id=assignee_id,
         template_id=data.template_id,
         goal_id=data.goal_id,
+        agent_id=data.agent_id,
         status=TaskStatus.ACTIVE,
         jira_ref=data.jira_ref,
         pr_refs=[ref.stored() for ref in data.pr_refs],

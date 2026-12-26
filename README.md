@@ -144,6 +144,10 @@ Once connected, an agent has tools to:
 - **Use the docs:** `ask_docs` answers a question from the docs before the
   agent reads the code. When the docs can't answer, the agent writes what it
   found back with `place_doc` and `write_doc`.
+- **Work as a named agent:** define agents on the **Agents** page, each with a
+  prompt and the actions it may take, and give them cards. `cylist run ATL-41`
+  then works the card as its agent and holds it to those actions. Over MCP,
+  `list_agents` and `set_task_agent` do the same assigning.
 - **Follow the project's skills:** `list_skills`, `read_skill`,
   `download_skill`. With the CLI, `cylist skills pull ATL` installs them into
   `.claude/skills/` in your repo, where Claude Code loads them as its own.

@@ -470,6 +470,12 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
     Verb.ROLE_CLEARANCE_SET: lambda p: (
         f"Set how sensitive a file {_quoted(p.get('name'))} may read to {p.get('clearance')}."
     ),
+    # --- Agents ---------------------------------------------------------------
+    Verb.AGENT_CREATED: lambda p: f"Added the agent {_quoted(p.get('name'))}.",
+    Verb.AGENT_UPDATED: lambda p: (
+        f"Changed the agent {_quoted(p.get('name'))}'s {_worded_fields(p)}."
+    ),
+    Verb.AGENT_DELETED: lambda p: f"Deleted the agent {_quoted(p.get('name'))}.",
     # --- Skills ---------------------------------------------------------------
     Verb.SKILL_UPLOADED: lambda p: f"Uploaded the skill {_quoted(p.get('name'))}.",
     Verb.SKILL_REPLACED: lambda p: f"Replaced the skill {_quoted(p.get('name'))}.",

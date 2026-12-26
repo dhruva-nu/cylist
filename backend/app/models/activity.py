@@ -35,6 +35,7 @@ class EntityType(StrEnum):
     under a name this enum has since dropped is still read back.
     """
 
+    AGENT = "agent"
     COLUMN = "column"
     DOC = "doc"
     DOC_TOPIC = "doc_topic"
@@ -64,6 +65,10 @@ class Verb(StrEnum):
     as "Created." in a history. The column stays plain text, for
     :class:`EntityType`'s reason: retired verbs are still in old rows.
     """
+
+    AGENT_CREATED = "agent.created"
+    AGENT_DELETED = "agent.deleted"
+    AGENT_UPDATED = "agent.updated"
 
     AGENT_SESSION_ANSWERED = "agent_session.answered"
     AGENT_SESSION_FINISHED = "agent_session.finished"

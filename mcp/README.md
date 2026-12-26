@@ -203,6 +203,8 @@ Related: `claude mcp list`, `claude mcp get cylist`, `claude mcp remove cylist`.
 | `list_people` | the directory, or one project's members |
 | `list_files` | folders and items, by path |
 | `add_link` | file a URL into a folder |
+| `list_agents` | the agents defined on a project: prompt, allowed actions, open work |
+| `set_task_agent` | give a card to one of those agents, or take it off |
 | `list_skills` | the skills uploaded for a project's agents |
 | `read_skill` | one skill's own text — the instructions to follow; a zip is read as its `SKILL.md` |
 | `download_skill` | one skill as the folder Claude Code loads, with the `cylist skills pull` line that installs it |

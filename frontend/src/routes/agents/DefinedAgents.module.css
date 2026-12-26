@@ -1,0 +1,214 @@
+.agents,
+.chips,
+.cards,
+.offered {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* As many to a row as fit: an agent is a short thing, and two across is how
+   a handful of them is compared. */
+.agents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.agent {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px 18px;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.head h3 {
+  min-width: 0;
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-lg);
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+
+/* The start of the prompt, which says what the agent is for; Edit has the rest. */
+.prompt {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-base);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chips li {
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+}
+
+.idle {
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.work {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.work h4 {
+  margin: 0 0 4px;
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+/* A long queue scrolls inside its own agent rather than pushing the rest away. */
+.cards {
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.cards li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.cardLink,
+.offer {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+  align-items: baseline;
+  min-width: 0;
+  padding: 6px 4px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+  text-align: left;
+  cursor: pointer;
+}
+
+.offer {
+  width: 100%;
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.cardLink:hover .cardTitle,
+.offer:hover .cardTitle {
+  text-decoration: underline;
+}
+
+.cardRef,
+.aside {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.cardRef {
+  font-family: var(--font-mono);
+}
+
+.cardTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- The form ------------------------------------------------------------- */
+
+.promptBox {
+  resize: vertical;
+}
+
+.actions {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.actions legend {
+  padding: 0;
+  font-family: var(--font-ui);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.actions p {
+  margin: 4px 0 10px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.actionGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 8px;
+}
+
+.action {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.action input {
+  flex: none;
+  width: auto;
+  margin: 3px 0 0;
+}
+
+.action span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--text-base);
+}
+
+.action small {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}

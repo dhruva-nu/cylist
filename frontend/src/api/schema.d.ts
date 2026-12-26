@@ -3075,6 +3075,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_ref}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's agents
+         * @description The agents written down on this project, by name, a page at a time.
+         *
+         *     An agent here is a definition — a name, a prompt and what it may do — and
+         *     not a running process. A card given to one is worked that way by
+         *     `cylist run`.
+         */
+        get: operations["list_agents_api_v1_projects__project_ref__agents_get"];
+        put?: never;
+        /**
+         * Add an agent to a project
+         * @description Write down an agent: its name, its prompt and the actions it may take.
+         *
+         *     Give it work afterwards with `PATCH /tasks/{ref}` and its id as `agent_id`.
+         */
+        post: operations["create_agent_api_v1_projects__project_ref__agents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an agent
+         * @description One agent: its prompt, its actions and how much open work it has.
+         */
+        get: operations["get_agent_api_v1_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an agent
+         * @description Take an agent off the project. Its cards stay, given to no agent.
+         */
+        delete: operations["delete_agent_api_v1_agents__agent_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update an agent
+         * @description Change an agent's name, prompt or actions. Omitted fields are left alone.
+         *
+         *     The next run of each of its cards works under the new definition; one
+         *     already running keeps the one it started with.
+         */
+        patch: operations["update_agent_api_v1_agents__agent_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an agent's open cards, a page at a time
+         * @description The cards and sub-tasks given to this agent that are neither finished nor
+         *     cancelled, oldest first.
+         */
+        get: operations["list_agent_tasks_api_v1_agents__agent_id__tasks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3181,6 +3263,17 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * AgentAction
+         * @description Something an agent may be allowed to do. The vocabulary is fixed.
+         *
+         *     Fixed for the reason a role's permissions are: each entry is a fence that
+         *     ``cylist run`` recognises, by the tools it stands for — see
+         *     ``cli/cylist_cli/agent_actions.py``. Reading the board and asking a person
+         *     are not on the list, because every agent may always do both.
+         * @enum {string}
+         */
+        AgentAction: "read_files" | "edit_files" | "run_commands" | "browse_web" | "comment" | "update_cards" | "create_cards" | "write_docs" | "use_other_tools";
         /**
          * AgentFeedEntryRead
          * @description One line of what an agent read, edited, ran or said on a card.
@@ -3625,6 +3718,29 @@ export interface components {
              * @description One per column, left to right — empty columns included, so a client can draw the board from this alone.
              */
             columns: components["schemas"]["ColumnTasks"][];
+        };
+        /**
+         * CardAgent
+         * @description The agent a card is given to, with everything needed to work as it.
+         */
+        CardAgent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Prompt
+             * @description The standing instructions to work the card under.
+             */
+            prompt: string;
+            /**
+             * Actions
+             * @description What it may do. Reading the board and asking a person are always allowed.
+             */
+            actions: components["schemas"]["AgentAction"][];
         };
         /**
          * CardTodos
@@ -6014,6 +6130,84 @@ export interface components {
          * @enum {string}
          */
         PrState: "raised" | "approved" | "merged";
+        /** ProjectAgentCreate */
+        ProjectAgentCreate: {
+            /** Name */
+            name: string;
+            /**
+             * Prompt
+             * @description The standing instructions it works every one of its cards under.
+             */
+            prompt: string;
+            /**
+             * Actions
+             * @description What the agent may do. `cylist run` refuses it every tool outside these. Reading the board and asking a person are always allowed.
+             */
+            actions?: components["schemas"]["AgentAction"][];
+        };
+        /**
+         * ProjectAgentPage
+         * @description A page of a project's agents, by name.
+         */
+        ProjectAgentPage: {
+            /** Items */
+            items: components["schemas"]["ProjectAgentRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** ProjectAgentRead */
+        ProjectAgentRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Prompt
+             * @description The standing instructions to work the card under.
+             */
+            prompt: string;
+            /**
+             * Actions
+             * @description What it may do. Reading the board and asking a person are always allowed.
+             */
+            actions: components["schemas"]["AgentAction"][];
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /**
+             * Open Task Count
+             * @description Cards and sub-tasks it has been given that are neither finished nor cancelled.
+             */
+            open_task_count: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * ProjectAgentUpdate
+         * @description Every field optional; omitted or null fields are left as they are.
+         */
+        ProjectAgentUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Prompt */
+            prompt?: string | null;
+            /**
+             * Actions
+             * @description Replaces the whole list. What the agent may do. `cylist run` refuses it every tool outside these. Reading the board and asking a person are always allowed.
+             */
+            actions?: components["schemas"]["AgentAction"][] | null;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /**
@@ -6789,6 +6983,11 @@ export interface components {
              */
             goal_id?: string | null;
             /**
+             * Agent Id
+             * @description The agent this is to be worked by — one of the project's agents, whose prompt and actions `cylist run` starts it with. Omit it for none. The assignee is still who owns the work.
+             */
+            agent_id?: string | null;
+            /**
              * Jira Ref
              * @description The Jira issue this card tracks — a key such as `ATL-41`, or the whole URL.
              */
@@ -6860,6 +7059,11 @@ export interface components {
              * @description The goal this card is work towards — one of the project's goals. Omit it for a card that stands on its own, which most cards do. The goal's colour becomes the card's rail on the board.
              */
             goal_id?: string | null;
+            /**
+             * Agent Id
+             * @description The agent this is to be worked by — one of the project's agents, whose prompt and actions `cylist run` starts it with. Omit it for none. The assignee is still who owns the work.
+             */
+            agent_id?: string | null;
             /**
              * Jira Ref
              * @description The Jira issue this card tracks — a key such as `ATL-41`, or the whole URL.
@@ -7030,6 +7234,16 @@ export interface components {
              * @description That goal's six-digit hex — the rail the board draws down the card. Null when the card is on no goal, and the board draws its status colour instead.
              */
             goal_colour: string | null;
+            /**
+             * Agent Id
+             * @description The agent this is to be worked by, if any. `GET /tasks/{ref}` carries its prompt and actions.
+             */
+            agent_id: string | null;
+            /**
+             * Agent Name
+             * @description That agent's name, so a card reads alone.
+             */
+            agent_name: string | null;
             /** Jira Ref */
             jira_ref: string | null;
             /**
@@ -7093,6 +7307,8 @@ export interface components {
             created_at: string;
             /** Description */
             description: string;
+            /** @description The agent this is to be worked by, with its prompt and what it may do. Null when it has been given to none. */
+            agent: components["schemas"]["CardAgent"] | null;
             /**
              * Comments
              * @description The newest entries of the timeline, oldest first — the last 50 at most. `comment_count` says how many there are in all.
@@ -7349,6 +7565,16 @@ export interface components {
              * @description That goal's six-digit hex — the rail the board draws down the card. Null when the card is on no goal, and the board draws its status colour instead.
              */
             goal_colour: string | null;
+            /**
+             * Agent Id
+             * @description The agent this is to be worked by, if any. `GET /tasks/{ref}` carries its prompt and actions.
+             */
+            agent_id: string | null;
+            /**
+             * Agent Name
+             * @description That agent's name, so a card reads alone.
+             */
+            agent_name: string | null;
             /** Jira Ref */
             jira_ref: string | null;
             /**
@@ -7476,6 +7702,11 @@ export interface components {
              * @description A different goal, or null to unlink the card from the one it is on. Like `due_date`, null here means clear rather than leave alone. Refused on a sub-task: a sub-task belongs to its card, and its card is what belongs to a goal.
              */
             goal_id?: string | null;
+            /**
+             * Agent Id
+             * @description A different agent to work this, or null to take it off the one it is with. Like `due_date`, null here means clear rather than leave alone.
+             */
+            agent_id?: string | null;
             /**
              * Jira Ref
              * @description A different Jira issue, or null to take the reference off. Like `due_date`, null here means clear rather than leave alone.
@@ -13758,6 +13989,226 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_agents_api_v1_projects__project_ref__agents_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_api_v1_projects__project_ref__agents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAgentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentRead"];
+                };
+            };
+            /** @description Another agent on this project already has that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_api_v1_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_agent_api_v1_agents__agent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_agent_api_v1_agents__agent_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectAgentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectAgentRead"];
+                };
+            };
+            /** @description Another agent on this project already has that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_agent_tasks_api_v1_agents__agent_id__tasks_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummaryPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

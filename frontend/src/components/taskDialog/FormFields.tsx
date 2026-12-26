@@ -12,6 +12,7 @@ import type {
   FiledItem,
   Goal,
   Person,
+  ProjectAgent,
   TaskInput,
   TaskPriority,
   TaskType,
@@ -185,6 +186,7 @@ export function TrackingFields({
   form,
   onChange,
   members,
+  agents,
   subStatusIndex,
   onSubStatusIndex,
   onBoard,
@@ -194,6 +196,7 @@ export function TrackingFields({
   form: TaskInput
   onChange: (changes: Partial<TaskInput>) => void
   members: Person[]
+  agents: Pick<ProjectAgent, 'id' | 'name'>[]
   subStatusIndex: number
   onSubStatusIndex: (index: number) => void
   /** Whether the card passes through columns, and so can be dated in them. */
@@ -246,6 +249,23 @@ export function TrackingFields({
           </select>
         </Field>
       </FieldPair>
+
+      <Field
+        label="Agent"
+        hint="Whose prompt and actions this is worked with. The assignee still owns it."
+      >
+        <select
+          value={form.agent_id ?? ''}
+          onChange={(event) => onChange({ agent_id: event.target.value || null })}
+        >
+          <option value="">No agent</option>
+          {agents.map((agent) => (
+            <option key={agent.id} value={agent.id}>
+              {agent.name}
+            </option>
+          ))}
+        </select>
+      </Field>
 
       <Field
         label="Sub-status"

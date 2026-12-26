@@ -267,6 +267,12 @@ export function CardFacts({ task }: { task: Task }) {
           <span className="visually-hidden">waiting on them</span>
         </span>
       ) : null}
+      {task.agent_name ? (
+        <span className={shared.fact} title={`Given to the agent ${task.agent_name}`}>
+          <span className="visually-hidden">agent</span>
+          {task.agent_name}
+        </span>
+      ) : null}
       {task.parent_reference ? (
         <span className={shared.fact} title={`Sub-task of ${task.parent_reference}`}>
           <span aria-hidden="true">↳</span>

@@ -47,6 +47,7 @@ from app.models.board import BoardColumn
 from app.models.goal import Goal
 from app.models.person import Person
 from app.models.project import Project
+from app.models.project_agent import ProjectAgent
 from app.models.template import TaskTemplate
 
 REF_MAX_LENGTH = 200
@@ -269,6 +270,8 @@ class Task(Base, UUIDPrimaryKeyMixin, TimestampMixin):
             "template_id",
             postgresql_where=sql_text("template_id IS NOT NULL"),
         ),
+        # An agent's open work, and what deleting one has to find.
+        Index("ix_task_agent_id", "agent_id", postgresql_where=sql_text("agent_id IS NOT NULL")),
         # Exactly one of the two numbering schemes applies to any given row, so
         # neither "a top-level card with a sub-number" nor "a sub-task with a
         # project number" can be written at all.
@@ -535,6 +538,18 @@ class Task(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     Only a card can carry one — see ``goal_only_on_cards``.
     """
 
+    agent_id: Mapped[UUID | None] = mapped_column(
+        postgresql.UUID(as_uuid=True),
+        ForeignKey("project_agent.id", ondelete="SET NULL"),
+    )
+    """The agent this is to be worked by, if any — whose prompt and actions
+    ``cylist run`` starts it with.
+
+    Beside ``assignee_id`` rather than instead of it: an agent is a way of
+    working, and somebody still has to own the work. A sub-task can carry one
+    as well as a card can, since it is a piece of work of its own.
+    """
+
     jira_ref: Mapped[str | None] = mapped_column(String(REF_MAX_LENGTH))
     """The issue this card tracks in Jira, if any: a key or the whole URL."""
 
@@ -606,6 +621,7 @@ class Task(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     which are in none."""
     template: Mapped[TaskTemplate | None] = relationship(lazy="raise")
     goal: Mapped[Goal | None] = relationship(lazy="raise")
+    agent: Mapped[ProjectAgent | None] = relationship(lazy="raise")
 
     waiting_on: Mapped[list[Person]] = relationship(
         secondary="task_waiting_on",
@@ -842,6 +858,7 @@ def card_loads() -> tuple[_AbstractLoad, ...]:
         selectinload(Task.column),
         selectinload(Task.template),
         selectinload(Task.goal),
+        selectinload(Task.agent),
         selectinload(Task.waiting_on),
         selectinload(Task.checklist),
         selectinload(Task.column_due_dates),

@@ -8728,6 +8728,364 @@
         }
       }
     },
+    "/api/v1/projects/{project_ref}/agents": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "List a project's agents",
+        "description": "The agents written down on this project, by name, a page at a time.\n\nAn agent here is a definition — a name, a prompt and what it may do — and\nnot a running process. A card given to one is worked that way by\n`cylist run`.",
+        "operationId": "list_agents_api_v1_projects__project_ref__agents_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Add an agent to a project",
+        "description": "Write down an agent: its name, its prompt and the actions it may take.\n\nGive it work afterwards with `PATCH /tasks/{ref}` and its id as `agent_id`.",
+        "operationId": "create_agent_api_v1_projects__project_ref__agents_post",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectAgentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another agent on this project already has that name."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Get an agent",
+        "description": "One agent: its prompt, its actions and how much open work it has.",
+        "operationId": "get_agent_api_v1_agents__agent_id__get",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Update an agent",
+        "description": "Change an agent's name, prompt or actions. Omitted fields are left alone.\n\nThe next run of each of its cards works under the new definition; one\nalready running keeps the one it started with.",
+        "operationId": "update_agent_api_v1_agents__agent_id__patch",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectAgentUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectAgentRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another agent on this project already has that name."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Delete an agent",
+        "description": "Take an agent off the project. Its cards stay, given to no agent.",
+        "operationId": "delete_agent_api_v1_agents__agent_id__delete",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}/tasks": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Read an agent's open cards, a page at a time",
+        "description": "The cards and sub-tasks given to this agent that are neither finished nor\ncancelled, oldest first.",
+        "operationId": "list_agent_tasks_api_v1_agents__agent_id__tasks_get",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskSummaryPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -8974,6 +9332,22 @@
           "payload"
         ],
         "title": "ActivityRead"
+      },
+      "AgentAction": {
+        "type": "string",
+        "enum": [
+          "read_files",
+          "edit_files",
+          "run_commands",
+          "browse_web",
+          "comment",
+          "update_cards",
+          "create_cards",
+          "write_docs",
+          "use_other_tools"
+        ],
+        "title": "AgentAction",
+        "description": "Something an agent may be allowed to do. The vocabulary is fixed.\n\nFixed for the reason a role's permissions are: each entry is a fence that\n``cylist run`` recognises, by the tools it stands for — see\n``cli/cylist_cli/agent_actions.py``. Reading the board and asking a person\nare not on the list, because every agent may always do both."
       },
       "AgentFeedEntryRead": {
         "properties": {
@@ -9868,6 +10242,41 @@
         ],
         "title": "BoardTasks",
         "description": "A board's cards, a page per column."
+      },
+      "CardAgent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "The standing instructions to work the card under."
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAction"
+            },
+            "type": "array",
+            "title": "Actions",
+            "description": "What it may do. Reading the board and asking a person are always allowed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prompt",
+          "actions"
+        ],
+        "title": "CardAgent",
+        "description": "The agent a card is given to, with everything needed to work as it."
       },
       "CardTodos": {
         "properties": {
@@ -14723,6 +15132,170 @@
         "title": "PrState",
         "description": "How far one of a card's pull requests has got.\n\nThree states and no more, because these are the three a reader of the board\nasks about: is it up, has anybody said yes, is it in. Everything a forge\nreports in between — draft, changes requested, checks failing — is a\nquestion for the pull request itself, which the reference links to.\n\nNot stored as a column of its own: a state belongs to the pull request it\nis on, so the two travel together in one JSON object — see\n:attr:`Task.pr_refs`."
       },
+      "ProjectAgentCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "prompt": {
+            "type": "string",
+            "maxLength": 20000,
+            "minLength": 1,
+            "title": "Prompt",
+            "description": "The standing instructions it works every one of its cards under."
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAction"
+            },
+            "type": "array",
+            "maxItems": 9,
+            "title": "Actions",
+            "description": "What the agent may do. `cylist run` refuses it every tool outside these. Reading the board and asking a person are always allowed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "prompt"
+        ],
+        "title": "ProjectAgentCreate"
+      },
+      "ProjectAgentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectAgentRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "ProjectAgentPage",
+        "description": "A page of a project's agents, by name."
+      },
+      "ProjectAgentRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "prompt": {
+            "type": "string",
+            "title": "Prompt",
+            "description": "The standing instructions to work the card under."
+          },
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAction"
+            },
+            "type": "array",
+            "title": "Actions",
+            "description": "What it may do. Reading the board and asking a person are always allowed."
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "open_task_count": {
+            "type": "integer",
+            "title": "Open Task Count",
+            "description": "Cards and sub-tasks it has been given that are neither finished nor cancelled."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "prompt",
+          "actions",
+          "project_id",
+          "open_task_count",
+          "created_at"
+        ],
+        "title": "ProjectAgentRead"
+      },
+      "ProjectAgentUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "actions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentAction"
+                },
+                "type": "array",
+                "maxItems": 9
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actions",
+            "description": "Replaces the whole list. What the agent may do. `cylist run` refuses it every tool outside these. Reading the board and asking a person are always allowed."
+          }
+        },
+        "type": "object",
+        "title": "ProjectAgentUpdate",
+        "description": "Every field optional; omitted or null fields are left as they are."
+      },
       "ProjectCreate": {
         "properties": {
           "key": {
@@ -16227,6 +16800,19 @@
             "title": "Goal Id",
             "description": "The goal this card is work towards — one of the project's goals. Omit it for a card that stands on its own, which most cards do. The goal's colour becomes the card's rail on the board."
           },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "The agent this is to be worked by — one of the project's agents, whose prompt and actions `cylist run` starts it with. Omit it for none. The assignee is still who owns the work."
+          },
           "jira_ref": {
             "anyOf": [
               {
@@ -16373,6 +16959,19 @@
             ],
             "title": "Goal Id",
             "description": "The goal this card is work towards — one of the project's goals. Omit it for a card that stands on its own, which most cards do. The goal's colour becomes the card's rail on the board."
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "The agent this is to be worked by — one of the project's agents, whose prompt and actions `cylist run` starts it with. Omit it for none. The assignee is still who owns the work."
           },
           "jira_ref": {
             "anyOf": [
@@ -16739,6 +17338,31 @@
             "title": "Goal Colour",
             "description": "That goal's six-digit hex — the rail the board draws down the card. Null when the card is on no goal, and the board draws its status colour instead."
           },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "The agent this is to be worked by, if any. `GET /tasks/{ref}` carries its prompt and actions."
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name",
+            "description": "That agent's name, so a card reads alone."
+          },
           "jira_ref": {
             "anyOf": [
               {
@@ -16866,6 +17490,17 @@
             "type": "string",
             "title": "Description"
           },
+          "agent": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CardAgent"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The agent this is to be worked by, with its prompt and what it may do. Null when it has been given to none."
+          },
           "comments": {
             "items": {
               "$ref": "#/components/schemas/CommentRead"
@@ -16931,6 +17566,8 @@
           "goal_reference",
           "goal_name",
           "goal_colour",
+          "agent_id",
+          "agent_name",
           "jira_ref",
           "pr_refs",
           "waiting_on",
@@ -16944,6 +17581,7 @@
           "subtask_assignees",
           "created_at",
           "description",
+          "agent",
           "comments",
           "comments_next",
           "subtasks"
@@ -17356,6 +17994,31 @@
             "title": "Goal Colour",
             "description": "That goal's six-digit hex — the rail the board draws down the card. Null when the card is on no goal, and the board draws its status colour instead."
           },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "The agent this is to be worked by, if any. `GET /tasks/{ref}` carries its prompt and actions."
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name",
+            "description": "That agent's name, so a card reads alone."
+          },
           "jira_ref": {
             "anyOf": [
               {
@@ -17507,6 +18170,8 @@
           "goal_reference",
           "goal_name",
           "goal_colour",
+          "agent_id",
+          "agent_name",
           "jira_ref",
           "pr_refs",
           "waiting_on",
@@ -17707,6 +18372,19 @@
             ],
             "title": "Goal Id",
             "description": "A different goal, or null to unlink the card from the one it is on. Like `due_date`, null here means clear rather than leave alone. Refused on a sub-task: a sub-task belongs to its card, and its card is what belongs to a goal."
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "A different agent to work this, or null to take it off the one it is with. Like `due_date`, null here means clear rather than leave alone."
           },
           "jira_ref": {
             "anyOf": [

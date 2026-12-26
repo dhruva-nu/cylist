@@ -19,7 +19,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type TaskDetail, type TaskInput } from '../../api/client'
-import { queryKeys, useIdentity } from '../../api/queries'
+import { queryKeys, useIdentity, useProjectAgents } from '../../api/queries'
 import { DialogActions, Field, Modal, ModalBody } from '../Modal'
 import { Button, ErrorNotice } from '../ui'
 import { Comments } from './Comments'
@@ -34,6 +34,7 @@ import {
   formTabs,
   formTitle,
   initialFormFields,
+  pickableAgents,
   pickableGoals,
   saveButtonLabel,
   summariseSave,
@@ -76,6 +77,7 @@ export function TaskForm({
   // auth gate already filled; a card started before it lands falls through to
   // the first member, which is what it used to do for everybody.
   const identity = useIdentity()
+  const agents = useProjectAgents(projectKey)
   const deleting = useCommentDeleting({ projectKey, announce, onDone })
   const [form, setForm] = useState<TaskInput>(() =>
     initialFormFields(task, members, identity.data, defaultTemplateId),
@@ -281,6 +283,7 @@ export function TaskForm({
             form={form}
             onChange={updateForm}
             members={members}
+            agents={pickableAgents(agents.data, task?.agent)}
             subStatusIndex={subStatusIndex}
             onSubStatusIndex={setSubStatusIndex}
             onBoard={onBoard}

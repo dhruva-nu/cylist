@@ -71,6 +71,8 @@ function task(
     template_id: null,
     template_name: null,
     goal_id: null,
+    agent_id: null,
+    agent_name: null,
     goal_reference: null,
     goal_name: null,
     goal_colour: null,

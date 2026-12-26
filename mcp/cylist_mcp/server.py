@@ -16,6 +16,7 @@ from cylist_mcp import __version__
 from cylist_mcp.client import Api
 from cylist_mcp.tools import (
     activity,
+    agents,
     docs,
     files,
     goals,
@@ -86,6 +87,12 @@ names the cards holding it open. The other way round is refused too: an open
 card cannot be written on, put on, moved back out of the last column on, or
 uncancelled on an achieved goal; the refusal names the goal to reopen first.
 
+A project may define **agents** — a name, a prompt and the actions each may
+take — and a card can be given to one. When `get_task` returns a card whose
+`agent` is not null, work it as that agent: follow its `prompt`, and do nothing
+its `actions` leave out. `list_agents` shows them, `set_task_agent` gives a card
+to one; that assigns the work and starts nothing.
+
 A task can be split two ways. `create_subtask` makes a sub-task with a
 reference of its own, `ATL-41-2`, addressable like any other task and carrying
 its own owner, due date and timeline; `add_checklist_item` makes a tick box that
@@ -155,6 +162,7 @@ def build_server(client: Api, scopes: frozenset[str], *, hosted: bool = False) -
     tasks.register(server, client)
     human.register(server, client)
     goals.register(server, client)
+    agents.register(server, client)
     people.register(server, client)
     files.register(server, client)
     vault.register(server, client)

@@ -14,6 +14,7 @@ from app.models.person import Person
 from app.models.task import Task, TaskChecklistItem, TaskComment
 from app.schemas.agent_sessions import AgentPresence
 from app.schemas.people import PersonRead
+from app.schemas.project_agents import CardAgent
 from app.schemas.tasks import (
     COMMENTS_ON_A_CARD,
     ChecklistItemRead,
@@ -97,6 +98,8 @@ def _task_read(
         goal_reference=task.goal.reference if task.goal else None,
         goal_name=task.goal.name if task.goal else None,
         goal_colour=task.goal.colour if task.goal else None,
+        agent_id=task.agent_id,
+        agent_name=task.agent.name if task.agent else None,
         jira_ref=task.jira_ref,
         pr_refs=[PrRef.model_validate(ref) for ref in task.pr_refs],
         waiting_on=[PersonRead.model_validate(person) for person in task.waiting_on],
@@ -174,6 +177,7 @@ async def task_detail(session: AsyncSession, task: Task) -> TaskDetail:
     return TaskDetail(
         **card.model_dump(),
         description=task.description,
+        agent=CardAgent.model_validate(task.agent) if task.agent else None,
         # The page is newest first; a card reads its timeline the other way.
         comments=[comment_read(entry) for entry in reversed(timeline.rows)],
         comments_next=timeline.next,

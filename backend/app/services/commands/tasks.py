@@ -198,6 +198,14 @@ class TaskCreate(Command):
             "The goal's colour becomes the card's rail on the board."
         ),
     )
+    agent_id: UUID | None = Field(
+        default=None,
+        description=(
+            "The agent this is to be worked by — one of the project's agents, whose "
+            "prompt and actions `cylist run` starts it with. Omit it for none. The "
+            "assignee is still who owns the work."
+        ),
+    )
     jira_ref: str | None = Field(
         default=None,
         max_length=REF_MAX_LENGTH,
@@ -334,6 +342,13 @@ class TaskUpdate(Command):
             "on. Like `due_date`, null here means clear rather than leave "
             "alone. Refused on a sub-task: a sub-task belongs to its card, and "
             "its card is what belongs to a goal."
+        ),
+    )
+    agent_id: UUID | None = Field(
+        default=None,
+        description=(
+            "A different agent to work this, or null to take it off the one it is "
+            "with. Like `due_date`, null here means clear rather than leave alone."
         ),
     )
     jira_ref: str | None = Field(

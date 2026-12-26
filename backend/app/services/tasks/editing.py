@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import UnprocessableRequestError
 from app.models.task import Task, TaskStatus
 from app.models.template import TaskTemplate
-from app.services import columns, goals, projects, templates
+from app.services import columns, goals, project_agents, projects, templates
 from app.services.commands.tasks import TaskUpdate
 from app.services.tasks.dates import (
     column_dates_change,
@@ -30,13 +30,13 @@ from app.services.tasks.history import (
     tracked_values,
 )
 
-_CLEARABLE = frozenset({"jira_ref", "due_date", "template_id", "goal_id"})
+_CLEARABLE = frozenset({"jira_ref", "due_date", "template_id", "goal_id", "agent_id"})
 """The only task fields a ``PATCH`` may set back to null.
 
 Everything else reads a null as a client echoing back a field it never filled
-in. These four are the fields a card can genuinely be without, so for them a
+in. These are the fields a card can genuinely be without, so for them a
 null is the request it looks like: take the date off, drop the link, take the
-card out of its template, take it off its goal.
+card out of its template, take it off its goal or its agent.
 
 ``pr_refs`` is not among them although a card can be without pull requests
 too: the empty list already says that, so a null there is the echo it looks
@@ -95,7 +95,7 @@ async def update(
         setattr(task, field, value)
 
     await session.flush()
-    await session.refresh(task, ["assignee", "template", "goal"])
+    await session.refresh(task, ["assignee", "template", "goal", "agent"])
     changes = await describe_changes(session, before, tracked_values(task))
     dates_change = await column_dates_change(session, task, column_dates_before)
     if dates_change is not None:
@@ -154,7 +154,7 @@ def _fields_to_write(data: TaskUpdate) -> dict[str, Any]:
 async def _refuse_invalid_references(
     session: AsyncSession, task: Task, fields: dict[str, Any]
 ) -> None:
-    """Check every person, goal and template an update points the card at.
+    """Check every person, agent, goal and template an update points the card at.
 
     A goal or template is checked only when it is changing: a client echoing
     back the one the card already has is not asking for anything new, and a
@@ -162,12 +162,15 @@ async def _refuse_invalid_references(
 
     Raises:
         UnprocessableRequestError: if the assignee is not a project member, if
-            the goal or template is another project's, if a sub-task is being
+            the agent, goal or template is another project's, if a sub-task is being
             given a goal, if an open card is being put on an achieved goal, or
             if the new template strands the card.
     """
     if "assignee_id" in fields:
         await projects.require_members(session, task.project_id, [fields["assignee_id"]])
+
+    if "agent_id" in fields:
+        await project_agents.require_agent(session, task.project_id, fields["agent_id"])
 
     if "goal_id" in fields and fields["goal_id"] != task.goal_id:
         _refuse_goal_on_subtask(task, fields["goal_id"])

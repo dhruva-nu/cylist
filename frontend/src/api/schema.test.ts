@@ -4,6 +4,7 @@ import type { Board } from './board'
 import type { components } from './schema'
 import type { Person } from './people'
 import type { Project } from './projects'
+import type { ProjectAgent } from './projectAgents'
 import type { Goal } from './goals'
 import type { Task, TaskDetail } from './tasks'
 import type { Hook, HookDelivery } from './webhooks'
@@ -83,6 +84,7 @@ describe('hand-written types against the generated schema', () => {
       vaultNode: {} as Sent<S['VaultNodeRead']> satisfies Open<VaultNode>,
       today: {} as Sent<S['TodayPlan']> satisfies Open<TodayPlan>,
       goalDetail: {} as Sent<S['GoalDetail']> satisfies Open<GoalDetail>,
+      agent: {} as Sent<S['ProjectAgentRead']> satisfies Open<ProjectAgent>,
       presence: {} as Sent<S['AgentPresence']> satisfies Open<AgentPresence>,
     }
     // The assertions are the `satisfies` above, checked by `tsc`; this only keeps

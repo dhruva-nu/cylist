@@ -438,6 +438,13 @@ cylist run ATL-41                        # the card's title and description are 
 cylist run ATL-41 "fix the flaky test" --model opus --permission-mode acceptEdits
 ```
 
+* **A card given to an agent is worked as that agent.** Agents are defined on
+  the project's **Agents** page: a name, a prompt and the actions it may take.
+  The run adds the prompt to Claude Code's own and refuses every tool outside
+  the actions, whatever your settings or `--permission-mode` allow. Inside them
+  nothing is pre-approved. Reading the board and asking a person are always
+  allowed; the vault's secrets never are. An agent that may run commands can
+  change files through the shell, so leave both off for one that must not.
 * **The card follows it.** The Now line and the feed come straight from the
   SDK's messages, read the same way the daemon reads a transcript, and
   redacted the same way.

@@ -20,6 +20,7 @@ import { filesApi } from './files'
 import { goalsApi } from './goals'
 import { imagesApi } from './images'
 import { peopleApi } from './people'
+import { projectAgentsApi } from './projectAgents'
 import { projectsApi } from './projects'
 import { reportsApi } from './reports'
 import { rolesApi } from './roles'
@@ -38,6 +39,7 @@ export * from './files'
 export * from './goals'
 export * from './images'
 export * from './people'
+export * from './projectAgents'
 export * from './projects'
 export * from './reports'
 export * from './roles'
@@ -63,5 +65,6 @@ export const api = {
   ...tasksApi,
   ...todayApi,
   ...agentsApi,
+  ...projectAgentsApi,
   ...vaultApi,
 }

@@ -212,3 +212,7 @@
   margin: 0;
   color: var(--ink-2);
 }
+
+.agentLink {
+  color: var(--link);
+}

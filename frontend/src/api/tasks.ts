@@ -1,6 +1,7 @@
 /** Cards, their sub-tasks and tick boxes, and what has been said and done on them. */
 
 import type { AgentPresence, AgentSessionRead } from './agents'
+import type { CardAgent } from './projectAgents'
 import type { FileItem } from './files'
 import { jsonBody, request } from './http'
 import { fetchPage, pagePath, type Page } from './paging'
@@ -173,6 +174,9 @@ export interface Task {
   template_id: string | null
   /** That template's name, so a card reads without the template list beside it. */
   template_name: string | null
+  /** The project's agent this is to be worked by, if any. */
+  agent_id: string | null
+  agent_name: string | null
   /** The goal this card is work towards, if any. Null stands on its own. */
   goal_id: string | null
   /** `ATL-G1`, when the card is on a goal. */
@@ -246,6 +250,8 @@ export interface TaskDetail extends Task {
   comments_next: string | null
   /** Sub-tasks with a reference of their own, in sub-number order. */
   subtasks: Task[]
+  /** The agent this is to be worked by, with its prompt and what it may do. */
+  agent: CardAgent | null
   /** Every harness session on this card still worth showing: the open ones
    * first, then the finished ones nobody has dismissed. */
   agent_sessions: AgentSessionRead[]
@@ -295,6 +301,8 @@ export interface TaskInput {
   template_id: string | null
   /** One of the project's goals, or null for a card that stands on its own. */
   goal_id: string | null
+  /** One of the project's agents, or null for a card no agent is to work. */
+  agent_id: string | null
   jira_ref: string | null
   /**
    * Every pull request the card names, sent whole: adding one is a longer

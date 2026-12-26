@@ -20,6 +20,7 @@ from app.schemas.agent_sessions import AgentPresence, AgentSessionRead
 from app.schemas.common import Page, Schema
 from app.schemas.files import ItemRead
 from app.schemas.people import PersonRead
+from app.schemas.project_agents import CardAgent
 from app.services.commands.tasks import (
     ChecklistItemCreate as ChecklistItemCreate,
 )
@@ -212,6 +213,11 @@ class TaskSummary(Schema):
         description="That goal's six-digit hex — the rail the board draws down the card. Null "
         "when the card is on no goal, and the board draws its status colour instead."
     )
+    agent_id: UUID | None = Field(
+        description="The agent this is to be worked by, if any. `GET /tasks/{ref}` carries its "
+        "prompt and actions."
+    )
+    agent_name: str | None = Field(description="That agent's name, so a card reads alone.")
     jira_ref: str | None
     pr_refs: list[PrRef] = Field(
         description="The pull requests this card's work lands as, in the order they were "
@@ -303,6 +309,10 @@ class TaskDetail(TaskSummary):
     """One task with its description, its latest timeline, its sub-tasks and its checklist."""
 
     description: str
+    agent: CardAgent | None = Field(
+        description="The agent this is to be worked by, with its prompt and what it may do. Null "
+        "when it has been given to none."
+    )
     comments: list[CommentRead] = Field(
         description="The newest entries of the timeline, oldest first — the last "
         f"{COMMENTS_ON_A_CARD} at most. `comment_count` says how many there are in all."

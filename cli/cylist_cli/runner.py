@@ -45,6 +45,10 @@ from claude_agent_sdk import (
     CanUseToolShadowedWarning,
     ClaudeAgentOptions,
     ClaudeSDKClient,
+    HookContext,
+    HookInput,
+    HookJSONOutput,
+    HookMatcher,
     McpSdkServerConfig,
     Message,
     PermissionResult,
@@ -61,7 +65,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import PermissionMode, PermissionRuleValue, PermissionUpdate
 
-from cylist_cli import endpoints, output
+from cylist_cli import agent_actions, endpoints, output
 from cylist_cli.client import Client
 from cylist_cli.context import Context
 from cylist_cli.errors import CylistError
@@ -510,13 +514,44 @@ def briefing(task: dict[str, Any]) -> str:
     return f"Work on Cylist card {ref}: {task.get('title', '')}\n\n{description}".strip()
 
 
-def system_note(ref: str) -> str:
-    return (
+def system_note(ref: str, agent: dict[str, Any] | None = None) -> str:
+    """What the agent is told beside Claude Code's own prompt: where it is, and —
+    on a card given to one of the project's agents — which agent it is."""
+    note = (
         f"You are working on Cylist card {ref}. What you do shows on the card as you "
         "work, and the person you work for watches the board rather than this terminal. "
         f"When you need a decision from them, use the {ASK_TOOL} tool; the answer comes "
         "back as its result. Tool permissions are also answered on the board."
     )
+    return f"{note}\n\n{agent_actions.briefing(agent)}" if agent else note
+
+
+def action_fence(agent: dict[str, Any]) -> HookMatcher:
+    """Refuses a tool outside the agent's actions, before anything else is asked.
+
+    A hook rather than ``can_use_tool``, which is only consulted when a call
+    would otherwise prompt: one the machine's settings allow, or any call in
+    ``bypassPermissions``, never reaches it.
+    """
+    actions = list(agent.get("actions") or [])
+
+    async def check(
+        call: HookInput, _tool_use_id: str | None, _context: HookContext
+    ) -> HookJSONOutput:
+        tool_name = str(call.get("tool_name") or "")
+        why = agent_actions.refusal(tool_name, call.get("tool_input"), actions)
+        if why is None:
+            return {}
+        output.warn(f"  Refused {tool_name}: {why}")
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": why,
+            }
+        }
+
+    return HookMatcher(hooks=[check])
 
 
 async def run_agent(
@@ -528,8 +563,13 @@ async def run_agent(
     permission_mode: PermissionMode | None = None,
     interactive: bool = True,
 ) -> None:
-    """Put a session on the card, run the agent until it is done, take it off."""
+    """Put a session on the card, run the agent until it is done, take it off.
+
+    A card given to one of its project's agents is worked as that agent: under
+    its prompt, and with only the tools its actions stand for.
+    """
     ref = str(task["reference"])
+    defined: dict[str, Any] | None = task.get("agent")
     session_id = str(uuid.uuid4())
     link = Link(ctx, session_id)
     bridge = Bridge(ref, link.send, cwd=str(Path.cwd()))
@@ -550,9 +590,15 @@ async def run_agent(
         cwd=str(Path.cwd()),
         model=model,
         permission_mode=permission_mode,
-        system_prompt={"type": "preset", "preset": "claude_code", "append": system_note(ref)},
+        system_prompt={
+            "type": "preset",
+            "preset": "claude_code",
+            "append": system_note(ref, defined),
+        },
         mcp_servers={"board": board_server(http, ref, session_id)},
         allowed_tools=[ASK_TOOL],
+        disallowed_tools=agent_actions.hidden_tools(defined["actions"]) if defined else [],
+        hooks={"PreToolUse": [action_fence(defined)]} if defined else None,
         can_use_tool=can_use_tool,
         # The user-wide cylist hooks fire in this claude too. Unbound and with
         # presence off they do nothing, so the card hears one session, not two.
@@ -565,6 +611,8 @@ async def run_agent(
     try:
         await link.ready(linking)
         output.warn(f"{ref} is on the board. Session {session_id}")
+        if defined:
+            output.warn(f"Working as {defined['name']}.")
         async with ClaudeSDKClient(options=options) as agent:
             while prompt:
                 bridge.turn(ended=False)

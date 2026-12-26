@@ -103,6 +103,7 @@ WRITE_TOOLS = frozenset(
         "add_checklist_item",
         "set_checklist_item",
         "set_task_goal",
+        "set_task_agent",
     }
 )
 """The Cylist MCP tools that change a card. A bound session calling one of

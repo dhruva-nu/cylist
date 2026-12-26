@@ -104,6 +104,14 @@ async def goal_id(client: Api, project_ref: str, name: str) -> str:
     return str((await client.get(f"/goals/{reference}"))["id"])
 
 
+async def agent_id(client: Api, project_ref: str, name: str) -> str:
+    """The id of one of a project's agents, from its name."""
+    if is_uuid(name):
+        return name
+    agents = await every(client, f"/projects/{project_ref}/agents")
+    return str(pick(agents, name, kind="agent", where=f"{project_ref}'s agents")["id"])
+
+
 async def folder_id(client: Api, project_ref: str, path: str) -> str:
     """Walk ``Contracts/2026`` down the project's folder tree to an id."""
     if is_uuid(path):

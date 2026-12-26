@@ -573,6 +573,17 @@ def _board(request: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"columns": stacks})
 
 
+AGENT = {
+    "id": "01900000-0000-7000-8000-0000000000a9",
+    "project_id": PROJECT_ID,
+    "name": "Reviewer",
+    "prompt": "Comment on the diff. Change nothing.",
+    "actions": ["read_files", "comment"],
+    "open_task_count": 0,
+    "created_at": "2026-01-01T00:00:00Z",
+}
+
+
 def _route(request: httpx.Request, path: str, scopes: list[str]) -> httpx.Response:
     method = request.method
 
@@ -589,6 +600,9 @@ def _route(request: httpx.Request, path: str, scopes: list[str]) -> httpx.Respon
         return httpx.Response(200, json=COLUMNS)
     if path.endswith("/members"):
         return httpx.Response(200, json={"members": [ADITI, LENA, LEO]})
+
+    if path == "/projects/ATL/agents":
+        return page(request, [AGENT])
 
     if path.endswith("/goals") and method == "GET":
         return page(request, [GOAL])

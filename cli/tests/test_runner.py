@@ -339,6 +339,67 @@ def test_a_run_puts_the_session_on_the_card_and_takes_permission_from_the_board(
     assert "Pushed." in capsys.readouterr().out
 
 
+REVIEWER = {
+    "id": "a1",
+    "name": "Reviewer",
+    "prompt": "Comment on the diff. Change nothing.",
+    "actions": ["read_files", "comment"],
+}
+
+
+def options_for(monkeypatch: pytest.MonkeyPatch, task: dict[str, Any]) -> ClaudeAgentOptions:
+    """What a run of this card starts the agent with."""
+    seen: list[ClaudeAgentOptions] = []
+
+    def board(frame: dict[str, Any]) -> dict[str, Any] | None:
+        return {"type": "ack"} if frame["type"] == "state" else None
+
+    async def connect(base_url: str, token: str, session_id: str) -> FakeSocket:
+        return FakeSocket(board)
+
+    def agent(options: ClaudeAgentOptions) -> None:
+        seen.append(options)
+        raise CylistError("far enough")
+
+    monkeypatch.setattr(runner, "_connect", connect)
+    monkeypatch.setattr(runner, "ClaudeSDKClient", agent)
+    with pytest.raises(CylistError, match="far enough"):
+        asyncio.run(runner.run_agent(ctx(), task, "Go", interactive=False))
+    return seen[0]
+
+
+def test_a_card_given_to_an_agent_is_worked_under_its_prompt_and_fence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    options = options_for(monkeypatch, {**fake_api.TASK_ONE, "agent": REVIEWER})
+
+    assert isinstance(options.system_prompt, dict)
+    assert "Comment on the diff. Change nothing." in str(options.system_prompt.get("append"))
+    assert {"Bash", "Edit", "mcp__cylist__move_task"} <= set(options.disallowed_tools)
+    assert not {"Read", "mcp__cylist__add_comment"} & set(options.disallowed_tools)
+    assert options.hooks is not None
+    assert len(options.hooks["PreToolUse"]) == 1
+
+
+def test_a_card_given_to_no_agent_is_run_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    options = options_for(monkeypatch, {**fake_api.TASK_ONE, "agent": None})
+
+    assert options.hooks is None
+    assert options.disallowed_tools == []
+
+
+def test_the_fence_denies_a_tool_outside_the_actions_and_says_nothing_of_the_rest() -> None:
+    [check] = runner.action_fence(REVIEWER).hooks
+
+    def ask(tool: str) -> Any:
+        call: Any = {"hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {}}
+        return asyncio.run(check(call, None, {"signal": None}))  # type: ignore[arg-type]
+
+    assert ask("Bash")["hookSpecificOutput"]["permissionDecision"] == "deny"
+    # Not "allow": the call still faces the permission it always would.
+    assert ask("Read") == {}
+
+
 def test_a_refused_session_never_starts_the_agent(monkeypatch: pytest.MonkeyPatch) -> None:
     def board(frame: dict[str, Any]) -> dict[str, Any] | None:
         return {"type": "error", "code": "not_found", "message": "No task ATL-1."}

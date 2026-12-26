@@ -23,6 +23,7 @@ from app.routers import (
     images,
     people,
     permissions,
+    project_agents,
     projects,
     reports,
     roles,
@@ -67,6 +68,7 @@ api_router.include_router(files.router)
 api_router.include_router(docs.router)
 # After `files`, whose blob store and `clean_name` a skill upload shares.
 api_router.include_router(agents.router)
+api_router.include_router(project_agents.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —

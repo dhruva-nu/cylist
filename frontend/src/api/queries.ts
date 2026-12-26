@@ -57,6 +57,10 @@ export const queryKeys = {
   /** Every day of the project's reports. */
   dayReports: (projectKey: string) => ['day-report', projectKey],
   skills: (projectKey: string) => ['skills', projectKey],
+  /** The agents defined on the project. */
+  agents: (projectKey: string) => ['agents', projectKey],
+  /** The open cards one of them has. */
+  agentTasks: (agentId: string) => ['agent-tasks', agentId],
   /** Every file and link in the project, flat — the `>` picker's choices. */
   projectItems: (projectKey: string) => ['project-items', projectKey],
   folderTree: (projectKey: string) => ['folder-tree', projectKey],
@@ -364,6 +368,14 @@ export function useLoadMoreCards(projectKey: string) {
     },
     // The cursor's card left the column; read the board again from the top.
     onError: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+/** The agents defined on the project, by name. */
+export function useProjectAgents(projectKey: string) {
+  return useQuery({
+    queryKey: queryKeys.agents(projectKey),
+    queryFn: ({ signal }) => api.listAgents(projectKey, signal),
   })
 }
 

@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.goal import Goal
 from app.models.person import Person
+from app.models.project_agent import ProjectAgent
 from app.models.task import Task
 from app.models.template import TaskTemplate
 
@@ -40,6 +41,7 @@ TRACKED: dict[str, str] = {
     "assignee_id": "assignee",
     "template_id": "template",
     "goal_id": "goal",
+    "agent_id": "agent",
     "jira_ref": "Jira reference",
     "pr_refs": "pull requests",
 }
@@ -54,6 +56,7 @@ _REPORTED_AS: dict[str, str] = {
     "assignee_id": "assignee",
     "template_id": "template",
     "goal_id": "goal",
+    "agent_id": "agent",
 }
 """The id fields whose history line reports a name rather than the id.
 
@@ -130,6 +133,8 @@ async def _readable(session: AsyncSession, field: str, value: Any, snapshot: dic
             return await _name_of(session, TaskTemplate, value)
         case "goal_id":
             return await _name_of(session, Goal, value)
+        case "agent_id":
+            return await _name_of(session, ProjectAgent, value)
         case "sub_status_index":
             return stage_label(snapshot["sub_statuses"], value)
         case "pr_refs":
@@ -141,10 +146,10 @@ async def _readable(session: AsyncSession, field: str, value: Any, snapshot: dic
             return value
 
 
-async def _name_of[Named: (Person, TaskTemplate, Goal)](
+async def _name_of[Named: (Person, TaskTemplate, Goal, ProjectAgent)](
     session: AsyncSession, model: type[Named], row_id: UUID | None
 ) -> str | None:
-    """The name of the person, template or goal an id points at, if it still exists.
+    """The name of the person, template, goal or agent an id points at, if it still exists.
 
     ``session.get`` rather than a query: the row is nearly always already in
     the session, having just been checked by the update that changed it.

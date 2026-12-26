@@ -35,6 +35,7 @@ from app.models.permission import (
 )
 from app.models.person import Person, PersonKind
 from app.models.project import Project, ProjectMember
+from app.models.project_agent import AgentAction, ProjectAgent
 from app.models.role import ProjectRole
 from app.models.task import (
     ChecklistState,
@@ -56,6 +57,7 @@ __all__ = [
     "EVERYONE_ELSE",
     "Activity",
     "ActivityArchive",
+    "AgentAction",
     "AgentFeedEntry",
     "AgentFeedKind",
     "AgentPrompt",
@@ -89,6 +91,7 @@ __all__ = [
     "Person",
     "PersonKind",
     "Project",
+    "ProjectAgent",
     "ProjectMember",
     "ProjectPermission",
     "ProjectRole",

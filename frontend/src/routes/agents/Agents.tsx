@@ -4,7 +4,10 @@
  * Cylist is meant to be driven by an agent as readily as by a person — the
  * MCP server and the CLI already expose the whole surface — but an agent
  * pointed at a board still had to be told what it could do by whoever was
- * holding it. These are the two halves of telling it once:
+ * holding it. These are the halves of telling it once:
+ *
+ * **Your agents** are ways of working, each with a prompt and the actions it may
+ * take. A card is given to one, and `cylist run` works it that way.
  *
  * **Skills** are what you upload: the procedures somebody has written down
  * for this project. Uploads work as the file store's do, and share its blob
@@ -35,6 +38,7 @@ import { PageHead } from '../../components/Shell'
 import { useAnnouncer } from '../../components/ui'
 import styles from './Agents.module.css'
 import { Connect } from './ConnectSection'
+import { DefinedAgents } from './DefinedAgentsSection'
 import { Skills } from './SkillsSection'
 
 export function Agents() {
@@ -44,13 +48,15 @@ export function Agents() {
   return (
     <>
       <PageHead title="Agents">
-        What an agent works from on this project. <b>Skills</b> are the procedures you have written
-        down for it. What it learns, it writes back into the project's{' '}
+        Who works this project's cards for you, and what they work from. <b>Skills</b> are the
+        procedures you have written down for it. What an agent learns, it writes back into the
+        project's{' '}
         <Link to="/p/$projectKey/docs" params={{ projectKey }} className={styles.docsLink}>
           Docs
         </Link>{' '}
         — a line on the <code>learned.md</code> of the topic it belongs to.
       </PageHead>
+      <DefinedAgents projectKey={projectKey} announce={announce} />
       <Connect announce={announce} />
       <Skills projectKey={projectKey} announce={announce} />
     </>

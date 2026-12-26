@@ -11,6 +11,7 @@ import {
   type Goal,
   type Identity,
   type Person,
+  type ProjectAgent,
   type TaskDetail,
   type TaskInput,
   type TaskStatus,
@@ -46,9 +47,21 @@ export function initialFormFields(
       '',
     template_id: task?.template_id ?? defaultTemplateId ?? null,
     goal_id: task?.goal_id ?? null,
+    agent_id: task?.agent_id ?? null,
     jira_ref: task?.jira_ref ?? '',
     pr_refs: task?.pr_refs ?? [],
   }
+}
+
+/**
+ * The agents the form's picker offers: the project's, and the card's own while
+ * they load, so a card opened early does not read as given to nobody.
+ */
+export function pickableAgents(
+  agents: Pick<ProjectAgent, 'id' | 'name'>[] | undefined,
+  current: Pick<ProjectAgent, 'id' | 'name'> | null | undefined,
+): Pick<ProjectAgent, 'id' | 'name'>[] {
+  return agents ?? (current ? [current] : [])
 }
 
 /**

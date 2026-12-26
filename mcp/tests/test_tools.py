@@ -38,6 +38,8 @@ EXPECTED_TOOLS = {
     "list_people",
     "list_files",
     "add_link",
+    "list_agents",
+    "set_task_agent",
     "list_skills",
     "read_skill",
     "download_skill",
@@ -969,6 +971,33 @@ async def test_set_task_goal_with_no_goal_takes_the_card_off(
     assert not result.is_error
     assert recorder.body("PATCH", "/tasks/ATL-2") == {"goal_id": None}
     assert result.data["task"]["goal_id"] is None
+
+
+async def test_list_agents_gives_each_ones_prompt_and_actions(server: MCPServer) -> None:
+    result = await call(server, "list_agents", project="ATL")
+    assert result.data["agents"] == [fake_api.AGENT]
+
+
+async def test_set_task_agent_finds_the_agent_by_name(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "set_task_agent", task="ATL-2", agent="reviewer")
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2") == {"agent_id": fake_api.AGENT["id"]}
+
+
+async def test_set_task_agent_with_no_agent_takes_the_card_off(
+    server: MCPServer, recorder: fake_api.Recorder
+) -> None:
+    result = await call(server, "set_task_agent", task="ATL-2")
+    assert not result.is_error
+    assert recorder.body("PATCH", "/tasks/ATL-2") == {"agent_id": None}
+
+
+async def test_an_unknown_agent_names_the_ones_that_exist(server: MCPServer) -> None:
+    result = await call(server, "set_task_agent", task="ATL-2", agent="Nobody")
+    assert result.is_error
+    assert "Reviewer" in result.text
 
 
 async def test_set_goal_status_rejects_a_word_that_is_not_a_status(server: MCPServer) -> None:

@@ -205,7 +205,9 @@ def register(server: MCPServer, client: Api) -> None:
             "'agent_session' says whether an agent is on this card right now, and "
             "'agent_sessions' lists each harness session on it with what became "
             "of it — worth reading before you start, so two of you are not on "
-            "the same card without knowing. What the work needs to know, ask "
+            "the same card without knowing. When 'agent' is not null the card has "
+            "been given to one of the project's agents: work it under that "
+            "'prompt', and do only what its 'actions' allow. What the work needs to know, ask "
             "the project's docs with ask_docs before reading the code."
         ),
     )
@@ -392,8 +394,8 @@ def register(server: MCPServer, client: Api) -> None:
             "'bug' or 'chore'. To take the due date off pass clear_due_date; to "
             "take the Jira key off pass clear_jira_ref. 'pr_refs' replaces the "
             "whole list. Works on sub-tasks too. Status, column and goal have "
-            "their own tools: set_task_status, move_task, set_task_goal. "
-            "Returns the task."
+            "their own tools: set_task_status, move_task, set_task_goal, "
+            "set_task_agent. Returns the task."
         ),
     )
     async def update_task(

@@ -78,6 +78,8 @@ function task(title: string, onGoal: string | null): Task {
     template_id: null,
     template_name: null,
     goal_id: onGoal,
+    agent_id: null,
+    agent_name: null,
     goal_reference: onGoal ? 'ATL-G1' : null,
     goal_name: onGoal,
     goal_colour: onGoal ? '#3B6FC2' : null,

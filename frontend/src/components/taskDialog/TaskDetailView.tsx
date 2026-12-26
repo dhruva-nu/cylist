@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import type { ReactNode } from 'react'
 import { api, type BoardColumn, type ColumnDueDate, type TaskDetail } from '../../api/client'
+import { actionLabels } from '../../routes/agents/agentActions'
 import { usePermissions } from '../../routes/usePermissions'
 import { AgentPanel } from '../AgentPanel'
 import { localDate } from '../dates'
@@ -162,6 +163,22 @@ export function TaskDetailView({
             <DateRead iso={task.due_date} late={late} />
           </ReadField>
         </div>
+
+        {task.agent ? (
+          <ReadField label="Agent">
+            <Link
+              to="/p/$projectKey/agents"
+              params={{ projectKey }}
+              className={styles.agentLink}
+              onClick={onClose}
+            >
+              {task.agent.name}
+            </Link>{' '}
+            <span className={shared.aside}>
+              · {actionLabels(task.agent.actions).join(', ') || 'only reads the board and asks'}
+            </span>
+          </ReadField>
+        ) : null}
 
         {/* The dates before the last column's, which is the one above. A date
             the card has already reached is kept rather than dropped — it is
