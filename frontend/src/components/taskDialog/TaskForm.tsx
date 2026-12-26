@@ -231,6 +231,7 @@ export function TaskForm({
       // resizing under the pointer.
       wide
       title={formTitle(task, parentRef)}
+      target={task ? `card:${task.reference}` : undefined}
       // Escape and the backdrop mean "stop editing", which on an existing card
       // is the detail view rather than the board.
       onClose={onCancel}

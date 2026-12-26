@@ -51,6 +51,15 @@ export function go(navigate: ReturnType<typeof useNavigate>, target: Destination
         state: { openedByVoice: Date.now() },
       })
       return
+    case 'whole-board':
+      void navigate({
+        to: '/p/$projectKey/board',
+        params: { projectKey: target.projectKey },
+        // Still the board of the same template.
+        search: ({ board }) => ({ who: EVERYONE, ...(board ? { board } : {}) }),
+        state: { openedByVoice: Date.now() },
+      })
+      return
     case 'goal':
       void navigate({
         to: '/p/$projectKey/goals/$goalRef',

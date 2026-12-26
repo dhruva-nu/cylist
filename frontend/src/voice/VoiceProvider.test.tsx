@@ -18,6 +18,7 @@ import { Modal } from '../components/Modal'
 import { OpenCard } from '../components/OpenCard'
 import { mountPage, scrollIntoView } from '../test/dom'
 import type { Proposal, ProposalOutcome, VoiceCommand } from './commands'
+import { GRACE_MS } from './highlight'
 import { connectVoiceServices } from './services'
 import { voiceTarget } from './targets'
 import { fakeMeetingSession, fakeSession, type FakeSession } from './testing/fakeSession'
@@ -694,6 +695,23 @@ describe('a card the voice opens', () => {
 
     await waitFor(() => expect(inFront().getByRole('heading', { name: CARD.title })).toBeTruthy())
     expect(screen.getAllByRole('dialog')).toHaveLength(1)
+  })
+
+  it('is itself what is looked at, read or edited, whether or not the page shows it', async () => {
+    await speakTo()
+    await open('ATL-42')
+    act(() => session.command({ type: 'look', target: 'card:ATL-42', label: 'ATL-42' }))
+    const looking = () => screen.getByRole('dialog').hasAttribute('data-voice-looking')
+
+    await waitFor(() => expect(looking()).toBe(true))
+    await userEvent.click(inFront().getByRole('button', { name: 'Edit task' }))
+    await waitFor(() => expect(looking()).toBe(true))
+    // Longer than the page is given before the bubble says it is not there.
+    await act(() => new Promise((resolve) => setTimeout(resolve, GRACE_MS + 50)))
+    expect(dock().getByText('Looking at ATL-42')).toBeTruthy()
+
+    act(() => session.command({ type: 'clear_look' }))
+    expect(looking()).toBe(false)
   })
 
   it('has its checklist outlined once it has loaded', async () => {

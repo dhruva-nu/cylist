@@ -18,6 +18,12 @@
   box-shadow: var(--shadow-lg);
 }
 
+/* Being talked about by the voice: see `voice/highlight.css`. The ring is a
+   shadow too, and is added to the dialog's own rather than put in its place. */
+.modal[data-voice-looking] {
+  --voice-ring-over: var(--shadow-lg);
+}
+
 /* The mic sits in the corner of the window, over any dialog. So where it is
    drawn, a dialog keeps clear of the strip it stands in, and its buttons with
    it. */

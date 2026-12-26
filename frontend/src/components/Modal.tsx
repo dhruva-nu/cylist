@@ -25,6 +25,7 @@ import { modalCompanion, useModalCompanion } from './modalCompanion'
 import { SCRIM_ATTRIBUTE, syncInert } from './modalInert'
 import { DialogContext, RaisedContext, enterStack, innermostDialog, raise } from './modalStack'
 import { Overlay } from './Overlay'
+import { voiceTarget } from '../voice/targets'
 import { Button } from './ui'
 import styles from './Modal.module.css'
 
@@ -80,6 +81,7 @@ export function Modal({
   headerActions,
   wide = false,
   widest = false,
+  target,
 }: {
   title: string
   onClose: () => void
@@ -100,6 +102,8 @@ export function Modal({
    * edges, for the same reason `wide` does.
    */
   widest?: boolean
+  /** What the voice calls what this is a dialog of, where it may point at it. */
+  target?: string | undefined
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef<Element | null>(null)
@@ -218,6 +222,7 @@ export function Modal({
           className={[styles.modal, wide && styles.wide, widest && styles.widest]
             .filter(Boolean)
             .join(' ')}
+          {...voiceTarget(target)}
           role="dialog"
           // Not said while something beside the dialog is still in use: it would
           // hide that from a screen reader. The page is `inert` either way.
