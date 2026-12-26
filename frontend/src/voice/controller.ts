@@ -313,7 +313,7 @@ export class VoiceController {
       case 'today':
         // The planner is the open project's, so that has to be the one meant.
         if (this.#place?.projectKey !== target.projectKey) {
-          this.#go({ kind: 'board', projectKey: target.projectKey, status: null })
+          this.#go({ kind: 'board', projectKey: target.projectKey, status: null, board: null })
         }
         openPlanner('voice')
         return

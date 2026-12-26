@@ -24,6 +24,16 @@ function isArea(name: string): name is keyof typeof AREAS {
   return Object.hasOwn(AREAS, name)
 }
 
+declare module '@tanstack/react-router' {
+  interface HistoryState {
+    /**
+     * When the voice opened this board, if it did. The board then lets go of
+     * the search and filters that are not in its address.
+     */
+    openedByVoice?: number
+  }
+}
+
 /** Go there. Pushed, never replaced: Back is the way back to what was being looked at. */
 export function go(navigate: ReturnType<typeof useNavigate>, target: Destination): void {
   switch (target.kind) {
@@ -33,7 +43,12 @@ export function go(navigate: ReturnType<typeof useNavigate>, target: Destination
         params: { projectKey: target.projectKey },
         // An answer about the board is about everybody's cards, and the board
         // opens on your own.
-        search: target.status ? { who: EVERYONE, status: target.status } : {},
+        search: {
+          ...(target.status || target.board ? { who: EVERYONE } : {}),
+          ...(target.status ? { status: target.status } : {}),
+          ...(target.board ? { board: target.board } : {}),
+        },
+        state: { openedByVoice: Date.now() },
       })
       return
     case 'goal':

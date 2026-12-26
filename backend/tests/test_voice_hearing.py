@@ -75,6 +75,11 @@ class TestATitle:
         assert hearing.titled("the payroll export", self.CARDS) == []
         assert hearing.titled("the card", self.CARDS) == []
 
+    def test_a_number_is_the_same_said_or_written_and_like_no_other_word(self) -> None:
+        cards = [("CYLIST-1", "Fix the 5 day view"), ("CYLIST-2", "Move to the new disk")]
+        assert hearing.titled("view for five", cards) == ["CYLIST-1"]
+        assert hearing.titled("the two cards", cards) == []
+
     def test_digits_are_not_part_of_a_title(self) -> None:
         assert hearing.titled("195", [("CYLIST-1", "Fix the 1950 rounding")]) == []
 

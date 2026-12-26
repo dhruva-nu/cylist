@@ -23,7 +23,7 @@
  */
 
 import { closestCenter, DndContext, DragOverlay } from '@dnd-kit/core'
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Board, BoardColumn, Goal, Person, Task, Template } from '../api/client'
 import { useIdentity, useLoadMoreCards, type ColumnCards } from '../api/queries'
@@ -191,6 +191,14 @@ function LoadedBoard({
     goal: 'all',
     agent: 'all',
   }))
+  // Voice opens a board to show what it is talking about, and a search left
+  // from before would hide it. Settled during render, like the agent chip below.
+  const openedByVoice = useLocation({ select: ({ state }) => state.openedByVoice })
+  const [cleared, setCleared] = useState(openedByVoice)
+  if (openedByVoice !== undefined && openedByVoice !== cleared) {
+    setCleared(openedByVoice)
+    setChosen({ search: '', goal: 'all', agent: 'all' })
+  }
   /**
    * Whose cards (CYLIST-99), which unlike the rest lives in the URL rather
    * than in this component: it is the one filter a board is opened onto, so a

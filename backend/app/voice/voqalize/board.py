@@ -52,7 +52,7 @@ from app.models.task import TaskType
 from app.models.voice import VoiceEndReason
 from app.services.voice.changes import Change, Planned
 from app.voice.board import asking, wanting
-from app.voice.board.answers import Answer, Subject
+from app.voice.board.answers import INFORMATION, Answer, Subject
 from app.voice.board.changing import Changing, Said
 from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
 from app.voice.board.pacing import Begin, End, Pacer, Say, Step, for_the_ear
@@ -84,6 +84,7 @@ TAKEN_BACK: Final = re.compile(
 """How somebody starts when they no longer want what they asked for."""
 
 AT_WORK: Final = "NOT DONE: it is still being read. NEXT: call this tool again now, silently."
+NOT_READ: Final = f"NOT DONE: it could not be read. NEXT: say exactly this: {COULD_NOT}"
 OPENS: Final = "Done: it opens when you finish, and they are told. NEXT: say nothing more."
 ASKS: Final = (
     "NOTHING IS CHANGED YET. When you finish, they hear exactly what would change and are asked "
@@ -102,6 +103,7 @@ class Open(Action):
     area: str | None = None
     day: str | None = None
     status: str | None = None
+    board: str | None = None
 
 
 class Look(Action):
@@ -273,11 +275,12 @@ class BoardBrain(GeminiBrain):
     def _look(self, subject: Subject) -> None:
         self.session.dispatch(Look(target=subject.target, label=subject.label))
 
-    def _show(self, answer: Answer | Opening) -> None:
-        """Bring up what is being talked about, if it may be. An answer can be
-        heard without it."""
+    def _show(self, answer: Answer | Opening) -> bool:
+        """Bring up what is being talked about, if it may be, and say whether it
+        was. An answer can be heard without it."""
         screen = answer.screen
-        if screen is not None and self._may_show(answer):
+        shown = screen is not None and self._may_show(answer)
+        if screen is not None and shown:
             self.session.dispatch(
                 Open(
                     kind=screen.kind,
@@ -286,8 +289,10 @@ class BoardBrain(GeminiBrain):
                     area=screen.area,
                     day=screen.day,
                     status=screen.status,
+                    board=screen.board,
                 )
             )
+        return shown
 
     def _may_show(self, answer: Answer | Opening) -> bool:
         """Whether it can be opened without losing what somebody is typing. A
@@ -302,12 +307,12 @@ class BoardBrain(GeminiBrain):
         session.dispatch(ClearLook())
         self._openings = []
         self._wanted = None
+        if TAKEN_BACK.match(msg.text):
+            self._take_back()
         # Before the model, and never by it: whether they said yes.
         if (answer := self._changing.heard(msg.text)) is not None:
             self.append_note(msg.text)
             return self._answered(answer)
-        if TAKEN_BACK.match(msg.text):
-            self._take_back()
         self._forget()
         self._desk.begin(msg.text)
         return super().on_user_message(session, msg)
@@ -321,16 +326,7 @@ class BoardBrain(GeminiBrain):
                     yield event
         except Exception as error:
             # The model's failure, or ours.
-            logger.warning(
-                "A board voice turn failed",
-                extra={
-                    "context": {
-                        "voice_session_id": str(self._call.id),
-                        "error": described(error),
-                        "code": getattr(error, "code", None),
-                    }
-                },
-            )
+            self._failed("A board voice turn failed", error)
             self._call.line.notice("could_not_answer")
             async for event in self._line(COULD_NOT):
                 yield event
@@ -369,15 +365,7 @@ class BoardBrain(GeminiBrain):
         except (TimeoutError, CallOverError):
             return Said(COULD_NOT)
         except Exception as error:
-            logger.warning(
-                "A change asked for by voice could not be worked out",
-                extra={
-                    "context": {
-                        "voice_session_id": str(self._call.id),
-                        "error": described(error),
-                    }
-                },
-            )
+            self._failed("A change asked for by voice could not be worked out", error)
             return Said(COULD_NOT)
         return await self._changing.ask(change)
 
@@ -401,6 +389,18 @@ class BoardBrain(GeminiBrain):
                 if isinstance(event, SpeechStart) and event.speech_id is not None:
                     self._questions[event.speech_id] = said.asks, said.line
 
+    def _failed(self, what: str, error: Exception) -> None:
+        logger.warning(
+            what,
+            extra={
+                "context": {
+                    "voice_session_id": str(self._call.id),
+                    "error": described(error),
+                    "code": getattr(error, "code", None),
+                }
+            },
+        )
+
     async def _open(self, wanted: Callable[[Lookup], Awaitable[Opening]]) -> tuple[str, bool]:
         """Open what was asked for. What to say about it, and whether it is open."""
         try:
@@ -410,7 +410,13 @@ class BoardBrain(GeminiBrain):
             return str(unclear), False
         except AppError:
             return "I can't find that.", False
-        except (TimeoutError, CallOverError):
+        except CallOverError:
+            return COULD_NOT, False
+        except Exception as error:
+            # Ours, or a read that took too long. It was asked for, so it is
+            # answered: an opening that only failed would leave them in silence.
+            self._failed("A board voice opening failed", error)
+            self._call.line.notice("could_not_answer")
             return COULD_NOT, False
         if not self._may_show(opening):
             self._call.line.notice("form_open")
@@ -582,13 +588,22 @@ class BoardBrain(GeminiBrain):
         except StillReadingError:
             return AT_WORK
         except NeedsAskingError as unclear:
-            return f"NOT DONE: {unclear} NEXT: say that to them."
+            return (
+                f"NOT DONE: they have to be asked. NEXT: say what is below to them. "
+                f"{INFORMATION}\n{unclear}"
+            )
         except CallOverError:
             return "NOT DONE: the call is ending. NEXT: say nothing."
         except AppError:
             return "NOT DONE: there is no such thing on their projects. NEXT: tell them so."
+        except Exception as error:
+            # What the SDK would tell the model is the error's own message, and
+            # a database's quotes the statement and all it was given.
+            self._failed("A board voice read failed", error)
+            return NOT_READ
         self._pacer.spotter.know(answer.subjects)
-        self._show(answer)
+        if self._show(answer) and answer.if_shown:
+            return f"{answer.text}\n{answer.if_shown}"
         return answer.text
 
     async def open_card(self, args: NamedCard) -> str:
@@ -608,7 +623,7 @@ class BoardBrain(GeminiBrain):
         return self._later(lambda look: look.open_today(args.project))
 
     async def open_day_report(self, args: NamedDay = NamedDay()) -> str:
-        """Open the report of what happened on a day, without reading it to them."""
+        """Only for "open the report" or "show me the report". Says nothing of what is in it."""
         return self._later(lambda look: look.open_report(args.day, args.project))
 
     @needs_result_now
@@ -661,7 +676,8 @@ class BoardBrain(GeminiBrain):
 
     @needs_result_now
     async def read_day_report(self, args: NamedDay = NamedDay()) -> str:
-        """What happened on the project on a day. For "give me yesterday's report"."""
+        """What happened on the project on a day, to tell them. For "give me yesterday's
+        report" and "what happened today". It opens the report as well."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
 
     # These four write nothing. See :meth:`_asked_for`.

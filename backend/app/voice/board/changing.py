@@ -33,6 +33,7 @@ from app.services.voice import changes, proposals
 from app.services.voice.changes import Change, Made, NothingToDoError, Planned
 from app.services.voice.proposals import Decision
 from app.voice.board import asking
+from app.voice.board.answers import INFORMATION
 from app.voice.board.assent import Reply, pressed_the_button, reply
 from app.voice.board.facts import Asker
 from app.voice.board.prompt import COULD_NOT
@@ -255,7 +256,7 @@ class Changing:
         self._screen.proposal_closed(held.id, status.value)
         if status is VoiceProposalStatus.CONFIRMED and by is None:
             _, done = await self._stands(held)
-            self._note(f"(They had already said yes with the button. {_line(done)})")
+            self._note(f"(They had already said yes with the button.) {INFORMATION}\n{_line(done)}")
         return status
 
     async def _over(
@@ -331,7 +332,7 @@ class Changing:
             return
         said = task.result()
         if said.line and said.asks is None:
-            self._note(f"(They have not been told yet: {said.line})")
+            self._note(f"(They have not been told this yet.) {INFORMATION}\n{said.line}")
 
     async def _retried[T](self, step: Callable[[], Awaitable[T]]) -> T:
         """Do it again if the database could not do it just then. Each try is one

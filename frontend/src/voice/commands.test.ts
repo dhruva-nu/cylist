@@ -19,11 +19,11 @@ describe('parseCommand', () => {
     const onHwl = (open: object) => parseCommand({ type: 'open', project_key: 'HWL', ...open })
     expect(onHwl({ kind: 'board', ref: null })).toEqual({
       type: 'open',
-      open: { kind: 'board', projectKey: 'HWL', status: null },
+      open: { kind: 'board', projectKey: 'HWL', status: null, board: null },
     })
-    expect(onHwl({ kind: 'board', status: 'blocked' })).toEqual({
+    expect(onHwl({ kind: 'board', status: 'blocked', board: 'general' })).toEqual({
       type: 'open',
-      open: { kind: 'board', projectKey: 'HWL', status: 'blocked' },
+      open: { kind: 'board', projectKey: 'HWL', status: 'blocked', board: 'general' },
     })
     expect(onHwl({ kind: 'report', day: '2026-12-25' })).toEqual({
       type: 'open',

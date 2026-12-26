@@ -12,7 +12,7 @@ words that can be said to them as they stand.
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Hashable, Mapping
+from collections.abc import Awaitable, Callable, Hashable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from functools import partial
@@ -22,7 +22,7 @@ from app.core.clock import today
 from app.core.errors import NotFoundError
 from app.services import references
 from app.voice.board import answers, facts, hearing
-from app.voice.board.answers import Answer, Screen, Subject
+from app.voice.board.answers import Answer, Screen, Subject, quoted
 from app.voice.board.facts import Asker, BoardFact, CardDetail, GoalFact
 from app.voice.board.turn import PATIENCE, TurnReads
 
@@ -36,7 +36,6 @@ Area = Literal[
     "agents",
     "files",
     "vault",
-    "meetings",
 ]
 """The areas of a project, by the last word of their address."""
 
@@ -192,7 +191,7 @@ class Lookup:
                 case []:
                     raise NeedsAskingError("I can't find a project of yours by that name.")
                 case several:
-                    names = _choice([mine[key] for key in several[:NAMED]])
+                    names = _choice([quoted(mine[key]) for key in several[:NAMED]])
                     raise NeedsAskingError(f"Which project do you mean: {names}?")
         here = self._desk.last_project
         if here is not None and here in mine:
@@ -218,34 +217,60 @@ class Lookup:
             return await self._card(reference)
 
         mine, here = await self.projects(), await self._here()
-        if (found := await self._first(hearing.written_references(said, mine, here))) is not None:
-            return found
-        titles = []
+        if written := hearing.written_references(said, mine, None):
+            return await self._one_of(await self._existing(written))
+
+        titles: dict[str, str] = {}
         named = hearing.projects_in(said, mine)[:1]
         for key in named or ([here] if here else []):
-            titles += [(card.reference, card.title) for card in (await self._board(key)).cards]
-        # In full before by number: "the phase one card" is not card 1.
-        if in_full := hearing.titled(said, titles, at_least=hearing.SAID):
-            return await self._one_of(in_full, dict(titles))
-        if (found := await self._first(hearing.spoken_references(said, mine, here))) is not None:
-            return found
-        return await self._one_of(hearing.titled(said, titles), dict(titles))
+            titles |= {card.reference: card.title for card in (await self._board(key)).cards}
+        number = hearing.by_number(said, mine, here)
+        numbered = await self._existing(number.references)
+        among = titles.items()
 
-    async def _first(self, likely: list[str]) -> CardDetail | None:
+        if numbered and not number.rest:
+            # Nothing but a number: a reference, unless it is somebody's title too.
+            also = hearing.titled(said, among, at_least=hearing.IN_FULL)
+            also += hearing.titled(number.loosely, among)
+            return await self._one_of(numbered | {card: titles[card] for card in also})
+
+        # "The two cards" and "the one" say how many or that there is one, and not which.
+        says_which = number.numbers or number.rest
+        fits = hearing.titled(
+            said, among, at_least=hearing.GOOD_ENOUGH if says_which else hearing.IN_FULL
+        )
+        if number.one:
+            # "The pager one" says no number, and "phase one" does. So a title
+            # with a one in it is meant, and one with another number is not sure to be.
+            ones = [card for card in fits if 1 in hearing.numbers_in(titles[card])]
+            if not ones and any(hearing.numbers_in(titles[card]) for card in fits):
+                raise _which({card: titles[card] for card in fits})
+            fits = ones or fits
+        if number.numbers:
+            told = [card for card in fits if number.numbers <= hearing.numbers_in(titles[card])]
+            told = told or [card for card in fits if card in numbered]
+            if not told:
+                # The words say one card and the number another, or only one of them says any.
+                fits = fits or hearing.titled(number.rest, among)
+                raise _which({card: titles[card] for card in fits} | numbered)
+            fits = told
+        return await self._one_of({card: titles[card] for card in fits})
+
+    async def _existing(self, likely: Sequence[str]) -> dict[str, str]:
+        """The title of each of these cards that there is."""
+        found = {}
         for reference in likely[:GUESSES]:
             try:
-                return await self._card(reference)
+                about = (await self._card(reference)).card
             except NotFoundError:
                 continue
-        return None
+            found[about.reference] = about.title
+        return found
 
-    async def _one_of(self, found: list[str], titles: Mapping[str, str]) -> CardDetail:
-        if len(found) == 1:
-            return await self._card(found[0])
-        if not found:
-            raise NeedsAskingError("I can't find that card. What is its number, or its title?")
-        names = _choice([f"{reference}, {titles[reference]}" for reference in found[:NAMED]])
-        raise NeedsAskingError(f"More than one card fits. Do you mean {names}?")
+    async def _one_of(self, found: Mapping[str, str]) -> CardDetail:
+        if len(found) != 1:
+            raise _which(found)
+        return await self._card(next(iter(found)))
 
     async def goal_meant(self, said: str, project: str | None = None) -> tuple[BoardFact, GoalFact]:
         """The one goal somebody named, on the project they are on or named."""
@@ -265,7 +290,9 @@ class Lookup:
             return board, found[0]
         if not found:
             raise NeedsAskingError("I can't find that goal. What is it called?")
-        raise NeedsAskingError(f"Do you mean {_choice([goal.name for goal in found[:NAMED]])}?")
+        raise NeedsAskingError(
+            f"Do you mean {_choice([quoted(goal.name) for goal in found[:NAMED]])}?"
+        )
 
     # --- Asking ----------------------------------------------------------------
 
@@ -287,7 +314,7 @@ class Lookup:
         if column is not None:
             fits = hearing.titled(column, [(name, name) for name, _ in board.columns])
             if len(fits) != 1:
-                names = ", ".join(name for name, _ in board.columns)
+                names = ", ".join(quoted(name) for name, _ in board.columns)
                 raise NeedsAskingError(f"I can't find that column. The columns are {names}.")
             column = fits[0]
         if goal is not None:
@@ -347,7 +374,7 @@ class Lookup:
         self._desk.last_card = about.reference
         return Opening(
             Screen("card", ref=about.reference),
-            f"Here is {about.reference}, {about.title}.",
+            f"Here is {about.reference}, {quoted(about.title)}.",
             answers.card_subject(about.reference, about.title),
         )
 
@@ -356,13 +383,13 @@ class Lookup:
         self._desk.last_goal = about.reference
         return Opening(
             Screen("goal", ref=about.reference),
-            f"Here is the goal {about.name}.",
+            f"Here is the goal {quoted(about.name)}.",
             answers.goal_subject(about),
         )
 
     async def open_area(self, area: Area, project: str | None) -> Opening:
         key = await self.project(project)
-        name = (await self.projects())[key]
+        name = quoted((await self.projects())[key])
         if area == "board":
             return Opening(Screen("board", project_key=key), f"Here is the {name} board.")
         if area == "vault":
@@ -381,6 +408,15 @@ class Lookup:
             Screen("report", project_key=key, day=day.isoformat()),
             f"Here is the report for {spoken}.",
         )
+
+
+def _which(found: Mapping[str, str]) -> NeedsAskingError:
+    """What to ask when it is not certain that one of these cards was meant."""
+    if not found:
+        return NeedsAskingError("I can't find that card. What is its number, or its title?")
+    names = _choice([f"{card}, {quoted(title)}" for card, title in list(found.items())[:NAMED]])
+    several = "More than one card fits. " if len(found) > 1 else ""
+    return NeedsAskingError(f"{several}Do you mean {names}?")
 
 
 def _choice(names: list[str]) -> str:

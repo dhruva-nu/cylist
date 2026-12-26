@@ -28,6 +28,7 @@ from app.models.person import Person
 from app.models.voice import VoiceProposal, VoiceProposalStatus
 from app.services import agent_prompts, tasks
 from app.services.voice import changes
+from app.voice.board.answers import INFORMATION
 from app.voice.board.assent import PRESSED
 from app.voice.board.changing import DROPPED, NOT_MADE, NOT_WAITING, NOTHING_CHANGED
 from app.voice.board.prompt import COULD_NOT
@@ -587,8 +588,8 @@ class TestWhenItGoesWrong:
             await flat(voice, "Did that work?", ["It did."])
             assert (
                 "user",
-                "(They have not been told yet: Done. “Pager wiring”, CYL-4, is in In progress "
-                "now.)",
+                f"(They have not been told this yet.) {INFORMATION}\n"
+                "Done. “Pager wiring”, CYL-4, is in In progress now.",
             ) in worker.model.said
         assert await where(cards) == "In progress"
         assert await proposals(cards.database) == [VoiceProposalStatus.CONFIRMED]

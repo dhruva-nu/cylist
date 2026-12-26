@@ -14,13 +14,15 @@ that could do what such a text might ask for.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections import Counter
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Final, Literal
 from uuid import UUID
 
 from app.models.task import TaskStatus
 from app.voice.board.facts import (
+    GENERAL,
     BoardFact,
     CardDetail,
     CardFact,
@@ -48,7 +50,11 @@ class Screen:
     area: str | None = None
     day: str | None = None
     status: str | None = None
-    """On a board, show only cards of this status, everybody's."""
+    """On a board, show only cards of this status."""
+
+    board: str | None = None
+    """Which of a project's boards, with everybody's cards on it. Without one,
+    whichever board and people they last looked at."""
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,8 @@ class Answer:
     text: str
     subjects: tuple[Subject, ...] = ()
     screen: Screen | None = None
+    if_shown: str = ""
+    """What is true of the answer only when ``screen`` has been opened."""
 
 
 def card_subject(reference: str, title: str) -> Subject:
@@ -80,6 +88,16 @@ def card_subject(reference: str, title: str) -> Subject:
 
 def goal_subject(goal: GoalFact) -> Subject:
     return Subject(f"goal:{goal.reference}", goal.name, (goal.name,), goal.reference)
+
+
+def quoted(name: str) -> str:
+    """A title or a name inside a sentence of ours, told apart from it.
+
+    The model is given these sentences too, some of them as its own words, and
+    whoever wrote the title could have written anything. Marks a transcriber and
+    a keyboard rarely make, so that a title does not close them early.
+    """
+    return f"“{name.replace('“', "'").replace('”', "'")}”"
 
 
 def day_said(day: date, today: date) -> str:
@@ -122,7 +140,7 @@ def _line(card: CardFact, today: date) -> str:
     says = [f"in {card.column}", f"{card.assignee}'s"]
     if card.status is not TaskStatus.ACTIVE:
         says.append(_status(card, today))
-    if card.due is not None:
+    if card.due is not None and card.open:
         late = " (late)" if card.due < today else ""
         says.append(f"due {day_said(card.due, today)}{late}")
     if (agent := _agent(card)) is not None:
@@ -149,15 +167,37 @@ def _partial(board: BoardFact) -> list[str]:
     return ["This board is large: only the top 100 cards of each column were read. Say so."]
 
 
-def _listed(heading: str, cards: list[CardFact], board: BoardFact, screen: Screen | None) -> Answer:
+def _listed(
+    heading: str, cards: list[CardFact], board: BoardFact, *, status: str | None = None
+) -> Answer:
+    """Some cards of a board, beside the board most of them are on."""
     lines = [heading, *(_line(card, board.today) for card in cards[:READ_OUT])]
-    if len(cards) > READ_OUT:
-        lines.append(f"And {len(cards) - READ_OUT} more, which are on the screen.")
-    return _answer(
+    more = len(cards) - READ_OUT
+    if more > 0:
+        lines.append(f"And {more} more.")
+    held = Counter((card.board, card.board_name) for card in cards).most_common()
+    if len(held) > 1:
+        spread = ", ".join(f"{count} on the {quoted(name)} board" for (_, name), count in held)
+        lines.append(f"They are on more than one board of the project: {spread}.")
+    answer = _answer(
         lines + _partial(board),
         [card_subject(card.reference, card.title) for card in cards[:READ_OUT]],
-        screen,
+        Screen(
+            "board",
+            project_key=board.key,
+            status=status,
+            board=held[0][0][0] if held else GENERAL,
+        ),
     )
+    # The page leaves cancelled cards out until it is asked for them.
+    hidden = status is None and any(card.status is TaskStatus.CANCELLED for card in cards)
+    if len(held) > 1:
+        shown = f"The screen shows only the {quoted(held[0][0][1])} board."
+    elif more > 0 and board.on_the_page and not hidden:
+        shown = "All of them are on the screen."
+    else:
+        shown = ""
+    return replace(answer, if_shown=shown)
 
 
 def blocked(board: BoardFact) -> Answer:
@@ -168,7 +208,7 @@ def blocked(board: BoardFact) -> Answer:
         f"{'is' if len(stuck) == 1 else 'are'} blocked"
         + (f", and {held} on hold (that is not blocked)." if held else ".")
     )
-    return _listed(heading, stuck, board, Screen("board", project_key=board.key, status="blocked"))
+    return _listed(heading, stuck, board, status=TaskStatus.BLOCKED.value)
 
 
 def cards(
@@ -204,6 +244,7 @@ def cards(
             card
             for card in kept
             if card.due is not None
+            and card.open
             and (card.due < board.today if due == "late" else card.due == board.today)
         ]
         said.append("late" if due == "late" else "due today")
@@ -218,7 +259,7 @@ def cards(
     if not said:
         spread = ", ".join(f"{count} in {name}" for name, count in board.columns)
         heading = f"{board.name} has {spread}."
-    return _listed(heading, kept, board, Screen("board", project_key=board.key))
+    return _listed(heading, kept, board, status=status)
 
 
 def card(detail: CardDetail) -> Answer:
@@ -231,7 +272,7 @@ def card(detail: CardDetail) -> Answer:
     subjects = [card_subject(about.reference, about.title)]
     if about.goal:
         lines.append(f"Goal: '{about.goal}'.")
-    if about.due:
+    if about.due and about.open:
         late = ", so it is late" if about.due < today else ""
         lines.append(f"Due {day_said(about.due, today)}{late}.")
     if (agent := _agent(about)) is not None:
@@ -296,7 +337,7 @@ def _progress(goal: GoalFact, today: date) -> str:
 
 
 def goal(board: BoardFact, about: GoalFact) -> Answer:
-    under = [card for card in board.cards if card.goal == about.name and not card.finished]
+    under = [card for card in board.cards if card.goal == about.name and card.open]
     # What is in the way first: it is what "how is it going" is asking.
     under.sort(key=lambda card: (card.status is TaskStatus.ACTIVE, card.agent is None))
     lines = [_progress(about, board.today)]
@@ -322,7 +363,7 @@ def goals(board: BoardFact) -> Answer:
     ]
     lines += [f"- {_progress(goal, board.today)}" for goal in still[:READ_OUT]]
     if len(still) > READ_OUT or board.more_goals:
-        lines.append("There are more, on the screen.")
+        lines.append("There are more than these.")
     return _answer(
         lines,
         [goal_subject(goal) for goal in still[:READ_OUT]],
@@ -354,9 +395,7 @@ def plate(plan: DayPlan, board: BoardFact, me: UUID) -> Answer:
     """What is on somebody's plate: what they put on the day, then what is due
     or late that they have not."""
     picked = {card.reference for card in plan.picked}
-    mine = [
-        card for card in board.cards if card.assignee_id == me and card.due and not card.finished
-    ]
+    mine = [card for card in board.cards if card.assignee_id == me and card.due and card.open]
     today = [card for card in mine if card.due == plan.today]
     late = [card for card in mine if card.due and card.due < plan.today]
     lines = [
@@ -390,10 +429,12 @@ def report(day: ReportFact, today: date) -> Answer:
     for card in day.cards:
         ended = " (finished)" if card.finished else ""
         lines.append(f"- {card.reference} '{card.title}'{ended}: {' '.join(card.entries)}")
-    if day.card_total > len(day.cards):
-        lines.append(f"And {day.card_total - len(day.cards)} more cards, in the report on screen.")
-    return _answer(
+    more = day.card_total - len(day.cards)
+    if more > 0:
+        lines.append(f"And {plural(more, 'more card')}.")
+    answer = _answer(
         lines,
         [card_subject(card.reference, card.title) for card in day.cards],
         Screen("report", project_key=day.key, day=day.day.isoformat()),
     )
+    return replace(answer, if_shown="All of them are in the report on the screen." if more else "")

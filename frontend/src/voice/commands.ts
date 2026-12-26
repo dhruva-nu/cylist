@@ -28,8 +28,12 @@ export interface ProposedField {
 export type OpenTarget =
   | { kind: 'card'; ref: string }
   | { kind: 'goal'; ref: string }
-  /** With a status, everybody's cards that have it. */
-  | { kind: 'board'; projectKey: string; status: TaskStatus | null }
+  /**
+   * With a status, only the cards that have it. `board` is which of the
+   * project's boards, `general` or a template's id, with everybody's cards on
+   * it; without one, whichever was looked at last.
+   */
+  | { kind: 'board'; projectKey: string; status: TaskStatus | null; board: string | null }
   | { kind: 'area'; projectKey: string; area: string }
   | { kind: 'today'; projectKey: string }
   /** Null is today. */
@@ -84,7 +88,12 @@ function openIn(fields: Fields): OpenTarget | null {
       return ref ? { kind: fields.kind, ref } : null
     case 'board':
       return projectKey
-        ? { kind: 'board', projectKey, status: isStatus(fields.status) ? fields.status : null }
+        ? {
+            kind: 'board',
+            projectKey,
+            status: isStatus(fields.status) ? fields.status : null,
+            board: textIn(fields, 'board'),
+          }
         : null
     case 'area':
       return projectKey && area ? { kind: 'area', projectKey, area } : null
