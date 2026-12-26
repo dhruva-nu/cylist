@@ -270,7 +270,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = Field(default="", repr=False)
 
-    voice_model: str = "gemini-2.5-flash"
+    voice_model: str = "gemini-3.1-flash-lite"
+    """Picked for how soon it starts to answer, which on a call is what counts:
+    `scripts/voice_phrases.py` is how to compare another."""
 
     # --- Push notifications ---------------------------------------------
     fcm_service_account_file: Path | None = None

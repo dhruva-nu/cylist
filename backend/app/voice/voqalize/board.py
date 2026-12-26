@@ -57,11 +57,11 @@ from app.voice.voqalize.silence import silence
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATIENCE: Final = 7.0
-"""Seconds a model may say nothing. An answer starts within two or three, or, now
+MODEL_PATIENCE: Final = 4.0
+"""Seconds a model may say nothing. An answer starts within one or two, or, now
 and then, not for a minute; asking again is then quicker than waiting."""
 
-MODEL_TRIES: Final = 2
+MODEL_TRIES: Final = 3
 """How often it is asked before the person is told it failed."""
 
 OPENING_PATIENCE: Final = 5.0
