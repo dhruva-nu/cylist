@@ -20,6 +20,10 @@ export const STATUSES: { value: TaskStatus; label: string }[] = (
   ['active', 'hold', 'blocked', 'cancelled'] as const
 ).map((value) => ({ value, label: STATUS_LABELS[value] }))
 
+export function isStatus(value: unknown): value is TaskStatus {
+  return STATUSES.some((status) => status.value === value)
+}
+
 /**
  * The four levels, and what each one asks of whoever picks the card up.
  *

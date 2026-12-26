@@ -16,7 +16,7 @@ class TestVoiceEnabled:
         settings = Settings(**VOICE_KEYS)
 
         assert settings.voice_enabled is True
-        assert settings.voice_model == "gemini-2.5-flash"
+        assert settings.voice_model == "gemini-3.1-flash-lite"
         assert settings.meeting_line_retention_days == 90
 
     @pytest.mark.parametrize("missing", sorted(VOICE_KEYS))

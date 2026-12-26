@@ -19,6 +19,7 @@ import { docsApi } from './docs'
 import { filesApi } from './files'
 import { goalsApi } from './goals'
 import { imagesApi } from './images'
+import { meetingsApi } from './meetings'
 import { peopleApi } from './people'
 import { projectsApi } from './projects'
 import { reportsApi } from './reports'
@@ -38,6 +39,7 @@ export * from './docs'
 export * from './files'
 export * from './goals'
 export * from './images'
+export * from './meetings'
 export * from './people'
 export * from './projects'
 export * from './reports'
@@ -57,6 +59,7 @@ export const api = {
   ...rolesApi,
   ...filesApi,
   ...imagesApi,
+  ...meetingsApi,
   ...docsApi,
   ...skillsApi,
   ...boardApi,

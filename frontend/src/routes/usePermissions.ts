@@ -11,13 +11,15 @@
  * The server is still the fence; this only decides what is worth drawing.
  */
 
+import { useCallback } from 'react'
 import type { Permission } from '../api/client'
 import { usePermissionGrid } from '../api/queries'
 import { can } from './projectPermissions'
 
 export function usePermissions(projectKey: string): (permission: Permission) => boolean {
-  const grid = usePermissionGrid(projectKey)
+  const mine = usePermissionGrid(projectKey).data?.mine
 
-  // `can` is permissive while the query is in flight — see the note there.
-  return (permission: Permission) => can(grid.data?.mine, permission)
+  // The same function until the answer changes, so that it can be kept in a
+  // context. `can` is permissive while the query is in flight — see the note there.
+  return useCallback((permission: Permission) => can(mine, permission), [mine])
 }

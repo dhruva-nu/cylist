@@ -27,6 +27,19 @@ from app.models.file import Blob, FileItem, Folder, ItemKind, ItemSource
 from app.models.goal import Goal, GoalStatus
 from app.models.hook import DeliveryState, Hook, HookDelivery
 from app.models.image import DescriptionImage
+from app.models.meeting import (
+    ChangeStatus,
+    LineState,
+    Meeting,
+    MeetingChange,
+    MeetingLine,
+    MeetingPerson,
+    MeetingPhase,
+    MeetingQuestion,
+    PauseReason,
+    QuestionKind,
+    QuestionStatus,
+)
 from app.models.permission import (
     EVERYONE_ELSE,
     ProjectPermission,
@@ -77,6 +90,7 @@ __all__ = [
     "Base",
     "Blob",
     "BoardColumn",
+    "ChangeStatus",
     "Channel",
     "ChecklistState",
     "CommentKind",
@@ -95,6 +109,14 @@ __all__ = [
     "HookDelivery",
     "ItemKind",
     "ItemSource",
+    "LineState",
+    "Meeting",
+    "MeetingChange",
+    "MeetingLine",
+    "MeetingPerson",
+    "MeetingPhase",
+    "MeetingQuestion",
+    "PauseReason",
     "Person",
     "PersonKind",
     "Project",
@@ -102,6 +124,8 @@ __all__ = [
     "ProjectPermission",
     "ProjectRole",
     "PushDevice",
+    "QuestionKind",
+    "QuestionStatus",
     "RoleClearance",
     "RoleColumnRule",
     "SessionKey",

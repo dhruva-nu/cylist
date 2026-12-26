@@ -38,16 +38,3 @@ class Listener(Protocol):
 
 
 type ListenerFor = Callable[[OpenCall], Listener]
-
-
-class Unheard:
-    """A :class:`Listener` that keeps nothing, for a meeting nothing listens to yet."""
-
-    def __init__(self, _call: OpenCall) -> None:
-        pass
-
-    def heard(self, ordinal: int, text: str) -> None:
-        """Nothing, and in particular not a log line."""
-
-    async def finish(self) -> None:
-        """Nothing is queued."""

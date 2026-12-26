@@ -20,10 +20,10 @@
  * app can be made `inert` while any dialog is open — see `modalInert`.
  */
 
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
 import { modalCompanion, useModalCompanion } from './modalCompanion'
 import { SCRIM_ATTRIBUTE, syncInert } from './modalInert'
-import { DialogContext, enterStack, innermostDialog } from './modalStack'
+import { DialogContext, RaisedContext, enterStack, innermostDialog, raise } from './modalStack'
 import { Overlay } from './Overlay'
 import { Button } from './ui'
 import styles from './Modal.module.css'
@@ -105,6 +105,8 @@ export function Modal({
   const opener = useRef<Element | null>(null)
   const stackToken = useRef(Symbol('dialog'))
   const titleId = useId()
+  const raised = useContext(RaisedContext)
+  const raisedBefore = useRef(raised)
   const accompanied = useModalCompanion() !== null
 
   /**
@@ -149,6 +151,18 @@ export function Modal({
       if (opener.current instanceof HTMLElement) opener.current.focus()
     }
   }, [])
+
+  /** Back in front: last in the overlay as well as on the stack. */
+  useEffect(() => {
+    const dialog = panel.current
+    const scrim = dialog?.parentElement
+    if (raised === raisedBefore.current || !dialog || !scrim) return
+    raisedBefore.current = raised
+    scrim.parentElement?.append(scrim)
+    raise(stackToken.current)
+    syncInert()
+    ;(tabbableIn(dialog)[0] ?? dialog).focus()
+  }, [raised])
 
   useEffect(() => {
     const token = stackToken.current

@@ -7,6 +7,7 @@ ends up being read by anyone but its author.
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 
 from httpx import AsyncClient
@@ -876,3 +877,22 @@ async def test_the_report_lists_free_todos_last(signed_in: AsyncClient) -> None:
     assert "### Other to-dos" in report["markdown"]
     assert "- [ ] Book the dentist" in report["markdown"]
     assert "of 4 to-dos done" in report["headline"]
+
+
+async def test_two_reads_of_a_day_at_once_both_follow_the_card(signed_in: AsyncClient) -> None:
+    """A page and the voice, or two tabs: each brings the plan in step with the
+    card, and only one of them can be the one to add what is new on it."""
+    project = await make_project(signed_in)
+    card = await make_card(signed_in, project)
+    await pick(signed_in, project, card, TODAY_HERE)
+    for step in range(5):
+        added = await signed_in.post(f"/tasks/{card}/checklist", json={"title": f"Step {step}"})
+        assert added.status_code == 201, added.text
+        read = f"/projects/{project}/today"
+        report = f"/projects/{project}/reports/day"
+        answers = await asyncio.gather(
+            *(signed_in.get(path, params={"date": TODAY_HERE}) for path in (read, report) * 3)
+        )
+        assert [answer.status_code for answer in answers] == [200] * 6
+    [picked] = (await plan(signed_in, project, TODAY_HERE))["picks"]
+    assert [todo["text"] for todo in picked["todos"]] == [f"Step {step}" for step in range(5)]

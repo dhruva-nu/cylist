@@ -16,8 +16,10 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import type { TaskStatus } from './api/client'
 import { BASE_PATH } from './api/basePath'
 import { Shell } from './components/Shell'
+import { isStatus } from './components/taskLabels'
 import { EmptyState } from './components/ui'
 
 const rootRoute = createRootRoute({ component: Shell })
@@ -49,14 +51,16 @@ const projectBoardRoute = createRoute({
   // `?q=` so a board can be linked to already filtered — which is how a goal's
   // page hands you its own cards — and `?who=` for whose cards it shows
   // (CYLIST-99), so a shared link shows the same people. `?board=` is which
-  // template's board — `bug`, `design-task` — see `board/boards.ts`. Anything
+  // template's board — `bug`, `design-task` — see `board/boards.ts` — and
+  // `?status=` narrows it to the blocked, say. Anything
   // else in the query string is dropped rather than carried.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { q?: string; who?: string; board?: string } => ({
+  ): { q?: string; who?: string; board?: string; status?: TaskStatus } => ({
     ...(typeof search.q === 'string' && search.q ? { q: search.q } : {}),
     ...(typeof search.who === 'string' && search.who ? { who: search.who } : {}),
     ...(typeof search.board === 'string' && search.board ? { board: search.board } : {}),
+    ...(isStatus(search.status) ? { status: search.status } : {}),
   }),
 })
 
@@ -125,6 +129,31 @@ const projectAgentsRoute = createRoute({
   component: lazyRouteComponent(() => import('./routes/agents/Agents'), 'Agents'),
 })
 
+const projectMeetingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings',
+  component: lazyRouteComponent(
+    () => import('./routes/meetings/ProjectMeetings'),
+    'ProjectMeetings',
+  ),
+})
+
+// A page of its own and not a dialog that makes an empty meeting: until the
+// microphone is on there is no meeting to have an address.
+const newMeetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/new',
+  component: lazyRouteComponent(() => import('./routes/meetings/NewMeeting'), 'NewMeeting'),
+})
+
+// By id, because two meetings can share a title and most of them do. All three
+// answer whether or not voice is on: what was said stays readable without it.
+const meetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/$meetingId',
+  component: lazyRouteComponent(() => import('./routes/meetings/MeetingPage'), 'MeetingPage'),
+})
+
 const projectVaultRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/vault',
@@ -144,6 +173,9 @@ const routeTree = rootRoute.addChildren([
   projectRolesRoute,
   projectHooksRoute,
   projectAgentsRoute,
+  projectMeetingsRoute,
+  newMeetingRoute,
+  meetingRoute,
 ])
 
 // Every route above is relative to the base path, so `/p/ATL/board` is

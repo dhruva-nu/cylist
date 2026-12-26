@@ -134,6 +134,17 @@ export function useProjectSocket(projectKey: string | null): void {
       void queryClient.invalidateQueries({ queryKey: queryKeys.agentFeed(taskId) })
     }
 
+    // Somebody watching a meeting is reading along with the room, so this is
+    // not debounced: the server already sends one nudge for a burst.
+    const refreshMeeting = (meetingId: string) => {
+      if (document.hidden) {
+        missedWhileHidden.current = true
+        return
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meeting(meetingId) })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meetings(projectKey) })
+    }
+
     const open = () => {
       if (!live) return
       const current = new WebSocket(boardSocketUrl(projectKey, window.location))
@@ -155,6 +166,8 @@ export function useProjectSocket(projectKey: string | null): void {
           refresh(message.changed)
         } else if (message.type === 'agent.feed') {
           refreshFeed(message.task_id)
+        } else if (message.type === 'meeting.changed') {
+          refreshMeeting(message.meeting_id)
         }
       }
 

@@ -20,7 +20,7 @@ import { mountPage, scrollIntoView } from '../test/dom'
 import type { Proposal, ProposalOutcome, VoiceCommand } from './commands'
 import { connectVoiceServices } from './services'
 import { voiceTarget } from './targets'
-import { fakeSession, type FakeSession } from './testing/fakeSession'
+import { fakeMeetingSession, fakeSession, type FakeSession } from './testing/fakeSession'
 import { VoiceProvider } from './VoiceProvider'
 
 const PERSON = { id: 'me', name: 'Dhruva N', title: 'Tech lead', colour: '#1D7D46' }
@@ -80,7 +80,11 @@ beforeEach(() => {
   session = fakeSession()
   confirm.mockReset().mockResolvedValue('confirmed')
   cancel.mockReset().mockResolvedValue('cancelled')
-  connectVoiceServices({ createSession: () => session, proposals: { confirm, cancel } })
+  connectVoiceServices({
+    createSession: () => session,
+    createMeetingSession: fakeMeetingSession,
+    proposals: { confirm, cancel },
+  })
   const empty = { items: [], next: null }
   answers = {
     '/me': { person: PERSON, scopes: [] },
@@ -647,6 +651,23 @@ describe('what the person has typed', () => {
 
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1))
     expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy()
+  })
+
+  it('comes back in front, with what was typed, from under another somebody typed in', async () => {
+    await speakTo()
+    await open('ATL-41')
+    await typeTitle()
+    await open('ATL-42')
+    await inFrontIs('ATL-42')
+    await typeComment()
+
+    await open('ATL-41')
+
+    await waitFor(() => expect(inFront().getByDisplayValue(`${CARD.title}, again`)).toBeTruthy())
+    expect(document.activeElement?.closest('[role="dialog"]')).toBe(
+      screen.getAllByRole('dialog', { hidden: true }).at(-1),
+    )
+    expect(screen.getAllByRole('dialog', { hidden: true })).toHaveLength(2)
   })
 
   it('outlasts a yes given in the dialog it was typed in', async () => {

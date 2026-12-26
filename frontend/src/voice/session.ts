@@ -44,8 +44,23 @@ export interface VoiceSnapshot {
 
 /** What the page tells the brain. */
 export type PageMessage =
-  | { type: 'context'; path: string; project_key: string | null }
+  | {
+      type: 'context'
+      path: string
+      project_key: string | null
+      /** The card whose dialog is in front, which is what "this" means. */
+      card_ref: string | null
+      /** Whether a form is open that going elsewhere would lose. */
+      form_open: boolean
+    }
   | { type: 'proposal_decided'; proposal_id: string }
+
+/**
+ * Said once a change has been decided with its button. The brain can only speak
+ * when it is spoken to, and it knows these words: they are never taken for a
+ * yes, only for a reason to look up how the change ended and say so.
+ */
+export const PRESSED = 'I pressed the button.'
 
 export type Unsubscribe = () => void
 
@@ -72,6 +87,11 @@ export interface VoiceSession {
    */
   onCommand(listener: (command: VoiceCommand) => void): Unsubscribe
   send(message: PageMessage): void
+  /**
+   * Say something in the person's place. Unlike `send`, it takes the floor as
+   * speaking does: it cuts off what is being said, and is answered aloud.
+   */
+  say(words: string): void
 }
 
 /** How loud whoever has the floor is: the voice while it speaks, the person otherwise. */

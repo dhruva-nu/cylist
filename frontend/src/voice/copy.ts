@@ -1,6 +1,7 @@
 /** Everything the voice shell says on screen, in one place to read it through. */
 
 import { errorMessage } from '../api/http'
+import type { MeetingPauseReason } from '../api/meetingTypes'
 import type { Proposal, ProposalKind, ProposalOutcome } from './commands'
 import type { VoiceFailure, VoicePhase } from './session'
 
@@ -79,15 +80,34 @@ export function settledLine(outcome: ProposalOutcome | null, proposal: Proposal 
     : 'Check the board to see whether the card was created.'
 }
 
+/** The state of a meeting's microphone. The same words on its page and away from it. */
+export const MEETING_LABELS: Record<Exclude<VoicePhase, 'idle' | 'speaking'>, string> = {
+  connecting: 'Connecting',
+  listening: 'Listening',
+  hearing: 'Listening',
+  thinking: 'Updating the board',
+}
+
+/** Why a meeting is paused, where nobody pressed Pause. */
+export function meetingLostLine(reason: Exclude<MeetingPauseReason, 'pressed'>): string {
+  return reason === 'connection_lost'
+    ? 'Connection lost. Nothing is being heard.'
+    : 'Listening stopped after an hour.'
+}
+
 /** Why a change was not made, when the server would not take the yes. */
 export function refusedLine(error: unknown): string {
   return `${errorMessage(error)} ${NOTHING_CHANGED}`
 }
 
+/** Why the page stays where it is. */
+export const FORM_OPEN = 'You have a form open. Save or close it, then ask again.'
+
 /** Notices the brain may put in the bubble, by code. A code not here is ignored. */
 export const NOTICES: Readonly<Record<string, string>> = {
   ending_soon: 'Voice stops in 5 minutes.',
   could_not_answer: 'Voice couldn’t do that. Try asking again.',
+  form_open: FORM_OPEN,
 }
 
 /** What the confirming button says while its request is out. */

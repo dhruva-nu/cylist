@@ -36,6 +36,7 @@ def the_frames() -> dict[str, dict[str, Any]]:
             protocol.board_changed([{"entity_type": "goal", "entity_id": "b"}]),
         ),
         "agent feed": protocol.feed_changed("4f1c2a9e-0000-7000-8000-000000000001"),
+        "meeting changed": protocol.meeting_changed("4f1c2a9e-0000-7000-8000-000000000001"),
         "error": protocol.error("not_found", "No such project."),
     }
     return {

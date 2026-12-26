@@ -20,7 +20,7 @@ from app.auth.dependencies import require
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
 from app.db import SessionDependency
-from app.models.activity import EntityType, Verb
+from app.models.activity import Verb
 from app.models.board import BoardColumn
 from app.models.project import Project
 from app.models.task import Task
@@ -153,8 +153,7 @@ async def create_task(
     The card lands on **you** unless `assignee_id` names somebody else: a card
     is the writer's until they hand it on, which `PATCH /tasks/{ref}` does.
     """
-    task = await tasks.create(session, project, body, creator_id=principal.person_id)
-    await record_on_card(session, principal, Verb.TASK_CREATED, task, {"title": task.title})
+    task = await acts.create(session, principal, project, body)
     return await task_detail(session, task)
 
 
@@ -237,8 +236,7 @@ async def update_task(
     Status is not among them: it moves through `POST /tasks/{ref}/status`,
     which is the only path that can insist on a reason.
     """
-    updated, changes = await tasks.update(session, task, body)
-    await record_on_card(session, principal, Verb.TASK_UPDATED, updated, {"changes": changes})
+    updated = await acts.update(session, principal, task, body)
     return await task_detail(session, updated)
 
 
@@ -253,18 +251,7 @@ async def delete_task(
     Its number is retired rather than recycled: `ATL-41` outlives the card in
     commit messages and Jira, so it never names anything else.
     """
-    project_id, reference = task.project_id, task.reference
-    await tasks.delete(session, task)
-    # No entity id: the card is gone, and the reference is what the entry
-    # still has to name it by.
-    await activity.record(
-        session,
-        principal,
-        Verb.TASK_DELETED,
-        entity_type=EntityType.TASK,
-        project_id=project_id,
-        payload={"reference": reference},
-    )
+    await acts.delete(session, principal, task)
     return Acknowledged()
 
 
@@ -299,22 +286,7 @@ async def move_task(
     moved at all: it is not on the board, and `POST /tasks/{ref}/finish` is what
     finishes one.
     """
-    # Taken before the move, which changes it in place. The changes below name
-    # the column the card left; a hook filtering on it needs its id.
-    from_column_id = task.column_id
-    moved, changes = await tasks.move(session, task, body)
-    await record_on_card(
-        session,
-        principal,
-        Verb.TASK_MOVED,
-        moved,
-        {
-            "column_id": str(moved.column_id),
-            "from_column_id": str(from_column_id) if from_column_id else None,
-            "position": moved.position,
-            "changes": changes,
-        },
-    )
+    moved, _ = await acts.move(session, principal, task, body)
     return await task_detail(session, moved)
 
 
@@ -393,15 +365,7 @@ async def change_status(
     `waiting_on` replaces whoever the task was previously waiting on. Going
     back to `active` clears those tags.
     """
-    updated, entry = await tasks.change_status(session, task, body)
-    status_change = tasks.field_change("status", "status", entry.meta["from"], entry.meta["to"])
-    await record_on_card(
-        session,
-        principal,
-        Verb.TASK_STATUS_CHANGED,
-        updated,
-        {**entry.meta, "changes": [status_change]},
-    )
+    updated = await acts.change_status(session, principal, task, body)
     return await task_detail(session, updated)
 
 

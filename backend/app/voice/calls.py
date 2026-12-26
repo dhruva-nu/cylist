@@ -24,6 +24,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -32,6 +33,7 @@ from app.core.clock import now
 from app.db import Database
 from app.models.voice import VoiceEndReason, VoiceKind
 from app.services.voice import sessions
+from app.services.voice.gateway import LONGEST_SESSION
 from app.services.voice.sessions import FINISH_WITHIN, Call
 from app.voice.failures import described
 
@@ -43,8 +45,7 @@ moment somebody ended it from another tab."""
 
 SWEEP_EVERY = timedelta(seconds=60)
 
-LIMIT = timedelta(minutes=60)
-"""The longest Voqalize lets a session run."""
+LIMIT = LONGEST_SESSION
 
 LIMIT_MARGIN = timedelta(seconds=10)
 """How far short of :data:`LIMIT` we end it, so that the call is ended by us,
@@ -57,7 +58,7 @@ GIVE_UP_BEFORE = timedelta(seconds=3)
 for saying what was not got to. It also covers the second or so that a session
 ended from elsewhere has been over for when we notice."""
 
-STOPS_SOON = "stops_soon"
+ENDING_SOON = "ending_soon"
 """The notice that says the hour is nearly up. Every other notice is the
 :class:`~app.models.voice.VoiceEndReason` the call is ending for."""
 
@@ -101,9 +102,22 @@ class OpenCall:
         return self._call.kind
 
     @property
+    def database(self) -> Database:
+        return self._calls.database
+
+    @property
     def facts(self) -> Call:
         """Whose it is, which meeting, and the time zone they are in."""
         return self._call
+
+    @property
+    def zone(self) -> ZoneInfo:
+        """The time zone "today" is read in."""
+        return self._call.zone
+
+    @property
+    def person_id(self) -> UUID:
+        return self._call.person_id
 
     @asynccontextmanager
     async def acting(self) -> AsyncIterator[tuple[AsyncSession, Principal]]:
@@ -133,11 +147,20 @@ class OpenCall:
             CallOverError: in a board call that is over or not; once that time
                 is up; after a sign-out; or if they are off the project.
         """
-        async with self._calls.database.session() as session:
-            principal = await sessions.principal_to_finish(session, self.id)
-            if principal is None:
-                raise CallOverError
-            yield session, principal
+        async with self.database.session() as session:
+            yield session, await self.finishing_as(session)
+
+    async def finishing_as(self, session: AsyncSession) -> Principal:
+        """Who :meth:`finishing` acts as, for a service that opens transactions of
+        its own and asks again in each.
+
+        Raises:
+            CallOverError: as :meth:`finishing` does.
+        """
+        principal = await sessions.principal_to_finish(session, self.id)
+        if principal is None:
+            raise CallOverError
+        return principal
 
     def when_over(self, finish: Callable[[], Awaitable[None]]) -> None:
         """Have ``finish`` run once the call has ended, however it ends.
@@ -326,4 +349,4 @@ class Calls:
         for call in self._open.values():
             if not call.warned and call.age(moment) >= LIMIT - WARN_BEFORE:
                 call.warned = True
-                call.line.notice(STOPS_SOON)
+                call.line.notice(ENDING_SOON)

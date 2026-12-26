@@ -43,11 +43,12 @@ from app.models.voice import VoiceEndReason, VoiceKind, VoiceSession
 from app.services.voice import sessions
 from app.voice import calls as calls_module
 from app.voice.calls import CallOverError, Calls, OpenCall
-from app.voice.voqalize.board import NOT_YET, BoardBrain
+from app.voice.voqalize.board import BoardBrain
 from app.voice.voqalize.meeting import MeetingBrain
 from app.voice.voqalize.sdk_logging import forward_sdk_logs
 from app.voice.voqalize.switchboard import BrainFor, Switchboard
 from tests.voice import API_KEY, GEMINI_KEY
+from tests.voice_model import ScriptedModel
 
 SECRET_WORDS = "we are letting Rahul go on Tuesday"
 
@@ -130,8 +131,11 @@ class Worker:
     def __init__(self, database: Database) -> None:
         self.calls = Calls(database)
         self.notebook = Notebook()
+        self.model = ScriptedModel()
         self.brains: Mapping[VoiceKind, BrainFor] = {
-            VoiceKind.BOARD: BoardBrain,
+            VoiceKind.BOARD: lambda call: BoardBrain(
+                call, client=self.model.client, model="gemini-2.5-flash"
+            ),
             VoiceKind.MEETING: lambda call: MeetingBrain(call, lambda _: self.notebook),
         }
 
@@ -193,7 +197,8 @@ class TestABoardCall:
     ) -> None:
         row = await open_session(database, person_id)
         async with worker.answering(row) as driver:
-            assert (await driver.user_says("What is blocked?")).text == NOT_YET
+            worker.model.then(["Hello there."])
+            assert (await driver.user_says("Hello?")).text == "Hello there."
             assert len(worker.calls) == 1
             await page_goes(driver)
 
@@ -526,7 +531,7 @@ class TestACallThatCannotBeOpened:
             await worker.calls.finished()
 
         assert driver.errors == []
-        assert notices == ([] if where == "take" else ["failed"])
+        assert notices == ["failed"]
         assert await end_reason(database, row) is VoiceEndReason.FAILED
         assert len(worker.calls) == 0
         assert "A voice call could not be opened" in caplog.text
@@ -547,7 +552,7 @@ class TestACallThatCannotBeOpened:
         monkeypatch.setattr(sessions, "answer", breaks)
         row = await open_session(database, person_id)
         async with worker.call(str(uuid4()), {"voice_session_id": str(row.id)}) as driver:
-            assert await until_hung_up(driver) == []
+            assert await until_hung_up(driver) == ["failed"]
         assert await end_reason(database, row) is None
 
 
@@ -621,9 +626,9 @@ class TestTheHour:
         assert line.said == []
         for _ in range(2):
             await worker.calls.look(began + timedelta(minutes=55))
-        assert line.said == ["stops_soon"]
+        assert line.said == ["ending_soon"]
         await worker.calls.look(began + calls_module.LIMIT - calls_module.LIMIT_MARGIN)
-        assert line.said == ["stops_soon", "limit", "(hung up)"]
+        assert line.said == ["ending_soon", "limit", "(hung up)"]
         assert await end_reason(database, row) is VoiceEndReason.LIMIT
 
 
@@ -773,10 +778,9 @@ import asyncio, sys
 from app.models.person import Person, PersonKind
 from app.models.voice import VoiceKind
 from app.voice import worker
-from app.voice.listening import Unheard
 from app.voice.voqalize.meeting import MeetingBrain
 
-class Slow(Unheard):
+class Slow:
     def __init__(self, call):
         self.call = call
 
@@ -786,7 +790,7 @@ class Slow(Unheard):
             session.add(Person(name="Written at the last", kind=PersonKind.TEAM, title="",
                                responsibilities="", colour="#000000"))
 
-worker.BRAINS[VoiceKind.MEETING] = lambda call: MeetingBrain(call, Slow)
+worker.brains_for = lambda _: {VoiceKind.MEETING: lambda call: MeetingBrain(call, Slow)}
 sys.exit(worker.main())
 """
 """The worker, with a meeting that needs longer than a goodbye to finish."""

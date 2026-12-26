@@ -10,6 +10,7 @@ import { useContext, useEffect, useRef } from 'react'
 import { Modal, ModalBody } from '../components/Modal'
 import { useDialogPlace } from '../components/modalStack'
 import { Button, ErrorNotice } from '../components/ui'
+import { holdsText } from './unsaved'
 import { VoiceContext, VoiceDialogKey } from './context'
 import { NEW_CARD, type AskedChange as Change } from './controller'
 import { SAVING_LABELS, askingLine } from './copy'
@@ -105,9 +106,6 @@ export function NewCardDialog({
   )
 }
 
-/** What can be typed in. A date or a tick is a choice, and is saved as it is made. */
-const TEXT_BOXES = 'textarea, input[type="text"], input:not([type])'
-
 /**
  * Tell the voice, from inside a dialog, which card it is about, whether it is
  * in front, and whether something typed in it would be lost with it.
@@ -125,17 +123,12 @@ export function TellsVoice({ about, form = false }: { about: string; form?: bool
 
   useEffect(() => {
     if (place === null) return
-    const holdsText = () => {
-      const boxes = mark.current
-        ?.closest('[role="dialog"]')
-        ?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TEXT_BOXES)
-      return form || [...(boxes ?? [])].some((box) => box.value.trim() !== '')
-    }
+    const dialog = mark.current?.closest('[role="dialog"]')
     return controller?.dialogDrawn(key, {
       about,
       asks: !form,
       inFront: place === 'front',
-      holdsText,
+      holdsText: () => form || (dialog != null && holdsText(dialog)),
     })
   }, [controller, key, place, about, form])
   return <span ref={mark} hidden />

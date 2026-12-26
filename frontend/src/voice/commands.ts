@@ -8,6 +8,9 @@
  * a forged one could do is show the wrong card.
  */
 
+import type { TaskStatus } from '../api/client'
+import { isStatus } from '../components/taskLabels'
+
 /** A change waiting for a yes, and what each one is. */
 export type ProposalKind = 'move' | 'comment' | 'create_card' | 'answer_agent'
 
@@ -25,10 +28,16 @@ export interface ProposedField {
 export type OpenTarget =
   | { kind: 'card'; ref: string }
   | { kind: 'goal'; ref: string }
-  | { kind: 'board'; projectKey: string }
+  /**
+   * With a status, only the cards that have it. `board` is which of the
+   * project's boards, `general` or a template's id, with everybody's cards on
+   * it; without one, whichever was looked at last.
+   */
+  | { kind: 'board'; projectKey: string; status: TaskStatus | null; board: string | null }
   | { kind: 'area'; projectKey: string; area: string }
-  | { kind: 'today' }
-  | { kind: 'report'; day: string | null }
+  | { kind: 'today'; projectKey: string }
+  /** Null is today. */
+  | { kind: 'report'; projectKey: string; day: string | null }
 
 export interface Proposal {
   id: string
@@ -78,13 +87,23 @@ function openIn(fields: Fields): OpenTarget | null {
     case 'goal':
       return ref ? { kind: fields.kind, ref } : null
     case 'board':
-      return projectKey ? { kind: 'board', projectKey } : null
+      return projectKey
+        ? {
+            kind: 'board',
+            projectKey,
+            status: isStatus(fields.status) ? fields.status : null,
+            board: textIn(fields, 'board'),
+          }
+        : null
     case 'area':
       return projectKey && area ? { kind: 'area', projectKey, area } : null
     case 'today':
-      return { kind: 'today' }
-    case 'report':
-      return { kind: 'report', day: textIn(fields, 'day') }
+      return projectKey ? { kind: 'today', projectKey } : null
+    case 'report': {
+      const day = textIn(fields, 'day')
+      if (!projectKey || (day !== null && !/^\d{4}-\d{2}-\d{2}$/.test(day))) return null
+      return { kind: 'report', projectKey, day }
+    }
     default:
       return null
   }
