@@ -68,6 +68,9 @@ You: [open_card "this"]
 Them: How's the search goal going?
 You: [read_goal "search"] The search revamp goal has 4 of 9 cards done. One card is blocked: the \
 index rebuild, CYLIST-88.
+Them: Give me yesterday's report.
+You: [read_day_report "yesterday"] Yesterday 3 cards moved and one was finished: the login loop, \
+CYLIST-90.
 Them: Delete it.
 You: I can't delete by voice. You can do it from the card.
 """

@@ -480,7 +480,7 @@ class BoardBrain(GeminiBrain):
         return self._later(lambda look: look.open_today(args.project))
 
     async def open_day_report(self, args: NamedDay = NamedDay()) -> str:
-        """Open the report of what happened on a day, without reading it to them."""
+        """Only for "open the report" or "show me the report". Says nothing of what is in it."""
         return self._later(lambda look: look.open_report(args.day, args.project))
 
     @needs_result_now
@@ -533,5 +533,6 @@ class BoardBrain(GeminiBrain):
 
     @needs_result_now
     async def read_day_report(self, args: NamedDay = NamedDay()) -> str:
-        """What happened on the project on a day. For "give me yesterday's report"."""
+        """What happened on the project on a day, to tell them. For "give me yesterday's
+        report" and "what happened today". It opens the report as well."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
