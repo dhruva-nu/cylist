@@ -17,11 +17,14 @@ from typing import Final, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
 from app.models.agent_session import AgentPromptKind
 from app.models.board import BoardColumn
+from app.models.person import Person
+from app.models.project import ProjectMember
 from app.models.task import ChecklistState, CommentKind, Task, TaskStatus
 from app.models.today import TodoState
 from app.services import (
@@ -55,6 +58,12 @@ SHORT: Final = 300
 """Characters of a comment, a reason or a question that are read."""
 
 
+MEMBERS: Final = 40
+"""How many of a project's members a model is told of."""
+
+NAME: Final = 80
+"""Characters of a person's or a project's name that are read."""
+
 _LAST_NUMBER: Final = re.compile(r"\d+(?=\D*$)")
 
 
@@ -78,6 +87,17 @@ class AgentFact:
     state: str
     waiting_for: str | None
     is_permission: bool
+
+
+@dataclass(frozen=True)
+class Team:
+    """Who is speaking, and who is on the project they are on."""
+
+    me: str
+    project: str | None
+    members: tuple[str, ...]
+    more: int
+    """How many members are not named here."""
 
 
 @dataclass(frozen=True)
@@ -226,6 +246,29 @@ async def my_projects(asker: Asker) -> dict[str, str]:
     async with asker.acting() as (session, principal):
         window = await projects.list_projects(session, principal, PageRequest(limit=MAX_LIMIT))
         return {project.key: project.name for project in window.rows}
+
+
+async def team(asker: Asker, key: str | None) -> Team:
+    """The person speaking by name, and the members of a project of theirs."""
+    async with asker.acting() as (session, principal):
+        me = await session.get(Person, asker.person_id)
+        name = cut(me.name, NAME) if me else ""
+        if key is None:
+            return Team(name, None, (), 0)
+        project = await projects.resolve_reachable(session, key, principal)
+        found = await session.scalars(
+            select(Person.name)
+            .join(ProjectMember, ProjectMember.person_id == Person.id)
+            .where(ProjectMember.project_id == project.id)
+            .order_by(Person.name)
+        )
+        members = list(found)
+        return Team(
+            name,
+            cut(project.name, NAME),
+            tuple(cut(member, NAME) for member in members[:MEMBERS]),
+            max(len(members) - MEMBERS, 0),
+        )
 
 
 async def board(asker: Asker, key: str) -> BoardFact:

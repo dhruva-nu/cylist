@@ -84,6 +84,7 @@ class VoiceProposalKind(StrEnum):
     COMMENT = "comment"
     CREATE_CARD = "create_card"
     ANSWER_AGENT = "answer_agent"
+    UNBLOCK_CARD = "unblock_card"
 
 
 class VoiceProposalStatus(StrEnum):

@@ -62,6 +62,7 @@ _YES_TO: Final = {
     "comment": _phrases("add it", "post it"),
     "create_card": _phrases("create it", "add it"),
     "answer_agent": _phrases("send it"),
+    "unblock": _phrases("unblock it"),
 }
 """And of agreeing to one kind of change, by saying what it is."""
 

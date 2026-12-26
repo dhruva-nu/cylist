@@ -115,6 +115,7 @@ export const SAVING_LABELS: Record<ProposalKind, string> = {
   move: 'Moving…',
   comment: 'Commenting…',
   create_card: 'Creating…',
+  unblock: 'Unblocking…',
   answer_agent: 'Sending…',
 }
 
@@ -133,6 +134,8 @@ export function outcomeLine(proposal: Proposal, outcome: ProposalOutcome): strin
       return `Comment added to ${proposal.cardRef}.`
     case 'create_card':
       return 'Card created.'
+    case 'unblock':
+      return `${proposal.cardRef} unblocked.`
     case 'answer_agent':
       return 'Answer sent.'
   }

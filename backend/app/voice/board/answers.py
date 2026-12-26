@@ -29,6 +29,7 @@ from app.voice.board.facts import (
     DayPlan,
     GoalFact,
     ReportFact,
+    Team,
 )
 from app.voice.board.hearing import compact
 
@@ -114,7 +115,9 @@ def day_said(day: date, today: date) -> str:
 
 
 def plural(count: int, word: str) -> str:
-    return f"{count} {word}" if count == 1 else f"{count} {word}s"
+    if count == 1:
+        return f"{count} {word}"
+    return f"{count} {'people' if word == 'person' else f'{word}s'}"
 
 
 def _answer(lines: list[str], subjects: list[Subject], screen: Screen | None) -> Answer:
@@ -198,6 +201,13 @@ def _listed(
     else:
         shown = ""
     return replace(answer, if_shown=shown)
+
+
+def people(team: Team) -> Answer:
+    names = ", ".join(quoted(name) for name in team.members)
+    more = f", and {team.more} more" if team.more else ""
+    heading = f"{plural(len(team.members) + team.more, 'person')} on {team.project}"
+    return _answer([f"{heading}: {names}{more}."], [], None)
 
 
 def blocked(board: BoardFact) -> Answer:

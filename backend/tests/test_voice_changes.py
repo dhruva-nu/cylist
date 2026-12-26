@@ -36,6 +36,7 @@ from app.services.voice.changes import (
     MoveCard,
     NothingToDoError,
     Planned,
+    UnblockCard,
 )
 from app.services.voice.proposals import Outcome
 from tests.conftest import INVITEE_PASSWORD, open_account, put_members
@@ -516,6 +517,23 @@ class TestWhoMay:
         await _everyone_else_may(aditi.board.client, *(["tasks"] if kind == "comment" else []))
         with pytest.raises(ForbiddenError, match="Your role on CYL does not let you"):
             await aditi.plan(change)
+
+    async def test_unblocking_needs_the_tasks_permission(self, aditi: Asked) -> None:
+        await _everyone_else_may(aditi.board.client, "comments")
+        with pytest.raises(ForbiddenError, match="Your role on CYL does not let you"):
+            await aditi.plan(UnblockCard(card="CYL-1"))
+
+    async def test_a_new_card_with_a_comment_needs_both(self, aditi: Asked) -> None:
+        plain = (await every_kind(aditi))["create_card"]
+        assert isinstance(plain, CreateCard)
+        commented = plain.model_copy(update={"comment": "Please look."})
+        waiting = await aditi.propose(commented)
+        await _everyone_else_may(aditi.board.client, "tasks")
+        await aditi.plan(plain)
+        with pytest.raises(ForbiddenError, match="Your role on CYL does not let you"):
+            await aditi.plan(commented)
+        decision = await aditi.aloud(waiting)
+        assert isinstance(decision.refusal, ForbiddenError)
 
     async def test_a_column_they_are_kept_out_of(self, aditi: Asked) -> None:
         change = (await every_kind(aditi))["move"]

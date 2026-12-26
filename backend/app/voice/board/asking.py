@@ -7,12 +7,14 @@ what was written.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
 from app.services.voice.changes import Card, Made, Planned
 from app.voice.board.answers import day_said
+from app.voice.board.facts import SHORT, cut
 
 
 def question(planned: Planned, today: date) -> str:
@@ -22,7 +24,24 @@ def question(planned: Planned, today: date) -> str:
         field = planned.field(label)
         return field.to if field else ""
 
+    tags = planned.field("Tags")
+
+    def spoken(label: str) -> str:
+        """The text with each tag as the name alone: an "@" is nothing to the ear."""
+        text = to(label)
+        for name in tags.to.split(", ") if tags else []:
+            text = re.sub(f"@(?={re.escape(name)})", "", text, flags=re.IGNORECASE)
+        return text
+
+    tagging = f" Tagging {tags.to}." if tags else ""
+
     match planned.change.kind:
+        case "unblock":
+            waiting, reason = planned.field("Waiting on"), planned.field("Reason")
+            on = f", waiting on {waiting.before}" if waiting else ""
+            # Cut, because a yes counts only once all of the question has been heard.
+            why = f": “{cut(reason.before or '', SHORT)}”" if reason else "."
+            return f"Unblock {_called(planned.card)}? It is blocked{on}{why} Shall I?"
         case "move":
             column, outcome = planned.field("Column"), planned.field("Outcome")
             ending = outcome.to if outcome and outcome.to != "None" else ""
@@ -31,13 +50,15 @@ def question(planned: Planned, today: date) -> str:
             as_what = f", as {ending}" if ending and ending != column.to else ""
             return f"Move {_called(planned.card)}, from {column.before} to {column.to}{as_what}?"
         case "comment":
-            return f"A comment on {_called(planned.card)}: “{to('Comment')}” Shall I add it?"
+            said = spoken("Comment")
+            return f"A comment on {_called(planned.card)}: “{said}”{tagging} Shall I add it?"
         case "create_card":
             due = planned.change.due_date
             by_when = f", due {day_said(due, today)}" if due else ""
+            comment = f" With the comment: “{spoken('Comment')}”{tagging}" if to("Comment") else ""
             return (
                 f"A new card on {to('Project')} called “{to('Title')}”, for "
-                f"{to('Owner')}{by_when}. Its description: “{to('Description')}” "
+                f"{to('Owner')}{by_when}. Its description: “{to('Description')}”{comment} "
                 "Shall I create it?"
             )
         case "answer_agent":
@@ -50,6 +71,8 @@ def question(planned: Planned, today: date) -> str:
 def outcome(made: Made) -> str:
     """What was done, as it was done."""
     match made.kind:
+        case "unblock":
+            return f"Done. {_called(made.card)}, is unblocked."
         case "move":
             ending = f" as {made.outcome}" if made.outcome and made.outcome != made.column else ""
             return f"Done. {_called(made.card)}, is in {made.column} now{ending}."
@@ -96,6 +119,8 @@ def asked_on_screen(planned: Planned) -> dict[str, Any]:
     """The change as the page's ``propose`` command wants it, less its id."""
     reference = planned.card.reference if planned.card else None
     match planned.change.kind:
+        case "unblock":
+            summary, label = f"unblock {reference}?", "Unblock"
         case "move":
             column, ending = planned.field("Column"), planned.field("Outcome")
             to = next((field.to for field in (column, ending) if field), "")

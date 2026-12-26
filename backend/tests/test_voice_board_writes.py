@@ -43,7 +43,7 @@ from app.voice.board.changing import (
     Changing,
 )
 from app.voice.board.prompt import COULD_NOT
-from app.voice.board.wanting import NOT_BY_VOICE
+from app.voice.board.wanting import NO_DESCRIPTION_HEARD, NOT_BY_VOICE
 from app.voice.voqalize.board import ASKS, ONE_AT_A_TIME
 from app.voice.worker import _publisher
 from tests.test_push import FakeSender, _phone
@@ -53,7 +53,10 @@ from tests.voice_model import Call
 
 MOVE = Call("move_card", {"card": "CYL-4", "to": "in progress"})
 COMMENT = Call("comment_on_card", {"card": "CYL-4", "text": "Waiting on the certificate."})
-CREATE = Call("create_card", {"title": "Rotate the certificate", "due": "2030-01-02"})
+CREATE = Call(
+    "create_card",
+    {"title": "Rotate the certificate", "due": "2030-01-02", "no_description": True},
+)
 ANSWER = Call("answer_agent", {"card": "CYL-4", "answer": "Page ops"})
 
 MOVE_ASKED = "Move “Pager wiring”, C Y L 4, from To do to In progress?"
@@ -594,10 +597,15 @@ class TestWhatIsRefused:
                 "Do you mean C Y L 3, “Pager rota” or C Y L 4, “Pager wiring”?",
             ),
             (
-                Call("create_card", {"title": "X", "owner": "Rahul"}),
-                "I'm not sure who on this project you mean. Who is it for?",
+                Call("create_card", {"title": "X", "owner": "Rahul", "no_description": True}),
+                "I'm not sure who on this project you mean. The people on it are Agent, Dhruva N. "
+                "Who is it for?",
             ),
-            (Call("create_card", {"title": "X", "due": "whenever"}), "Which day is it due?"),
+            (
+                Call("create_card", {"title": "X", "due": "whenever", "no_description": True}),
+                "Which day is it due?",
+            ),
+            (Call("create_card", {"title": "X"}), NO_DESCRIPTION_HEARD),
             (
                 Call("answer_agent", {"card": "CYL-4", "answer": "Yes"}),
                 "No agent is asking anything on “Pager wiring”, C Y L 4.",
