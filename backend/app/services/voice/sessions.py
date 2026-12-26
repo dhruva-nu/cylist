@@ -18,7 +18,8 @@ not count here, whether or not the sweep has ended it yet.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Collection
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -43,9 +44,12 @@ from app.core.timezones import zone_for
 from app.db import Database
 from app.models.activity import Channel
 from app.models.api_token import ApiToken
+from app.models.meeting import Meeting, PauseReason
 from app.models.person import Person
 from app.models.project import ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind, VoiceProposal, VoiceSession
+from app.services import projects
+from app.services.meetings import meetings
 from app.services.voice import proposals
 from app.services.voice.gateway import VoiceUnavailableError, Voqalize
 from app.services.voice.liveness import unvouched
@@ -59,14 +63,12 @@ FINISH_WITHIN = timedelta(seconds=15)
 """How long after a meeting's session ends the worker may still write down
 what it heard before the end."""
 
-type MeetingTitle = Callable[[AsyncSession, UUID], Awaitable[str | None]]
-"""Reads a meeting's title. Handed in, because meetings are another part of
-Cylist's and this one only has to name them."""
-
-
-async def untitled(_session: AsyncSession, _meeting_id: UUID) -> str | None:
-    """The :data:`MeetingTitle` of a caller that has none to give."""
-    return None
+_WHY_PAUSED = {
+    VoiceEndReason.USER: PauseReason.PRESSED,
+    VoiceEndReason.LIMIT: PauseReason.TIME_LIMIT,
+}
+"""What a meeting's page says of the session under it ending. Everything else is
+the connection's doing as far as somebody in the room can tell."""
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,6 @@ async def start(
     tz: str | None,
     project_id: UUID | None = None,
     meeting_id: UUID | None = None,
-    title_of: MeetingTitle = untitled,
 ) -> Started:
     """Open a session for this person, and return what their browser needs.
 
@@ -114,9 +115,13 @@ async def start(
         raise ServiceUnavailableError("Voice isn't set up on this server.", reason=Reason.VOICE_OFF)
     if principal.person_id is None or principal.token_id is None:
         raise ForbiddenError("Sign in as a person to use voice.")
+    if kind is VoiceKind.MEETING and project_id is None:
+        # Its last words are finished with only for somebody still on the project,
+        # so without one they would be dropped at the end, and nobody would know.
+        raise ValueError("a meeting is heard on a project")
     zone = zone_for(tz)
 
-    await _make_way(session, principal.person_id, title_of)
+    await _make_way(session, principal.person_id)
     voice_session = VoiceSession(
         person_id=principal.person_id,
         token_id=principal.token_id,
@@ -164,39 +169,43 @@ async def start(
     return Started(voice_session, connect)
 
 
-async def _make_way(session: AsyncSession, person_id: UUID, title_of: MeetingTitle) -> None:
+async def _make_way(session: AsyncSession, person_id: UUID) -> None:
     """End this person's board session, if they have one, for the next.
 
     Their row is locked first, so two tabs starting at once take turns and the
     later one replaces the earlier rather than colliding with it. ``NO KEY``,
     so as not to hold up everything else that merely refers to a person.
+
+    A meeting is refused for, with one exception: one on a project they have been
+    taken off is not theirs to be told of or to stop, and nothing said in it is
+    being written down any more. It is paused for them.
     """
     await session.execute(
         select(Person.id).where(Person.id == person_id).with_for_update(key_share=True)
     )
     mine = VoiceSession.person_id == person_id
     await _end(session, mine, unvouched(now()), reason=VoiceEndReason.LOST)
-    meeting = await session.scalar(
-        select(VoiceSession).where(
-            mine, VoiceSession.ended_at.is_(None), VoiceSession.kind == VoiceKind.MEETING
+    # Asked first: a meeting whose start commits between these two questions is seen
+    # by the second, and the other way round it would be seen by neither.
+    being_put_through = await session.scalar(
+        select(VoiceSession.id).where(
+            mine,
+            VoiceSession.ended_at.is_(None),
+            VoiceSession.kind == VoiceKind.MEETING,
+            ~exists().where(Meeting.voice_session_id == VoiceSession.id),
         )
     )
-    if meeting is not None and meeting.meeting_id is not None:
-        title = await title_of(session, meeting.meeting_id)
-        named = f"“{title}”" if title else "A meeting"
-        raise ConflictError(
-            f"{named} is live. Pause or end it first.",
-            details={"meeting_id": str(meeting.meeting_id), "title": title},
-            log_message="A meeting is live. Pause or end it first.",
-            reason=Reason.MEETING_LIVE,
-        )
+    if being_put_through is not None:
+        raise meetings.already_listening()
+    live = await meetings.live_for(session, person_id)
+    if live is not None:
+        raise meetings.still_listening(live)
     await _end(session, mine, reason=VoiceEndReason.REPLACED)
 
 
-async def live_for(
-    session: AsyncSession, principal: Principal, title_of: MeetingTitle = untitled
-) -> Live | None:
-    """The session this person is in, in this tab or any other."""
+async def live_for(session: AsyncSession, principal: Principal) -> Live | None:
+    """The session this person is in, in this tab or any other. Not a meeting on a
+    project they are not on any more: see :func:`_make_way`."""
     if principal.person_id is None:
         return None
     voice_session = await session.scalar(
@@ -208,9 +217,13 @@ async def live_for(
     )
     if voice_session is None:
         return None
-    meeting_id = voice_session.meeting_id
-    title = None if meeting_id is None else await title_of(session, meeting_id)
-    return Live(voice_session, title)
+    if voice_session.meeting_id is None:
+        return Live(voice_session, None)
+    project_id = voice_session.project_id
+    if project_id is None or not await projects.is_member(session, project_id, principal.person_id):
+        return None
+    meeting = await session.get(Meeting, voice_session.meeting_id)
+    return Live(voice_session, meeting.title if meeting else None)
 
 
 async def end(session: AsyncSession, principal: Principal, voice_session_id: UUID) -> None:
@@ -224,6 +237,12 @@ async def end(session: AsyncSession, principal: Principal, voice_session_id: UUI
         known = await session.scalar(select(VoiceSession.id).where(mine))
         if known is None:
             raise NotFoundError("No voice session of yours with that id.")
+
+
+async def close_for_meeting(session: AsyncSession, voice_session_id: UUID) -> None:
+    """End a meeting's session because the meeting has stopped, or never began. The
+    caller holds the meeting and is changing it, so it is not told."""
+    await _close(session, VoiceSession.id == voice_session_id, reason=VoiceEndReason.USER)
 
 
 # --- The worker's side ------------------------------------------------------
@@ -308,10 +327,7 @@ async def principal_to_finish(session: AsyncSession, voice_session_id: UUID) -> 
                 VoiceSession.end_reason != VoiceEndReason.SIGNED_OUT,
             ),
         ),
-        exists().where(
-            ProjectMember.project_id == VoiceSession.project_id,
-            ProjectMember.person_id == VoiceSession.person_id,
-        ),
+        _is_on_the_project(),
     )
 
 
@@ -347,11 +363,15 @@ async def over(
     session: AsyncSession, voice_session_ids: Collection[UUID]
 ) -> dict[UUID, VoiceEndReason]:
     """Which of these sessions have ended, and why — ending first any whose
-    credential has stopped being good."""
+    credential has stopped being good, and any meeting's whose person has been
+    taken off the project it is on: a room must not go on talking to a meeting that
+    may write nothing down."""
     if not voice_session_ids:
         return {}
     these = VoiceSession.id.in_(voice_session_ids)
     await _end(session, these, ~_credential_is_good(now()), reason=VoiceEndReason.SIGNED_OUT)
+    left = and_(VoiceSession.kind == VoiceKind.MEETING, ~_is_on_the_project())
+    await _end(session, these, left, reason=VoiceEndReason.FAILED)
     rows = await session.execute(select(VoiceSession.id, VoiceSession.end_reason).where(these))
     # A row that is no longer there went with its person or its project.
     reasons: dict[UUID, VoiceEndReason | None] = dict.fromkeys(
@@ -402,8 +422,38 @@ async def sweep_lost(session: AsyncSession) -> int:
 async def _end(
     session: AsyncSession, *which: ColumnElement[bool], reason: VoiceEndReason
 ) -> list[UUID]:
-    """End the live sessions these conditions name, and drop what each was
-    waiting on. The one place a session ends."""
+    """End the live sessions these conditions name, and pause the meetings that
+    were being heard through any of them, together."""
+    found = (
+        await session.execute(
+            select(VoiceSession.id, VoiceSession.meeting_id)
+            .where(VoiceSession.ended_at.is_(None), *which)
+            .order_by(VoiceSession.meeting_id)
+        )
+    ).all()
+    if not found:
+        return []
+    # The meetings first and the sessions after, which is the order whoever presses
+    # Pause takes them in; and in one order, for two sweeps at once.
+    for row in found:
+        if row.meeting_id is not None:
+            with suppress(NotFoundError):  # still being put through, or deleted
+                await meetings.lock(session, row.meeting_id)
+    these = VoiceSession.id.in_([row.id for row in found])
+    ended = await _close(session, these, *which, reason=reason)
+    for row in found:
+        if row.meeting_id is not None and row.id in ended:
+            await meetings.voice_ended(
+                session, row.id, _WHY_PAUSED.get(reason, PauseReason.CONNECTION_LOST)
+            )
+    return ended
+
+
+async def _close(
+    session: AsyncSession, *which: ColumnElement[bool], reason: VoiceEndReason
+) -> list[UUID]:
+    """Write that these sessions are over, and drop what each was waiting on. The
+    one place a session ends."""
     ended = list(
         await session.scalars(
             update(VoiceSession)
@@ -425,6 +475,14 @@ async def _end(
             },
         )
     return ended
+
+
+def _is_on_the_project() -> ColumnElement[bool]:
+    """Whether a meeting's person is still a member where it is."""
+    return exists().where(
+        ProjectMember.project_id == VoiceSession.project_id,
+        ProjectMember.person_id == VoiceSession.person_id,
+    )
 
 
 def _credential_is_good(moment: datetime) -> ColumnElement[bool]:

@@ -114,8 +114,10 @@ class Switchboard(Brain):
         try:
             if self._call is not None:
                 await self._call.end(VoiceEndReason.FAILED)
-            elif voice_session_id is not None:
-                await self._calls.not_opened(voice_session_id, session.id)
+            else:
+                SessionLine(session).notice(VoiceEndReason.FAILED.value)
+                if voice_session_id is not None:
+                    await self._calls.not_opened(voice_session_id, session.id)
         except Exception as again:
             # What broke the call may well be the database. The row is then
             # ended by the sweep, for want of anybody vouching for it.

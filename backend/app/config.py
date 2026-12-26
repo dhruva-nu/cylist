@@ -416,8 +416,13 @@ class Settings(BaseSettings):
     """
 
     meeting_line_retention_days: int = Field(default=90, ge=0)
-    """How long what was said in a meeting is kept, counted from the meeting's
-    end; zero keeps it. The list of what the meeting changed stays."""
+    """How long what was said in a meeting is kept, counted from its end.
+
+    The words go; the meeting, what it changed and what it asked stay, with the
+    time each was heard. Everyone in the room is told the number before
+    listening starts, so shortening this is always safe and lengthening it
+    breaks a promise made to people already heard.
+    """
 
     @field_validator("voqalize_api_key", "voqalize_agent_id", "gemini_api_key")
     @classmethod

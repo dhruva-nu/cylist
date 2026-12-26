@@ -17,13 +17,12 @@ from app.auth.dependencies import require
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
 from app.db import SessionDependency
-from app.models.activity import Verb
 from app.models.task import Task, TaskComment
 from app.schemas.common import Acknowledged
 from app.schemas.tasks import CommentCreate, CommentPage, CommentRead
-from app.services import activity, mentions, tasks
+from app.services import tasks
 from app.services.paging import PageRequest
-from app.services.tasks.recording import record_on_card
+from app.services.tasks import acts
 
 router = APIRouter(tags=["tasks"])
 
@@ -68,26 +67,7 @@ async def add_comment(
     `author_id` names the person speaking and must be on the project. An agent
     that is not speaking for anyone in particular omits it.
     """
-    entry = await tasks.comment(session, task, body)
-    tagged = await mentions.tagged_on_project(session, task.project_id, entry.body)
-    await record_on_card(
-        session,
-        principal,
-        Verb.TASK_COMMENTED,
-        task,
-        {
-            "comment_id": str(entry.id),
-            # The words, not just the fact of them: a history line reading
-            # "Added a comment." sends you to the card to find out what for.
-            # Kept in the entry rather than looked up through `comment_id`, so
-            # the record still says what was said after the comment is edited.
-            "comment": activity.excerpt(entry.body),
-            # Who it tagged, read from the whole text rather than the excerpt
-            # and kept for the same reason: a hook asking "did this comment
-            # tag somebody?" gets the answer as it was when it was said.
-            "mentioned": [{"id": str(person.id), "name": person.name} for person in tagged],
-        },
-    )
+    entry = await acts.comment(session, principal, task, body)
     return comment_read(entry)
 
 
@@ -107,14 +87,5 @@ async def delete_comment(
     the line saying the comment was added quoted it when it was written, and
     this writes a second line saying it was taken off.
     """
-    task = await tasks.get(session, entry.task_id)
-    comment_id, said = entry.id, entry.body
-    await tasks.delete_comment(session, entry)
-    await record_on_card(
-        session,
-        principal,
-        Verb.TASK_COMMENT_DELETED,
-        task,
-        {"comment_id": str(comment_id), "comment": activity.excerpt(said)},
-    )
+    await acts.delete_comment(session, principal, entry)
     return Acknowledged()

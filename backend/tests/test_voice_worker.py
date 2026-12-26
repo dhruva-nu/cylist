@@ -531,7 +531,7 @@ class TestACallThatCannotBeOpened:
             await worker.calls.finished()
 
         assert driver.errors == []
-        assert notices == ([] if where == "take" else ["failed"])
+        assert notices == ["failed"]
         assert await end_reason(database, row) is VoiceEndReason.FAILED
         assert len(worker.calls) == 0
         assert "A voice call could not be opened" in caplog.text
@@ -552,7 +552,7 @@ class TestACallThatCannotBeOpened:
         monkeypatch.setattr(sessions, "answer", breaks)
         row = await open_session(database, person_id)
         async with worker.call(str(uuid4()), {"voice_session_id": str(row.id)}) as driver:
-            assert await until_hung_up(driver) == []
+            assert await until_hung_up(driver) == ["failed"]
         assert await end_reason(database, row) is None
 
 
@@ -778,10 +778,9 @@ import asyncio, sys
 from app.models.person import Person, PersonKind
 from app.models.voice import VoiceKind
 from app.voice import worker
-from app.voice.listening import Unheard
 from app.voice.voqalize.meeting import MeetingBrain
 
-class Slow(Unheard):
+class Slow:
     def __init__(self, call):
         self.call = call
 
@@ -791,9 +790,7 @@ class Slow(Unheard):
             session.add(Person(name="Written at the last", kind=PersonKind.TEAM, title="",
                                responsibilities="", colour="#000000"))
 
-worker.brains_for = lambda settings: {
-    VoiceKind.MEETING: lambda call: MeetingBrain(call, Slow)
-}
+worker.brains_for = lambda _: {VoiceKind.MEETING: lambda call: MeetingBrain(call, Slow)}
 sys.exit(worker.main())
 """
 """The worker, with a meeting that needs longer than a goodbye to finish."""

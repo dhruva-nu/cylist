@@ -39,7 +39,9 @@ from app.realtime.hub import Hub
 from app.services import consequences
 from app.voice.calls import Calls
 from app.voice.gemini.client import client_for
-from app.voice.listening import Unheard
+from app.voice.gemini.meeting import GeminiReader
+from app.voice.meeting.listener import MeetingListener
+from app.voice.meeting.reading import PatientReader
 from app.voice.voqalize.board import BoardBrain
 from app.voice.voqalize.meeting import MeetingBrain
 from app.voice.voqalize.sdk_logging import forward_sdk_logs
@@ -60,9 +62,12 @@ GOODBYE_SECONDS: Final = 2.0
 def brains_for(settings: Settings) -> dict[VoiceKind, BrainFor]:
     """Which brain answers which kind of session."""
     client = client_for(settings)
+    reader = PatientReader(GeminiReader(client, settings.voice_model))
     return {
         VoiceKind.BOARD: lambda call: BoardBrain(call, client=client, model=settings.voice_model),
-        VoiceKind.MEETING: lambda call: MeetingBrain(call, Unheard),
+        VoiceKind.MEETING: lambda call: MeetingBrain(
+            call, lambda call: MeetingListener(call, reader)
+        ),
     }
 
 
