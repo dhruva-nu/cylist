@@ -104,8 +104,34 @@ _FILLER: Final = frozenset(
 )
 """Words that say what kind of thing is meant and not which."""
 
+_PLACES: Final = frozenset(
+    [
+        "bottom",
+        "first",
+        "last",
+        "latest",
+        "newest",
+        "next",
+        "oldest",
+        "other",
+        "previous",
+        "second",
+        "third",
+        "top",
+    ]
+)
+"""Words for a place in a list, which name nothing by themselves. Which card is
+the last depends on what somebody was looking at, or was just told."""
+
 GOOD_ENOUGH: Final = 0.6
 """How much of what was said a title has to answer to be what was meant."""
+
+MISHEARD: Final = 0.4
+"""How near one word has to be to a title's to be a mishearing of it: "rotor"
+is that near to "rota"."""
+
+HALF: Final = 0.5
+"""How much of what was said a title has to answer to be worth asking about."""
 
 IN_FULL: Final = 2.0
 """What a title scores when it is exactly what was said."""
@@ -376,17 +402,23 @@ def day_named(text: str, today: date) -> date | None:
     return None
 
 
-def _alike(said: str, title: str) -> float:
-    """How well a title answers to what was said, from 0 to 1."""
+def _alike(said: str, title: str) -> tuple[float, bool]:
+    """How well a title answers to what was said, from 0 to 1, and whether it
+    answers to all of it.
+
+    To all of it, because one word that a title does not have is how somebody
+    says that they mean another: "migrate to postgres" is not the card about
+    migrating the queue. A single word may be misheard, and no more than one.
+    """
     if compact(said) == compact(title):
-        return IN_FULL  # so nothing else is as likely
+        return IN_FULL, True  # so nothing else is as likely
     wanted = [word for word in words_of(said) if word not in _FILLER]
-    if not wanted:
-        return 0.0
+    if all(word in _PLACES for word in wanted):
+        return 0.0, False
     squeezed = compact(" ".join(wanted))
     # Not digits alone: 195 is a card's number, whatever "1950" is part of.
-    if len(squeezed) >= 3 and not squeezed.isdigit() and squeezed in compact(title):
-        return 1.0
+    if len(squeezed) >= 3 and not squeezed.isdigit() and _runs_through(squeezed, title):
+        return 1.0, True
     has = words_of(title)
     alike = [max((_same(word, other) for other in has), default=0.0) for word in wanted]
     score = sum(alike) / len(alike)
@@ -396,7 +428,18 @@ def _alike(said: str, title: str) -> float:
         for word, near in zip(wanted, alike, strict=True)
         if not word.isdigit() and word not in _NUMBER_WORDS
     ]
-    return min(score, sum(named) / len(named)) if named else score
+    if named:
+        score = min(score, sum(named) / len(named))
+    misheard = [near for near in alike if near < GOOD_ENOUGH]
+    return score, not misheard or (len(misheard) == 1 and misheard[0] >= MISHEARD)
+
+
+def _runs_through(squeezed: str, title: str) -> bool:
+    """Whether some words of ``title`` on end, the last of them perhaps cut
+    short, are these letters: "firewall" is in "Fire wall rule", and "api" is
+    not in "Capitalise"."""
+    starts = [word.start() for word in re.finditer(r"[a-z0-9]+", title.lower())]
+    return any(compact(title[start:]).startswith(squeezed) for start in starts)
 
 
 def _same(word: str, other: str) -> float:
@@ -413,13 +456,26 @@ def _same(word: str, other: str) -> float:
 def titled[T](
     said: str, among: Iterable[tuple[T, str]], *, at_least: float = GOOD_ENOUGH
 ) -> list[T]:
-    """The things whose title answers to ``said``, best first: one if it is
+    """The things whose title answers to all of ``said``, best first: one if it is
     clear which was meant, several if it is not, none if nothing is close."""
-    scored = sorted(
-        ((_alike(said, title), at, thing) for at, (thing, title) in enumerate(among)),
-        key=lambda entry: (-entry[0], entry[1]),
+    return _best(
+        [
+            (score, thing)
+            for (score, whole), thing in ((_alike(said, title), thing) for thing, title in among)
+            if whole and score >= at_least
+        ]
     )
-    if not scored or scored[0][0] < at_least:
-        return []
-    best = scored[0][0]
-    return [thing for score, _, thing in scored if score >= best - AS_GOOD]
+
+
+def perhaps[T](said: str, among: Iterable[tuple[T, str]]) -> list[T]:
+    """The things whose title answers to half of ``said`` or more. Never to be
+    picked, only asked about, however few there are."""
+    scored = [(_alike(said, title)[0], thing) for thing, title in among]
+    return _best([(score, thing) for score, thing in scored if score >= HALF])
+
+
+def _best[T](scored: list[tuple[float, T]]) -> list[T]:
+    """Those about as good as the best, best first and otherwise as they came."""
+    best = max((score for score, _ in scored), default=0.0)
+    likely = [entry for entry in scored if entry[0] >= best - AS_GOOD]
+    return [thing for _, thing in sorted(likely, key=lambda entry: -entry[0])]

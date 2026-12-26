@@ -240,6 +240,11 @@ class Lookup:
         fits = hearing.titled(
             said, among, at_least=hearing.GOOD_ENOUGH if says_which else hearing.IN_FULL
         )
+        if number.numbers and not fits:
+            # The number may be what no title answers to.
+            fits = hearing.titled(number.rest, among)
+        if not fits and not numbered and says_which:
+            raise _which({card: titles[card] for card in hearing.perhaps(said, among)})
         if number.one:
             # "The pager one" says no number, and "phase one" does. So a title
             # with a one in it is meant, and one with another number is not sure to be.
@@ -252,7 +257,7 @@ class Lookup:
             told = told or [card for card in fits if card in numbered]
             if not told:
                 # The words say one card and the number another, or only one of them says any.
-                fits = fits or hearing.titled(number.rest, among)
+                fits = fits or hearing.perhaps(number.rest, among)
                 raise _which({card: titles[card] for card in fits} | numbered)
             fits = told
         return await self._one_of({card: titles[card] for card in fits})
@@ -286,14 +291,15 @@ class Lookup:
             named = project or next(iter(hearing.projects_in(said, await self.projects())), None)
             board = await self._board(await self.project(named))
             found = [goal for goal in board.goals if goal.reference.lower() in said.lower()]
-            found = found or hearing.titled(said, [(goal, goal.name) for goal in board.goals])
+            names = [(goal, goal.name) for goal in board.goals]
+            found = found or hearing.titled(said, names)
+            if not found and (near := hearing.perhaps(said, names)):
+                raise _which_goal(near)
         if len(found) == 1:
             return board, found[0]
         if not found:
             raise NeedsAskingError("I can't find that goal. What is it called?")
-        raise NeedsAskingError(
-            f"Do you mean {_choice([quoted(goal.name) for goal in found[:NAMED]])}?"
-        )
+        raise _which_goal(found)
 
     # --- Asking ----------------------------------------------------------------
 
@@ -418,6 +424,11 @@ def _which(found: Mapping[str, str]) -> NeedsAskingError:
     names = _choice([f"{card}, {quoted(title)}" for card, title in list(found.items())[:NAMED]])
     several = "More than one card fits. " if len(found) > 1 else ""
     return NeedsAskingError(f"{several}Do you mean {names}?")
+
+
+def _which_goal(found: Sequence[GoalFact]) -> NeedsAskingError:
+    names = _choice([quoted(goal.name) for goal in found[:NAMED]])
+    return NeedsAskingError(f"Do you mean {names}?")
 
 
 def _choice(names: list[str]) -> str:
