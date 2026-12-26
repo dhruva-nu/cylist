@@ -46,7 +46,7 @@ from voqalize.sdk.voice import ModelChunk
 
 from app.core.errors import AppError
 from app.models.voice import VoiceEndReason
-from app.voice.board.answers import Answer, Subject
+from app.voice.board.answers import INFORMATION, Answer, Subject
 from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
 from app.voice.board.pacing import Begin, End, Pacer, Say, Step
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
@@ -77,6 +77,7 @@ TAKEN_BACK: Final = re.compile(
 """How somebody starts when they no longer want what they asked for."""
 
 AT_WORK: Final = "NOT DONE: it is still being read. NEXT: call this tool again now, silently."
+NOT_READ: Final = f"NOT DONE: it could not be read. NEXT: say exactly this: {COULD_NOT}"
 OPENS: Final = "Done: it opens when you finish, and they are told. NEXT: say nothing more."
 
 
@@ -238,16 +239,7 @@ class BoardBrain(GeminiBrain):
                     yield event
         except Exception as error:
             # The model's failure, or ours.
-            logger.warning(
-                "A board voice turn failed",
-                extra={
-                    "context": {
-                        "voice_session_id": str(self._call.id),
-                        "error": described(error),
-                        "code": getattr(error, "code", None),
-                    }
-                },
-            )
+            self._failed("A board voice turn failed", error)
             self._call.line.notice("could_not_answer")
             async for event in self._line(COULD_NOT):
                 yield event
@@ -263,6 +255,18 @@ class BoardBrain(GeminiBrain):
             async for event in self._line(NOT_CAUGHT):
                 yield event
 
+    def _failed(self, what: str, error: Exception) -> None:
+        logger.warning(
+            what,
+            extra={
+                "context": {
+                    "voice_session_id": str(self._call.id),
+                    "error": described(error),
+                    "code": getattr(error, "code", None),
+                }
+            },
+        )
+
     async def _open(self, wanted: Callable[[Lookup], Awaitable[Opening]]) -> tuple[str, bool]:
         """Open what was asked for. What to say about it, and whether it is open."""
         try:
@@ -272,7 +276,13 @@ class BoardBrain(GeminiBrain):
             return str(unclear), False
         except AppError:
             return "I can't find that.", False
-        except (TimeoutError, CallOverError):
+        except CallOverError:
+            return COULD_NOT, False
+        except Exception as error:
+            # Ours, or a read that took too long. It was asked for, so it is
+            # answered: an opening that only failed would leave them in silence.
+            self._failed("A board voice opening failed", error)
+            self._call.line.notice("could_not_answer")
             return COULD_NOT, False
         if not self._may_show(opening):
             self._call.line.notice("form_open")
@@ -431,11 +441,19 @@ class BoardBrain(GeminiBrain):
         except StillReadingError:
             return AT_WORK
         except NeedsAskingError as unclear:
-            return f"NOT DONE: {unclear} NEXT: say that to them."
+            return (
+                f"NOT DONE: they have to be asked. NEXT: say what is below to them. "
+                f"{INFORMATION}\n{unclear}"
+            )
         except CallOverError:
             return "NOT DONE: the call is ending. NEXT: say nothing."
         except AppError:
             return "NOT DONE: there is no such thing on their projects. NEXT: tell them so."
+        except Exception as error:
+            # What the SDK would tell the model is the error's own message, and
+            # a database's quotes the statement and all it was given.
+            self._failed("A board voice read failed", error)
+            return NOT_READ
         self._pacer.spotter.know(answer.subjects)
         self._show(answer)
         return answer.text

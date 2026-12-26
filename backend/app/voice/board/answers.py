@@ -82,6 +82,16 @@ def goal_subject(goal: GoalFact) -> Subject:
     return Subject(f"goal:{goal.reference}", goal.name, (goal.name,), goal.reference)
 
 
+def quoted(name: str) -> str:
+    """A title or a name inside a sentence of ours, told apart from it.
+
+    The model is given these sentences too, some of them as its own words, and
+    whoever wrote the title could have written anything. Marks a transcriber and
+    a keyboard rarely make, so that a title does not close them early.
+    """
+    return f"“{name.replace('“', "'").replace('”', "'")}”"
+
+
 def day_said(day: date, today: date) -> str:
     """A date as somebody would say it."""
     away = (day - today).days

@@ -22,7 +22,7 @@ from app.core.clock import today
 from app.core.errors import NotFoundError
 from app.services import references
 from app.voice.board import answers, facts, hearing
-from app.voice.board.answers import Answer, Screen, Subject
+from app.voice.board.answers import Answer, Screen, Subject, quoted
 from app.voice.board.facts import Asker, BoardFact, CardDetail, GoalFact
 from app.voice.board.turn import PATIENCE, TurnReads
 
@@ -192,7 +192,7 @@ class Lookup:
                 case []:
                     raise NeedsAskingError("I can't find a project of yours by that name.")
                 case several:
-                    names = _choice([mine[key] for key in several[:NAMED]])
+                    names = _choice([quoted(mine[key]) for key in several[:NAMED]])
                     raise NeedsAskingError(f"Which project do you mean: {names}?")
         here = self._desk.last_project
         if here is not None and here in mine:
@@ -244,7 +244,9 @@ class Lookup:
             return await self._card(found[0])
         if not found:
             raise NeedsAskingError("I can't find that card. What is its number, or its title?")
-        names = _choice([f"{reference}, {titles[reference]}" for reference in found[:NAMED]])
+        names = _choice(
+            [f"{reference}, {quoted(titles[reference])}" for reference in found[:NAMED]]
+        )
         raise NeedsAskingError(f"More than one card fits. Do you mean {names}?")
 
     async def goal_meant(self, said: str, project: str | None = None) -> tuple[BoardFact, GoalFact]:
@@ -265,7 +267,9 @@ class Lookup:
             return board, found[0]
         if not found:
             raise NeedsAskingError("I can't find that goal. What is it called?")
-        raise NeedsAskingError(f"Do you mean {_choice([goal.name for goal in found[:NAMED]])}?")
+        raise NeedsAskingError(
+            f"Do you mean {_choice([quoted(goal.name) for goal in found[:NAMED]])}?"
+        )
 
     # --- Asking ----------------------------------------------------------------
 
@@ -287,7 +291,7 @@ class Lookup:
         if column is not None:
             fits = hearing.titled(column, [(name, name) for name, _ in board.columns])
             if len(fits) != 1:
-                names = ", ".join(name for name, _ in board.columns)
+                names = ", ".join(quoted(name) for name, _ in board.columns)
                 raise NeedsAskingError(f"I can't find that column. The columns are {names}.")
             column = fits[0]
         if goal is not None:
@@ -347,7 +351,7 @@ class Lookup:
         self._desk.last_card = about.reference
         return Opening(
             Screen("card", ref=about.reference),
-            f"Here is {about.reference}, {about.title}.",
+            f"Here is {about.reference}, {quoted(about.title)}.",
             answers.card_subject(about.reference, about.title),
         )
 
@@ -356,13 +360,13 @@ class Lookup:
         self._desk.last_goal = about.reference
         return Opening(
             Screen("goal", ref=about.reference),
-            f"Here is the goal {about.name}.",
+            f"Here is the goal {quoted(about.name)}.",
             answers.goal_subject(about),
         )
 
     async def open_area(self, area: Area, project: str | None) -> Opening:
         key = await self.project(project)
-        name = (await self.projects())[key]
+        name = quoted((await self.projects())[key])
         if area == "board":
             return Opening(Screen("board", project_key=key), f"Here is the {name} board.")
         if area == "vault":
