@@ -12,7 +12,8 @@ import asyncio
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Any
+from pathlib import Path
+from typing import Any, get_args
 from uuid import UUID, uuid4
 
 import pytest
@@ -31,6 +32,7 @@ from app.models.voice import VoiceEndReason, VoiceKind
 from app.services import agent_prompts, tasks
 from app.voice.board import answers, facts
 from app.voice.board.answers import INFORMATION
+from app.voice.board.desk import Area
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT
 from app.voice.voqalize.board import AT_WORK, NOT_READ, BoardBrain
 from tests.conftest import cards_of
@@ -283,6 +285,16 @@ class TestOpening:
             # A card opens over the form, and takes nothing with it.
             await voice.ask("Open one", [Call("open_card", {"card": "1"})])
             assert [told["ref"] for told in voice.told("open")] == ["CYL-1"]
+
+
+def test_the_page_knows_every_area_that_can_be_opened() -> None:
+    """The page drops a name it does not know, after they were told it is open."""
+    source = Path(__file__).parents[2] / "frontend/src/voice/destinations.ts"
+    listed = re.search(r"const AREAS = \{(.*?)\}", source.read_text(), re.DOTALL)
+    assert listed is not None
+    pages = set(re.findall(r"^\s*(\w+):", listed.group(1), re.MULTILINE))
+    # The board has a way of its own to be opened.
+    assert pages | {"board"} == set(get_args(Area))
 
 
 class TestWhatThisMeans:

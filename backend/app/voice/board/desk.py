@@ -36,7 +36,6 @@ Area = Literal[
     "agents",
     "files",
     "vault",
-    "meetings",
 ]
 """The areas of a project, by the last word of their address."""
 
