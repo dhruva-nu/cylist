@@ -156,6 +156,10 @@ class _Decision:
         titles = [scene.talk.about(card) for card in scene.cards]
         self._orders = {one.start for one in self._clauses if one.is_order(titles)}
         """The clauses that order what a meeting does not do."""
+        self._dated_orders = {
+            one.start for one in self._clauses if one.is_order(titles, dated=True)
+        }
+        """Those that still do with a day in them."""
         came_of = {one.line_id for one in scene.before}
         came_of |= {one.line_id for one in scene.lately.questions}
         self._open_lines = [line.text for line in scene.earlier if line.id not in came_of]
@@ -188,9 +192,10 @@ class _Decision:
             person = None
         due, is_firm = self._day(item)
         due = due if is_firm else None
-        if person is None and due is None and self._orders:
+        orders = self._orders if due is None else self._dated_orders
+        if person is None and orders:
             named = any(like_work(card.title, title) for card in scene.cards)
-            if named or self._is_order(quote):
+            if named or self._is_order(quote, orders):
                 return
 
         if asked is None:
@@ -333,7 +338,9 @@ class _Decision:
         match item.kind:
             case Kind.DUE_DATE:
                 day, is_firm = self._day(item)
-                return (DueDatePart(due_date=day), is_firm) if day else None
+                if day is None or self._is_order(quote, self._dated_orders):
+                    return None
+                return DueDatePart(due_date=day), is_firm
             case Kind.ASSIGN:
                 person = self._person(item)
                 if person is None:
@@ -629,10 +636,10 @@ class _Decision:
         later = [one.start for one in self._clauses if one.sentence > ours[-1].sentence]
         return _untagged(line[ours[0].start : later[0] if later else len(line)].strip())
 
-    def _is_order(self, quote: str) -> bool:
+    def _is_order(self, quote: str, orders: set[int] | None = None) -> bool:
         """Whether these words are of an order to do what a meeting does not."""
-        here = around(self._scene.line.text, quote)
-        return bool(here) and any(clause.start in self._orders for clause in here)
+        orders = self._orders if orders is None else orders
+        return any(clause.start in orders for clause in around(self._scene.line.text, quote))
 
     def _adds(self, text: str, card: OpenCard) -> bool:
         """Whether this says something of a card, beyond its name, that was said.

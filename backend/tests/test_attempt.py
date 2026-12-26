@@ -72,7 +72,7 @@ async def test_news_of_what_was_already_to_be_written_is_kept(database: Database
         assert await session.scalar(select(Person.name)) == "Written before"
 
 
-class _Refusal(Exception):
+class _RefusedError(Exception):
     """An error of the driver's, which carries the server's code for it."""
 
     def __init__(self, sqlstate: str | None) -> None:
@@ -80,7 +80,7 @@ class _Refusal(Exception):
 
 
 def _refused(sqlstate: str | None) -> DBAPIError:
-    return DBAPIError("SELECT 1", None, _Refusal(sqlstate))
+    return DBAPIError("SELECT 1", None, _RefusedError(sqlstate))
 
 
 @pytest.mark.parametrize(

@@ -266,6 +266,22 @@ class TestWhatAMeetingDoesNotDo:
         assert out == []
 
     @pytest.mark.parametrize(
+        ("said", "changes"),
+        [
+            ("Delete ATL-195 on Friday.", False),
+            ("Move ATL-195 to Done by Friday.", False),
+            ("Move ATL-195 to Friday.", True),
+            ("Finish it by Friday.", True),
+        ],
+    )
+    def test_with_a_day_in_it_is_a_due_date_only_if_it_is_one(
+        self, said: str, changes: bool
+    ) -> None:
+        lines = ["The scrape interval.", said]
+        out = settled_by(lines, about("due_date", SCRAPE, when="Friday"), cards=[SCRAPE])
+        assert shown(out) == ([("change", SCRAPE.id, "due_date")] if changes else [])
+
+    @pytest.mark.parametrize(
         ("said", "reason"),
         [
             ("Mark ATL-195 as blocked, the disk is full.", "The disk is full"),

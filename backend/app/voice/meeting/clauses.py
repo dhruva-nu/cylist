@@ -35,6 +35,10 @@ _ORDERS: Final = frozenset(
     {"delete", "remove", "move", "close", "finish", "complete", "cancel", "archive", "drop"}
     | {"scrap", "bin", "kill"}
 )
+_ENDS_IN_A_DAY: Final = frozenset({"finish", "complete", "move"})
+"""Orders that are about a day once one is named: "finish it by Friday", "move it to
+Tuesday". Deleting it on Friday is still deleting it."""
+
 _DONE: Final = frozenset(
     {"done", "complete", "completed", "finished", "closed", "cancelled", "canceled", "archived"}
     | {"deleted"}
@@ -90,7 +94,7 @@ class Clause:
                 return words[rest:]
         return None
 
-    def is_order(self, titles: Sequence[frozenset[str]]) -> bool:
+    def is_order(self, titles: Sequence[frozenset[str]], *, dated: bool = False) -> bool:
         """Whether this tells somebody to do to a card what a meeting does not:
         finish it, move it, cancel it or delete it.
 
@@ -98,6 +102,9 @@ class Clause:
         words of one's title. "Remove the old flags" is work like any other, "we
         can't finish it until Friday" is a reason, and "mark it as blocked" is not
         any of those four.
+
+        Args:
+            dated: Something in it was taken for a day the card is due.
         """
         words = self.words
         while words and words[0] in _BEFORE_AN_ORDER:
@@ -107,6 +114,8 @@ class Clause:
         if words[:3] == ["get", "rid", "of"]:
             words = words[2:]
         elif words[:1] == [] or words[0] not in _ORDERS:
+            return False
+        if dated and words[0] in _ENDS_IN_A_DAY and not _DONE & set(words):
             return False
         which: list[str] = []
         for word in words[1:]:
