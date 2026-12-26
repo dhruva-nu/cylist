@@ -725,7 +725,7 @@ Around that it:
 ~/cylist-dev-shared/
   app.env        CYLIST_DATABASE_URL, CYLIST_PASSWORD_HASH, CYLIST_VAULT_KEY
   postgres.env   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
-  voice-slot-1.env   optional: slot 1's voice keys; see "Voice"
+  voice-slot-2.env   optional: slot 2's voice keys; see "Voice"
   backups/k3s/   the dumps slot deploys leave behind
 ```
 
@@ -742,8 +742,9 @@ tunnel config — see *Serving it* — and nothing per deploy.
 ### Voice
 
 Voice (`docs/specs/voice-layer.md`) is on in a slot that has keys of its own,
-and only slot 1 is set up to be given any. Put them in
-`~/cylist-dev-shared/voice-slot-1.env`, `chmod 600`. `secrets.sh` refuses the
+and slots 1 and 2 are set up to be given them. Put them in
+`~/cylist-dev-shared/voice-slot-N.env`, `chmod 600`, with an agent of its own in
+each: there is one agent today, and slot 2 has it. `secrets.sh` refuses the
 file if a key is missing, a value has quotes, or the relay is not `ws(s)://`:
 
 ```
@@ -755,8 +756,8 @@ CYLIST_VOICE_MODEL=          optional; talks to people, so a fast one
 CYLIST_VOICE_MEETING_MODEL=  optional; reads what is said in meetings
 ```
 
-The next deploy of slot 1 makes the Secret `cylist-slot-1-voice` from it and
-adds a second Deployment, `cylist-1-voice`, the worker that answers the calls.
+The next deploy of slot N makes the Secret `cylist-slot-N-voice` from it and
+adds a second Deployment, `cylist-N-voice`, the worker that answers the calls.
 Delete the file and deploy again to switch voice off. After changing a key,
 restart both: `kubectl -n cylist-dev rollout restart deploy/cylist-1
 deploy/cylist-1-voice`. A deploy that fails puts the slot's old keys back, or
