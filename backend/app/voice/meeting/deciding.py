@@ -188,8 +188,8 @@ class _Decision:
         title = _title(asked.title if asked and asked.title else item.text)
         if not title or (asked is None and not self._was_said(title, scene.said)):
             return
-        person = self._person(item)
-        if person is not None and not self._takes(item, title, answers=asked is not None):
+        person = self._person(item) if item.who else self._who_agreed(title)
+        if item.who and not self._takes(item, title, answers=asked is not None):
             person = None
         due, is_firm = self._day(item)
         due = due if is_firm else None
@@ -561,13 +561,26 @@ class _Decision:
         if people.takes(item.who, line, work, just_named=answers):
             return True
         named = set(tokens(item.who)) & {word for one in self._scene.said for word in tokens(one)}
-        before = self._scene.earlier[-1].text if self._scene.earlier else ""
-        if is_agreed(line, before, named, work):
+        if is_agreed(line, self._before, named, work):
             return True
         return any(
             work & telling(earlier) and people.takes(item.who, earlier, work)
             for earlier in self._open_lines
         )
+
+    def _who_agreed(self, title: str) -> Somebody | None:
+        """Whoever was asked by name to do this, if this line is a plain yes to it."""
+        line, before = self._scene.line.text, self._before
+        asked: set[str] = set()
+        for person in self._scene.around.people:
+            named = set(tokens(person.name)) & set(tokens(f"{before} {line}"))
+            if named and is_agreed(line, before, named, telling(title)):
+                asked |= named
+        return people.meant(" ".join(asked), self._scene.around.people, [before, line])
+
+    @property
+    def _before(self) -> str:
+        return self._scene.earlier[-1].text if self._scene.earlier else ""
 
     def _day(self, item: Item) -> tuple[date | None, bool]:
         """The day some words name, and whether it was agreed on: not only asked

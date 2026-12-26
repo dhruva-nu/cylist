@@ -177,6 +177,14 @@ class TestWhoTakesIt:
         lines = ["Rahul, can you take the load test?", said]
         assert shown(settled_by(lines, task(who="Rahul"))) == [("card", "Load test", "Rahul", None)]
 
+    @pytest.mark.parametrize("said", ["Sure.", "Sure, I'll do it."])
+    def test_even_if_the_model_does_not_say_who(self, said: str) -> None:
+        """As Gemini once did not. Whose the yes is, is a rule and not a reading."""
+        lines = ["Rahul, can you take the load test?", said]
+        assert shown(settled_by(lines, task())) == [("card", "Load test", "Rahul", None)]
+        lines = ["Rahul or Aditi, can you take the load test?", said]
+        assert shown(settled_by(lines, task())) == [("who?", "Load test", None)]
+
     @pytest.mark.parametrize(
         "said",
         ["Sure, but not this week.", "Sure, Aditi has time.", "I'll do it.", "OK, who's next?"],
