@@ -2,16 +2,19 @@
 
 "CYLIST-195" said aloud arrives as "cylist one ninety five", "list 195" or "see
 why list one ninety five". So a reference is worked out from the one part that
-survives, which is the number, and from the board the person is on; the word in
-front of it counts only when it is another project of theirs. Nothing here says
-that a card exists: whoever asks looks that up, and asks the person when it is
-not one card.
+survives, which is the number, and from the board the person is on. But people
+also say numbers that are no reference, as in "the phase two card" or "the
+deployment one", so a :class:`Numbered` keeps the other words said with it, and
+one that has any is not to be opened on its number alone. Nothing here says that
+a card exists: whoever asks looks that up, and asks the person when it is not
+one card.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import date, timedelta
 from difflib import SequenceMatcher
 from typing import Final
@@ -80,6 +83,7 @@ _FILLER: Final = frozenset(
         "it",
         "my",
         "named",
+        "number",
         "of",
         "on",
         "one",
@@ -89,10 +93,12 @@ _FILLER: Final = frozenset(
         "project",
         "show",
         "task",
+        "tasks",
         "that",
         "the",
         "this",
         "ticket",
+        "tickets",
         "to",
     ]
 )
@@ -101,8 +107,8 @@ _FILLER: Final = frozenset(
 GOOD_ENOUGH: Final = 0.6
 """How much of what was said a title has to answer to be what was meant."""
 
-SAID: Final = 1.0
-"""What a title scores when the words said are in it, one after another."""
+IN_FULL: Final = 2.0
+"""What a title scores when it is exactly what was said."""
 
 AS_GOOD: Final = 0.15
 """How far behind the best match another still counts as just as likely."""
@@ -181,29 +187,152 @@ def written_references(text: str, projects: Mapping[str, str], here: str | None)
     return list(dict.fromkeys(found))
 
 
-def spoken_references(text: str, projects: Mapping[str, str], here: str | None) -> list[str]:
-    """The cards the numbers in ``text`` may name, none of them checked."""
+_KINDS: Final = frozenset({"card", "number", "task", "ticket"})
+_COUNTED: Final = frozenset({"cards", "tasks", "tickets", "of"})
+"""What follows a number of things, as in "the two cards"."""
+
+_SPELLED: Final = {"see": "c", "sea": "c", "why": "y"}
+"""Letters, as a transcriber writes them: "see why list" is "cylist"."""
+
+_PART: Final = 4
+"""The fewest letters of a project's name that are taken for it."""
+
+
+@dataclass(frozen=True)
+class Numbered:
+    """The numbers somebody said, and whatever else they said with them."""
+
+    references: tuple[str, ...] = ()
+    """The cards those numbers may name, none of them checked."""
+
+    numbers: frozenset[int] = frozenset()
+
+    rest: str = ""
+    """The other words that say which card, if any do. With some, a number may
+    be part of a title, or no more than how many."""
+
+    loosely: str = ""
+    """What was taken for a project's name without being one: "list 195"."""
+
+    one: bool = False
+    """Whether "one" was said as in "the pager one", or "phase one"."""
+
+
+def by_number(text: str, projects: Mapping[str, str], here: str | None) -> Numbered:
+    """The numbers in ``text``, on the project named beside each or else ``here``."""
     called = _called(projects)
-    words = words_of(_WRITTEN.sub(" ", text))
-    found = []
+    words = words_of(text)
+    spans: list[tuple[int, int, int]] = []
+    passed: set[int] = set()
+    one = False
     at = 0
     while at < len(words):
         number = _number_at(words, at)
         if number is None:
             at += 1
             continue
-        named = next(
-            (
-                called[said]
-                for taking in (4, 3, 2, 1)
-                if taking <= at and (said := "".join(words[at - taking : at])) in called
-            ),
-            here,
-        )
-        if named is not None and number[0]:
-            found.append(f"{named}-{number[0]}")
-        at = number[1]
-    return list(dict.fromkeys(found))
+        value, end = number
+        if end < len(words) and words[end] in _COUNTED:
+            passed.update(range(at, end))
+        elif words[at:end] == ["one"] and not _is_a_number(words, at, called):
+            passed.add(at)
+            one = True
+        else:
+            spans.append((at, end, value))
+        at = end
+
+    found: list[tuple[str | None, int]] = []
+    rest: list[str] = []
+    loosely: list[str] = []
+    said_from = 0
+    for start, end, value in spans:
+        before = [words[n] for n in range(said_from, start) if n not in passed]
+        key, others, loose = _project_before(before, called, here)
+        found.append((key, value))
+        rest += others
+        loosely += loose
+        said_from = end
+    after = [words[n] for n in range(said_from, len(words)) if n not in passed]
+    named = projects_in(" ".join(after), projects)
+    if found and found[-1][0] is None and len(named) == 1:
+        # "Seven on atlas billing."
+        found[-1] = (named[0], found[-1][1])
+        after = _without(after, called)
+    rest += after
+    keys = ((key or here, value) for key, value in found)
+    return Numbered(
+        references=tuple(
+            dict.fromkeys(f"{key}-{value}" for key, value in keys if key is not None and value)
+        ),
+        numbers=frozenset(value for _, value in found),
+        rest=" ".join(word for word in rest if word not in _FILLER),
+        loosely=" ".join(loosely),
+        one=one,
+    )
+
+
+def _is_a_number(words: Sequence[str], at: int, called: Mapping[str, str]) -> bool:
+    """Whether the "one" there is the number: "card one", and not "the pager one"."""
+    if at == 0:
+        return set(_without(list(words[1:]), called)) <= {"please", "on", "in"}
+    return words[at - 1] in _KINDS or _named_at_the_end(words[:at], called) is not None
+
+
+def _named_at_the_end(words: Sequence[str], called: Mapping[str, str]) -> tuple[str, int] | None:
+    """The project the last of ``words`` name outright, and how many of them do."""
+    for taking in range(min(4, len(words)), 0, -1):
+        tail = words[-taking:]
+        for said in ("".join(tail), "".join(_SPELLED.get(word, word) for word in tail)):
+            if said in called:
+                return called[said], taking
+    return None
+
+
+def _project_before(
+    words: list[str], called: Mapping[str, str], here: str | None
+) -> tuple[str | None, list[str], list[str]]:
+    """The project the words before a number name, the words that are not part of
+    that, and those that were only close to it."""
+    while words:
+        if (named := _named_at_the_end(words, called)) is not None:
+            return named[0], words[: -named[1]], []
+        if words[-1] not in _FILLER:
+            break
+        words = words[:-1]
+    left = [word for word in words if word not in _FILLER]
+    said = "".join(left)
+    # The board they are on first: it is the likelier of two that sound alike.
+    for name, key in sorted(called.items(), key=lambda entry: entry[1] != here):
+        if len(said) >= _PART and (
+            name.startswith(said)
+            or name.endswith(said)
+            or SequenceMatcher(None, said, name).ratio() >= 0.8
+        ):
+            return key, [], left
+    return None, left, []
+
+
+def _without(words: list[str], called: Mapping[str, str]) -> list[str]:
+    """``words`` with the project they name taken out."""
+    for end in range(len(words), 0, -1):
+        if (named := _named_at_the_end(words[:end], called)) is not None:
+            return words[: end - named[1]] + words[end:]
+    return words
+
+
+def spoken_references(text: str, projects: Mapping[str, str], here: str | None) -> list[str]:
+    """The cards the numbers in ``text`` may name, none of them checked."""
+    return list(by_number(_WRITTEN.sub(" ", text), projects, here).references)
+
+
+def numbers_in(text: str) -> set[int]:
+    words, found, at = words_of(text), set(), 0
+    while at < len(words):
+        number = _number_at(words, at)
+        if number is not None:
+            found.add(number[0])
+        at = number[1] if number else at + 1
+    return found
 
 
 def projects_in(text: str, projects: Mapping[str, str]) -> list[str]:
@@ -250,7 +379,7 @@ def day_named(text: str, today: date) -> date | None:
 def _alike(said: str, title: str) -> float:
     """How well a title answers to what was said, from 0 to 1."""
     if compact(said) == compact(title):
-        return 2.0  # said in full, so nothing else is as likely
+        return IN_FULL  # so nothing else is as likely
     wanted = [word for word in words_of(said) if word not in _FILLER]
     if not wanted:
         return 0.0
@@ -259,15 +388,23 @@ def _alike(said: str, title: str) -> float:
     if len(squeezed) >= 3 and not squeezed.isdigit() and squeezed in compact(title):
         return 1.0
     has = words_of(title)
-    return sum(max((_same(word, other) for other in has), default=0.0) for word in wanted) / len(
-        wanted
-    )
+    alike = [max((_same(word, other) for other in has), default=0.0) for word in wanted]
+    score = sum(alike) / len(alike)
+    # A number in common does not make up for words that are not.
+    named = [
+        near
+        for word, near in zip(wanted, alike, strict=True)
+        if not word.isdigit() and word not in _NUMBER_WORDS
+    ]
+    return min(score, sum(named) / len(named)) if named else score
 
 
 def _same(word: str, other: str) -> float:
+    word, other = (str(_UNITS.get(each, each)) for each in (word, other))
     if word == other:
         return 1.0
-    if word.isdigit() or other.isdigit():
+    # Of a few letters, one that differs makes another word: "two" and "to".
+    if word.isdigit() or other.isdigit() or min(len(word), len(other)) < 4:
         return 0.0
     # Squared, so that a few letters in common do not add up to a word.
     return SequenceMatcher(None, word, other).ratio() ** 2

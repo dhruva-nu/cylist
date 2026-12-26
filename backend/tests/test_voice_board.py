@@ -9,6 +9,7 @@ hand (see the spec's acceptance criteria).
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -315,6 +316,75 @@ class TestWhatThisMeans:
             await voice.ask("What's blocked?", [Call("list_blocked")], ["Which project?"])
             assert all("Secret" not in result for result in worker.model.results)
             assert all(result.startswith("NOT DONE") for result in worker.model.results)
+
+
+class TestWhichCard:
+    """A change will be made to the card this picks, so it asks sooner than guess."""
+
+    @pytest.mark.parametrize(
+        ("said", "opened"),
+        [
+            ("one", "CYL-1"),
+            ("card one please", "CYL-1"),
+            ("cylist one", "CYL-1"),
+            ("see why list one", "CYL-1"),
+            ("list two", "CYL-2"),
+            ("the card number two", "CYL-2"),
+            ("CYL-2", "CYL-2"),
+            ("home lab one", "HWL-1"),
+            ("one on home lab", "HWL-1"),
+            # Its title, whatever number it might be heard as as well.
+            ("the rota one", "CYL-3"),
+            ("the scrape one", "CYL-1"),
+            ("two the index rebuild", "CYL-2"),
+            ("the phase two card", "CYL-6"),
+            ("phase one", "CYL-5"),
+            ("the gpt-4 card", "CYL-7"),
+            ("the 404 card", "CYL-8"),
+        ],
+    )
+    async def test_is_clear(self, board: Board, worker: OnBoard, said: str, opened: str) -> None:
+        await self.numbered(board)
+        async with worker.on(board.me) as voice:
+            await voice.ask(f"Open {said}", [Call("open_card", {"card": said})])
+            assert [told["ref"] for told in voice.told("open")] == [opened]
+
+    @pytest.mark.parametrize(
+        ("said", "between"),
+        [
+            ("the deployment one", []),
+            ("the one", []),
+            ("the two cards", []),
+            ("one of my cards", []),
+            ("the billing one", []),
+            ("firewall one", []),
+            ("the one about firmware updates", []),
+            ("OPS-99", []),
+            # One thing by its title and another by its number.
+            ("the two pagers card", ["C Y L 3", "C Y L 4", "C Y L 2"]),
+            ("two the scrape interval", ["C Y L 1", "C Y L 2"]),
+            ("the phase three card", ["C Y L 5", "C Y L 6", "C Y L 3"]),
+            # A number, with words that no title answers to.
+            ("the payroll two", ["C Y L 2"]),
+            ("OPS-2", ["C Y L 2"]),
+            ("one or two", ["C Y L 2"]),
+            ("card one and card two", ["C Y L 1", "C Y L 2"]),
+            ("CYL-1 or CYL-2", ["C Y L 1", "C Y L 2"]),
+        ],
+    )
+    async def test_is_asked(
+        self, board: Board, worker: OnBoard, said: str, between: list[str]
+    ) -> None:
+        await self.numbered(board)
+        async with worker.on(board.me) as voice:
+            answer = await voice.ask(f"Open {said}", [Call("open_card", {"card": said})])
+            assert voice.told("open") == []
+            assert answer.endswith("?")
+            assert re.findall(r"C Y L \d+", answer) == between
+
+    async def numbered(self, board: Board) -> None:
+        for title in ("Phase 1 kickoff", "Phase 2 rollout", "Move to GPT-4", "Fix the 404 page"):
+            await board.card(title)
 
 
 async def _leave(database: Database, key: str) -> None:
