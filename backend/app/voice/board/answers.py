@@ -267,7 +267,11 @@ def card(detail: CardDetail) -> Answer:
     lines = [
         f"{about.reference} '{about.title}' is a {about.priority.upper()} {about.type} in "
         f"{about.column}, assigned to {about.assignee}. "
-        + ("It is done." if about.finished else f"It is {_status(about, today)}.")
+        + (
+            "It is done."
+            if about.finished and about.status is not TaskStatus.CANCELLED
+            else f"It is {_status(about, today)}."
+        )
     ]
     subjects = [card_subject(about.reference, about.title)]
     if about.goal:
