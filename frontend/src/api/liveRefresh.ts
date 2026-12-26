@@ -37,6 +37,7 @@ const KEYS: Record<string, (projectKey: string) => QueryKey[]> = {
     queryKeys.permissions(p),
   ],
   person: (p) => [queryKeys.people, queryKeys.members(p), queryKeys.tasks(p)],
+  meeting: (p) => [queryKeys.meetings(p), queryKeys.allMeetings],
   hook: () => [...affects.hooks],
   doc: () => [...affects.docs],
   doc_topic: () => [...affects.docs],
@@ -51,8 +52,8 @@ const KEYS: Record<string, (projectKey: string) => QueryKey[]> = {
  * Every query a `board.changed` with this hint makes stale, for `projectKey`.
  *
  * A hint of `null` is "something changed and nobody says what", which is also
- * what a resync after a dropped socket is: the cards, the columns and the goals,
- * the three that a missed change most often leaves wrong. A kind of thing this
+ * what a resync after a dropped socket is: the cards, the columns, the goals
+ * and the meetings, which a missed change most often leaves wrong. A kind of thing this
  * does not know is refreshed as a card would be, which is what every change
  * used to be.
  */
@@ -61,7 +62,13 @@ export function keysToRefresh(
   changed: readonly ChangedRef[] | null,
 ): QueryKey[] {
   if (changed === null) {
-    return [...cardKeys(projectKey), queryKeys.board(projectKey), queryKeys.goals(projectKey)]
+    return [
+      ...cardKeys(projectKey),
+      queryKeys.board(projectKey),
+      queryKeys.goals(projectKey),
+      queryKeys.meetings(projectKey),
+      queryKeys.allMeetings,
+    ]
   }
   const keys: QueryKey[] = []
   for (const ref of changed) {

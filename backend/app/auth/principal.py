@@ -2,11 +2,44 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal, Self
 from uuid import UUID
 
-from app.auth.scopes import Scope
+from app.auth.scopes import Scope, parse_scopes
 from app.models.activity import Channel
+from app.models.api_token import ApiToken, TokenKind
+
+
+@dataclass(frozen=True, slots=True)
+class Via:
+    """How somebody made a change, when it was not by pressing something.
+
+    A person who says "yes" to a voice question, or is in a meeting Cylist is
+    listening to, changes a card as themselves: the trail names them and checks
+    are made against their role. What the trail also has to say is that nobody
+    typed it, so a reader who is surprised by it knows where to look.
+    """
+
+    kind: Literal["voice", "meeting"]
+    meeting_id: UUID | None = None
+    title: str | None = None
+    """The meeting's name as it was at the time, for the sentence."""
+
+    def recorded(self) -> dict[str, str]:
+        """As the activity trail keeps it, under ``via`` in the payload."""
+        if self.kind == "voice":
+            return {"kind": self.kind}
+        return {"kind": self.kind, "meeting_id": str(self.meeting_id), "title": self.title or ""}
+
+
+BY_VOICE = Via(kind="voice")
+"""Said to the board rather than pressed on it."""
+
+
+def in_meeting(meeting_id: UUID, title: str) -> Via:
+    """Something a meeting did, or that somebody did to what a meeting did."""
+    return Via(kind="meeting", meeting_id=meeting_id, title=title)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,9 +81,39 @@ class Principal:
     scopes: frozenset[Scope]
     channel: Channel
 
+    via: Via | None = None
+    """Set where a change is made by voice or by a meeting — see :class:`Via`.
+    It says how, never who, and grants nothing."""
+
+    def by_way_of(self, via: Via) -> Self:
+        """The same caller, with everything they do from here on recorded as ``via``."""
+        return replace(self, via=via)
+
     def has(self, scope: Scope) -> bool:
         return scope in self.scopes
 
     def missing(self, required: frozenset[Scope]) -> frozenset[Scope]:
         """Return the required scopes this principal does not hold."""
         return required - self.scopes
+
+
+def principal_of(token: ApiToken, channel: Channel) -> Principal:
+    """The caller a usable credential stands for. Whether it *is* usable is the
+    caller's to have checked.
+
+    ``channel`` is the door an API token came through; a session is always the
+    web app's.
+    """
+    is_session = token.kind is TokenKind.SESSION
+    return Principal(
+        token_id=token.id,
+        person_id=token.person_id,
+        # The person's own name, when there is one, because this is what the
+        # audit trail is stamped with and "Aditi K" is what a feed should say
+        # rather than "Web session". A token minted for an agent keeps its own
+        # label — "board bot" is the useful half of "Aditi K's board bot", and
+        # the person is on the row beside it either way.
+        label=token.person.name if is_session and token.person is not None else token.name,
+        scopes=parse_scopes(token.scopes),
+        channel=Channel.WEB if is_session else channel,
+    )

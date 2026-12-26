@@ -23,7 +23,7 @@
  */
 
 import { closestCenter, DndContext, DragOverlay } from '@dnd-kit/core'
-import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useLocation, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Board, BoardColumn, Goal, Person, Task, Template } from '../api/client'
 import { useIdentity, useLoadMoreCards, type ColumnCards } from '../api/queries'
@@ -33,7 +33,7 @@ import { TemplateDialog } from '../components/TemplateDialog'
 import { EmptyState, ErrorNotice, useAnnouncer } from '../components/ui'
 import { readStored, writeStored } from '../storage'
 import { anyAgentCounted } from './agentState'
-import { hidesHold } from './boardHiding'
+import { hidesHold, type StatusChoice } from './boardHiding'
 import { BoardDial, type DialBoard } from './board/BoardDial'
 import { BoardGrid, type SharedColumnProps } from './board/BoardGrid'
 import {
@@ -65,7 +65,12 @@ import { usePermissions } from './usePermissions'
 
 export function ProjectBoard() {
   const { projectKey } = useParams({ from: '/p/$projectKey/board' })
-  const { q: initialQuery = '', who, board: boardKey } = useSearch({ from: '/p/$projectKey/board' })
+  const {
+    q: initialQuery = '',
+    who,
+    board: boardKey,
+    status = 'all',
+  } = useSearch({ from: '/p/$projectKey/board' })
   const { board, tasks, members, templates, goals, live } = useBoardData(projectKey)
   // Already in hand: the sign-in gate does not draw a page until it is.
   const identity = useIdentity()
@@ -88,6 +93,7 @@ export function ProjectBoard() {
       initialQuery={initialQuery}
       who={who}
       boardKey={boardKey}
+      status={status}
       meId={identity.data?.person?.id ?? null}
       board={board.data}
       tasks={tasks.data.tasks}
@@ -120,6 +126,7 @@ function LoadedBoard({
   initialQuery,
   who,
   boardKey,
+  status,
   meId,
   board,
   tasks,
@@ -140,6 +147,8 @@ function LoadedBoard({
   who: string | undefined
   /** `?board=`, which template's board — see `board/boards.ts`. */
   boardKey: string | undefined
+  /** `?status=`, the only cards to show. */
+  status: StatusChoice
   /** The person signed in, where the session is one. */
   meId: string | null
   board: Board
@@ -177,12 +186,19 @@ function LoadedBoard({
    * dropdowns, for whoever would rather point than type, and the agent chips
    * (CYLIST-90) are every card, the ones that need you, or the busy ones.
    */
-  const [chosen, setChosen] = useState<Omit<ChosenFilters, 'people'>>(() => ({
+  const [chosen, setChosen] = useState<Omit<ChosenFilters, 'people' | 'status'>>(() => ({
     search: initialQuery,
     goal: 'all',
-    status: 'all',
     agent: 'all',
   }))
+  // Voice opens a board to show what it is talking about, and a search left
+  // from before would hide it. Settled during render, like the agent chip below.
+  const openedByVoice = useLocation({ select: ({ state }) => state.openedByVoice })
+  const [cleared, setCleared] = useState(openedByVoice)
+  if (openedByVoice !== undefined && openedByVoice !== cleared) {
+    setCleared(openedByVoice)
+    setChosen({ search: '', goal: 'all', agent: 'all' })
+  }
   /**
    * Whose cards (CYLIST-99), which unlike the rest lives in the URL rather
    * than in this component: it is the one filter a board is opened onto, so a
@@ -192,19 +208,31 @@ function LoadedBoard({
    * Each pick is remembered too (CYLIST-110), and a board opened with no
    * `?who=` opens on it. Only a pick made here is: a shared link shows its
    * people without changing what your own visits open on.
+   *
+   * The status is in the URL beside it, because voice answers "what's blocked?"
+   * by opening the board on just those cards. It is not remembered: a board
+   * that opened on nothing but blocked cards would look like an empty one.
    */
   const navigate = useNavigate({ from: '/p/$projectKey/board' })
   const remembered = readStored(rememberedPeopleKey(projectKey))
   const filters: ChosenFilters = {
     ...chosen,
+    status,
     people: peopleFromSearch(who, meId, members, remembered),
   }
   function setFilters(changes: Partial<ChosenFilters>) {
-    const { people, ...rest } = changes
+    const { people, status, ...rest } = changes
     if (people !== undefined) {
       writeStored(rememberedPeopleKey(projectKey), searchFromPeople(people))
       void navigate({
         search: (current) => ({ ...current, who: searchFromPeople(people) }),
+        replace: true,
+      })
+    }
+    if (status !== undefined) {
+      void navigate({
+        search: ({ status: _, ...current }) =>
+          status === 'all' ? current : { ...current, status },
         replace: true,
       })
     }

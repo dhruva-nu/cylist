@@ -5,33 +5,29 @@
  * scroll.
  *
  * Dialogs nest. A card opened from the day report is one over the other, and
- * only the innermost of them answers the keyboard — see `stack` below.
+ * only the innermost of them answers the keyboard. Each one listens on the
+ * document rather than on its own panel, because a focus trap has to see the
+ * Tab that would take focus out of it — and a listener on the document is a
+ * listener every other open dialog also has. Left alone, Escape closed the
+ * whole stack at once, and the outer trap kept hauling Tab back out of the
+ * inner dialog it knows nothing about. So a dialog acts on a key only while it
+ * is the last one on the stack: see `modalStack`.
+ *
+ * The voice controls, where they are drawn, are one more stop on that cycle:
+ * see `modalCompanion`.
  *
  * It is drawn in the overlay beside the app rather than inside it, so that the
  * app can be made `inert` while any dialog is open — see `modalInert`.
  */
 
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
+import { modalCompanion, useModalCompanion } from './modalCompanion'
 import { SCRIM_ATTRIBUTE, syncInert } from './modalInert'
+import { DialogContext, RaisedContext, enterStack, innermostDialog, raise } from './modalStack'
 import { Overlay } from './Overlay'
+import { voiceTarget } from '../voice/targets'
 import { Button } from './ui'
 import styles from './Modal.module.css'
-
-/**
- * Every dialog currently open, innermost last.
- *
- * Each one listens on the document rather than on its own panel, because a
- * focus trap has to see the Tab that would take focus out of it — and a
- * listener on the document is a listener every other open dialog also has.
- * Left alone, Escape closed the whole stack at once, and the outer trap kept
- * hauling Tab back out of the inner dialog it knows nothing about. So a
- * dialog acts on a key only while it is the last one on this list.
- *
- * Membership is kept by an effect with no dependencies, so a dialog holds its
- * place across its parent's re-renders rather than being popped and pushed
- * back on top of whatever it had opened.
- */
-const stack: symbol[] = []
 
 const FOCUSABLE = [
   'a[href]',
@@ -50,6 +46,33 @@ function tabbableIn(panel: HTMLElement): HTMLElement[] {
   )
 }
 
+/**
+ * Where Tab goes when it would leave `active`'s part of the cycle, or null
+ * while it is still inside it and the browser can move it along.
+ *
+ * `parts` are the dialog and whatever stays usable beside it. They are not
+ * neighbours in the document, so each edge between them is crossed by hand.
+ */
+function nextAcross(
+  parts: readonly HTMLElement[],
+  active: Element | null,
+  back: boolean,
+): HTMLElement | null {
+  const cycle = parts
+    .map((part) => ({ part, stops: tabbableIn(part) }))
+    .filter(({ stops }) => stops.length > 0)
+  const at = cycle.findIndex(({ part }) => part.contains(active))
+  const here = cycle[at]
+  if (here === undefined) return (back ? cycle.at(-1)?.stops.at(-1) : cycle[0]?.stops[0]) ?? null
+
+  const edge = back ? here.stops[0] : here.stops.at(-1)
+  // A panel holding focus itself sits before its own first control.
+  if (active !== edge && !(back && active === here.part)) return null
+  return back
+    ? (cycle.at(at - 1)?.stops.at(-1) ?? null)
+    : (cycle[(at + 1) % cycle.length]?.stops[0] ?? null)
+}
+
 export function Modal({
   title,
   onClose,
@@ -58,6 +81,7 @@ export function Modal({
   headerActions,
   wide = false,
   widest = false,
+  target,
 }: {
   title: string
   onClose: () => void
@@ -78,11 +102,16 @@ export function Modal({
    * edges, for the same reason `wide` does.
    */
   widest?: boolean
+  /** What the voice calls what this is a dialog of, where it may point at it. */
+  target?: string | undefined
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const opener = useRef<Element | null>(null)
   const stackToken = useRef(Symbol('dialog'))
   const titleId = useId()
+  const raised = useContext(RaisedContext)
+  const raisedBefore = useRef(raised)
+  const accompanied = useModalCompanion() !== null
 
   /**
    * Opening and closing: the stack, the page's scroll, and where focus goes.
@@ -95,8 +124,10 @@ export function Modal({
    * its own effect for exactly that reason.
    */
   useEffect(() => {
-    const token = stackToken.current
-    stack.push(token)
+    // Held for as long as the dialog is up, so it keeps its place across its
+    // parent's re-renders rather than being popped and pushed back on top of
+    // whatever it had opened.
+    const leaveStack = enterStack(stackToken.current)
 
     opener.current = document.activeElement
     const { overflow } = document.body.style
@@ -112,17 +143,30 @@ export function Modal({
     syncInert()
 
     return () => {
-      const position = stack.lastIndexOf(token)
-      if (position !== -1) stack.splice(position, 1)
+      leaveStack()
       // An outer dialog set this to `hidden` before this one did, so what is
       // put back here is `hidden` too, and the page stays still until the last
       // dialog goes.
       document.body.style.overflow = overflow
       // Before focus goes back: the opener is on the page this just woke up.
       syncInert()
+      // Unless somebody is on the controls beside it, which are still there.
+      if (modalCompanion()?.contains(document.activeElement)) return
       if (opener.current instanceof HTMLElement) opener.current.focus()
     }
   }, [])
+
+  /** Back in front: last in the overlay as well as on the stack. */
+  useEffect(() => {
+    const dialog = panel.current
+    const scrim = dialog?.parentElement
+    if (raised === raisedBefore.current || !dialog || !scrim) return
+    raisedBefore.current = raised
+    scrim.parentElement?.append(scrim)
+    raise(stackToken.current)
+    syncInert()
+    ;(tabbableIn(dialog)[0] ?? dialog).focus()
+  }, [raised])
 
   useEffect(() => {
     const token = stackToken.current
@@ -132,7 +176,7 @@ export function Modal({
       // Only the innermost dialog answers. Anything further out is behind this
       // one and behind its scrim, and a key it acted on would be a key the
       // reader aimed at something else.
-      if (stack.at(-1) !== token) return
+      if (innermostDialog() !== token) return
 
       if (event.key === 'Escape') {
         onClose()
@@ -144,23 +188,21 @@ export function Modal({
       // rest of the page from assistive technology but does nothing for the
       // keyboard, so without this Tab walks out into a page the user cannot
       // see and cannot get back from.
-      const stops = tabbableIn(dialog)
-      const first = stops.at(0)
-      const last = stops.at(-1)
-      if (first === undefined || last === undefined) {
+      const companion = modalCompanion()
+      if (tabbableIn(dialog).length === 0 && companion === null) {
         event.preventDefault()
         dialog.focus()
         return
       }
 
-      const active = document.activeElement
-      if (event.shiftKey && (active === first || !dialog.contains(active))) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && (active === last || !dialog.contains(active))) {
-        event.preventDefault()
-        first.focus()
-      }
+      const next = nextAcross(
+        companion ? [dialog, companion] : [dialog],
+        document.activeElement,
+        event.shiftKey,
+      )
+      if (next === null) return
+      event.preventDefault()
+      next.focus()
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
@@ -180,8 +222,11 @@ export function Modal({
           className={[styles.modal, wide && styles.wide, widest && styles.widest]
             .filter(Boolean)
             .join(' ')}
+          {...voiceTarget(target)}
           role="dialog"
-          aria-modal="true"
+          // Not said while something beside the dialog is still in use: it would
+          // hide that from a screen reader. The page is `inert` either way.
+          aria-modal={accompanied ? undefined : 'true'}
           aria-labelledby={titleId}
           tabIndex={-1}
         >
@@ -194,8 +239,10 @@ export function Modal({
               </Button>
             </div>
           </div>
-          {children}
-          <div className={styles.footer}>{footer}</div>
+          <DialogContext.Provider value={stackToken.current}>
+            {children}
+            <div className={styles.footer}>{footer}</div>
+          </DialogContext.Provider>
         </div>
       </div>
     </Overlay>

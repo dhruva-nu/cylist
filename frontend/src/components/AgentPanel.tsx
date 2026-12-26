@@ -44,6 +44,7 @@ import { useViewerId } from '../routes/useViewerId'
 import { feedClock, feedLabel, isCodeLike } from './agentFeed'
 import { AgentPromptAnswer } from './AgentPromptAnswer'
 import { Button, ErrorNotice } from './ui'
+import { voiceTarget } from '../voice/targets'
 import styles from './AgentPanel.module.css'
 import { handlesOwnErrors } from '../api/mutationErrors'
 
@@ -118,7 +119,7 @@ function SessionBlock({
   const prompt = session.prompt
 
   return (
-    <div className={styles.session}>
+    <div className={styles.session} {...voiceTarget(`session:${taskRef}`, `session:${session.id}`)}>
       <div className={styles.sessionHead}>
         <div className={styles.who}>
           <span className={styles.name}>{session.client_name ?? session.actor_label}</span>

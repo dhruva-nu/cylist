@@ -20,6 +20,7 @@ function Glyph({
   size = 14,
   weight = 1.6,
   filled = false,
+  box = 16,
 }: {
   children: ReactNode
   /** Edge of the square box. 13 in a due chip, 14 on a card, 15 in a type tile. */
@@ -36,11 +37,13 @@ function Glyph({
    * it read as a fifth kind of outline instead of as the thing that is new.
    */
   filled?: boolean
+  /** Edge of the box the paths are drawn in. The voice glyphs are 24, like the rail's. */
+  box?: number
 }) {
   return (
     <svg
       className={styles.glyph}
-      viewBox="0 0 16 16"
+      viewBox={`0 0 ${box} ${box}`}
       width={size}
       height={size}
       fill={filled ? 'currentColor' : 'none'}
@@ -295,5 +298,25 @@ export function FolderIcon() {
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
     </svg>
+  )
+}
+
+/** Start talking. */
+export function MicIcon({ size = 19 }: { size?: number }) {
+  return (
+    <Glyph size={size} weight={1.8} box={24}>
+      <rect x="9" y="3" width="6" height="12" rx="3" />
+      <path d="M5 11a7 7 0 0 0 14 0" />
+      <path d="M12 18v3" />
+    </Glyph>
+  )
+}
+
+/** Stop: the square every recorder has. */
+export function StopIcon({ size = 14 }: { size?: number }) {
+  return (
+    <Glyph size={size} box={24} filled>
+      <rect x="4" y="4" width="16" height="16" rx="3" />
+    </Glyph>
   )
 }

@@ -235,6 +235,9 @@ def answer(
 FEED_CHANGED = "agent.feed"
 """The event type a new feed line is published as, and the doorbell it rings."""
 
+MEETING_CHANGED = "meeting.changed"
+"""The same, for anything new in a meeting."""
+
 
 CHANGED_MAX = 25
 """The most things a ``board.changed`` names before it stops naming them. A
@@ -290,6 +293,15 @@ def feed_changed(task_id: str) -> dict[str, object]:
     :mod:`app.realtime.hub`.
     """
     return {"type": FEED_CHANGED, "task_id": task_id, "at": now().isoformat()}
+
+
+def meeting_changed(meeting_id: str) -> dict[str, object]:
+    """The board socket's doorbell for one meeting: refetch it if it is open.
+
+    Which meeting, and never what was said in it: the words are read over HTTP,
+    where whoever asks is checked against the project again.
+    """
+    return {"type": MEETING_CHANGED, "meeting_id": meeting_id, "at": now().isoformat()}
 
 
 def error(code: str, message: str) -> dict[str, object]:

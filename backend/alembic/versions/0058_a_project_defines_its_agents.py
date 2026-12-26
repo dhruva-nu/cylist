@@ -4,8 +4,8 @@
 ``task.agent_id`` says which one a card is to be worked by; it is null on every
 card there is, and goes back to null when the agent is deleted.
 
-Revision ID: 0055
-Revises: 0054
+Revision ID: 0058
+Revises: 0057
 Created: 2026-12-26
 """
 
@@ -18,8 +18,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0055"
-down_revision: str | None = "0054"
+revision: str = "0058"
+down_revision: str | None = "0057"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

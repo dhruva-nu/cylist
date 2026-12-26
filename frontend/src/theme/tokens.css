@@ -67,6 +67,19 @@
   --agent-soft: #e9f1f0;
 
   /*
+   * The voice layer: what is live, and what the voice is looking at. A blue
+   * nothing else uses, so that neither can be taken for a link, a priority or
+   * an agent. `--voice` is for marks and `--voice-ring` for the outline: 4.6:1
+   * and 5.3:1 on paper, 5.6:1 and 8.4:1 in dark. The two glows are light
+   * rather than ink. They light the edge of the window in either theme, so
+   * they do not flip.
+   */
+  --voice: #4a7aa3;
+  --voice-ring: #3f6f98;
+  --voice-glow: #76a0c4;
+  --voice-glow-bright: #a6c1d9;
+
+  /*
    * How far a pull request on a card got. Two of the three are inks the card
    * already owns — the quiet grey it counts comments in, and the green that
    * means done — because a pull request nobody has looked at yet should read
@@ -197,6 +210,11 @@
    */
   --layer-raised: 5;
   --layer-dialog: 20;
+
+  /* Over a dialog, because the voice opens dialogs and has to be stoppable
+     from in front of one. The light goes under the controls it would tint. */
+  --layer-voice-glow: 24;
+  --layer-voice: 25;
   --layer-skip-link: 30;
   --layer-tooltip: 40;
 
@@ -227,6 +245,8 @@
   --dark-blocked-ink: #2a1412;
   --dark-agent: #86b5b2;
   --dark-agent-soft: #222b2b;
+  --dark-voice: #76a0c4;
+  --dark-voice-ring: #a6c1d9;
   --dark-pr-merged: #ab9cc9;
   --dark-scrim: rgb(0 0 0 / 55%);
   --dark-focus: #e2b84a;
@@ -277,6 +297,8 @@
     --blocked-ink: var(--dark-blocked-ink);
     --agent: var(--dark-agent);
     --agent-soft: var(--dark-agent-soft);
+    --voice: var(--dark-voice);
+    --voice-ring: var(--dark-voice-ring);
     --pr-merged: var(--dark-pr-merged);
     --priority-p0: var(--dark-priority-p0);
     --priority-p1: var(--dark-priority-p1);
@@ -316,6 +338,8 @@
   --blocked-ink: var(--dark-blocked-ink);
   --agent: var(--dark-agent);
   --agent-soft: var(--dark-agent-soft);
+  --voice: var(--dark-voice);
+  --voice-ring: var(--dark-voice-ring);
   --pr-merged: var(--dark-pr-merged);
   --priority-p0: var(--dark-priority-p0);
   --priority-p1: var(--dark-priority-p1);

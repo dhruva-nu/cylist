@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react'
 import type { FiledItem, Goal, Person } from '../../api/client'
 import { GoalProgressBar, GoalStatusPill, GoalTargetMark } from '../../components/GoalMarks'
 import { Avatar, Tagged, cardStyles } from '../../components/ui'
+import { voiceTarget } from '../../voice/targets'
 import styles from './ProjectGoals.module.css'
 
 /** A grid of goal cards — the open ones, or the settled ones under their heading. */
@@ -49,6 +50,7 @@ function GoalCard({
 
   return (
     <Link
+      {...voiceTarget(`goal:${goal.reference}`)}
       to="/p/$projectKey/goals/$goalRef"
       params={{ projectKey, goalRef: goal.reference }}
       className={`${cardStyles.card} ${cardStyles.clickable} ${styles.goal}`}

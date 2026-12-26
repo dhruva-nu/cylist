@@ -29,18 +29,27 @@ describe('keysToRefresh', () => {
     expect(keys).not.toContainEqual(queryKeys.tasks('ATL'))
   })
 
+  it('reads the meetings, and not the cards, when one is started, ended or deleted', () => {
+    expect(keysToRefresh('ATL', [{ entity_type: 'meeting', entity_id: 'm' }])).toEqual([
+      queryKeys.meetings('ATL'),
+      queryKeys.allMeetings,
+    ])
+  })
+
   it('names each key once however many changes ask for it', () => {
     const keys = keysToRefresh('ATL', [task, { ...task, entity_id: 'b' }, task])
 
     expect(keys).toHaveLength(new Set(keys.map((key) => JSON.stringify(key))).size)
   })
 
-  it('reads the cards, columns and goals when nobody says what changed', () => {
+  it('reads the cards, columns, goals and meetings when nobody says what changed', () => {
     const keys = keysToRefresh('ATL', null)
 
     expect(keys).toContainEqual(queryKeys.tasks('ATL'))
     expect(keys).toContainEqual(queryKeys.board('ATL'))
     expect(keys).toContainEqual(queryKeys.goals('ATL'))
+    expect(keys).toContainEqual(queryKeys.meetings('ATL'))
+    expect(keys).toContainEqual(queryKeys.allMeetings)
   })
 
   it('treats a kind of thing it does not know as a card, which is what every change used to be', () => {

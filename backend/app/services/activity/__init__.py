@@ -20,7 +20,7 @@ from app.services.activity.trail import (
     record,
     subscribe,
 )
-from app.services.activity.wording import describe, entry_of, excerpt, moved
+from app.services.activity.wording import describe, entry_of, excerpt, moved, with_provenance
 
 __all__ = [
     "Recorded",
@@ -34,4 +34,5 @@ __all__ = [
     "recent",
     "record",
     "subscribe",
+    "with_provenance",
 ]

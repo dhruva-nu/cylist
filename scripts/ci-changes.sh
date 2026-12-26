@@ -58,8 +58,8 @@ flag() { if changed "$@"; then echo true; else echo false; fi; }
 # The backend depends on the MCP server and the vendored jev packages by path
 # (backend/pyproject.toml), so a change to either is a backend change too. The
 # backend job also checks android/api/openapi.json against the API, so an edit
-# to that file reruns it.
-backend=$(flag backend/ mcp/ vendor/ android/api/openapi.json)
+# to that file reruns it. Its tests run the two deploy scripts that handle keys.
+backend=$(flag backend/ mcp/ vendor/ android/api/openapi.json deploy/k3s/deploy.sh deploy/k3s/secrets.sh)
 cli=$(flag cli/)
 mcp=$(flag mcp/)
 installers=$(flag scripts/install.sh scripts/install.ps1)

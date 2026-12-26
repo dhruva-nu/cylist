@@ -367,6 +367,32 @@
   overflow: visible;
 }
 
+/* Room for the ring round a card the voice is looking at, which stands five
+   pixels outside it: see `voice/highlight.css`. A stack scrolls, and so clips,
+   closer in than that. Only while there is one, so that at any other time the
+   board is laid out as if there were no such thing, and always by as much more
+   padding as margin less, so that no card moves. The column itself clips only
+   for the sake of a fold, and can let go of it meanwhile. */
+.column:not(.collapsed):has([data-voice-looking]) {
+  overflow: visible;
+}
+
+.cards:has([data-voice-looking]) {
+  margin: -2px -4px 0;
+  padding: 6px 6px 12px;
+}
+
+/* A section keeps its clip, which rounds the corners of its heading, and grows
+   round the card instead, into the space the sections are padded with. */
+.section:has([data-voice-looking]) {
+  margin-inline: -4px;
+}
+
+.section .cards:has([data-voice-looking]) {
+  margin: 0;
+  padding: 4px 6px 12px;
+}
+
 .addTask {
   padding: 8px 6px 14px;
   border: 0;

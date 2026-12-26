@@ -36,6 +36,11 @@
     "task_id": "4f1c2a9e-0000-7000-8000-000000000001",
     "at": "2026-10-22T10:00:00+00:00"
   },
+  "meeting changed": {
+    "type": "meeting.changed",
+    "meeting_id": "4f1c2a9e-0000-7000-8000-000000000001",
+    "at": "2026-10-22T10:00:00+00:00"
+  },
   "error": {
     "type": "error",
     "code": "not_found",

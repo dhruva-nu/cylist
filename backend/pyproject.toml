@@ -54,6 +54,11 @@ dependencies = [
     "opentelemetry-instrumentation-fastapi>=0.65b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.65b0",
     "opentelemetry-instrumentation-httpx>=0.65b0",
+    # The voice worker's half of a call with Voqalize; only app/voice imports it.
+    # Pinned exactly: before 1.0 a minor release may change what a brain is
+    # handed, and nothing but a live call would notice. The extra is the Gemini
+    # client it streams the language model through.
+    "voqalize-agent-sdk[gemini]==0.18.0",
 ]
 
 [tool.uv.sources]
