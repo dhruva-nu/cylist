@@ -1,8 +1,9 @@
 """The changes to a card that can be made from more than one place.
 
 The board's own routes make all of them. Ticking a linked to-do on a day's plan
-finishes a sub-task, ticks a box or moves a stage as well, and a meeting being
-listened to creates cards, comments on them, and undoes both. Each is written
+finishes a sub-task, ticks a box or moves a stage as well, a meeting being
+listened to creates cards, comments on them, and undoes both, and board voice
+moves them. Each is written
 here once, change and history line together, so the paths cannot drift: whichever
 way it was asked for, the card is changed exactly as the board would change it,
 and recorded the same way.
@@ -28,6 +29,7 @@ from app.services.commands.tasks import (
     ChecklistItemUpdate,
     CommentCreate,
     TaskCreate,
+    TaskMove,
     TaskStatusChange,
     TaskUpdate,
 )
@@ -64,6 +66,32 @@ async def change_status(
         {**entry.meta, "changes": [status_change]},
     )
     return updated
+
+
+async def move(
+    session: AsyncSession, principal: Principal, task: Task, body: TaskMove
+) -> tuple[Task, list[tasks.FieldChange]]:
+    """Put a card in a column, and say where it came from on its history.
+
+    Also returns what changed about it, as its history now has it.
+    """
+    # Taken before the move, which changes it in place. The changes below name
+    # the column the card left; a hook filtering on it needs its id.
+    from_column_id = task.column_id
+    moved, changes = await tasks.move(session, task, body)
+    await record_on_card(
+        session,
+        principal,
+        Verb.TASK_MOVED,
+        moved,
+        {
+            "column_id": str(moved.column_id),
+            "from_column_id": str(from_column_id) if from_column_id else None,
+            "position": moved.position,
+            "changes": changes,
+        },
+    )
+    return moved, changes
 
 
 async def delete(session: AsyncSession, principal: Principal, task: Task) -> None:

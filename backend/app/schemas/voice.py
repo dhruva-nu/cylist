@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
@@ -58,5 +59,24 @@ class VoiceSessionStarted(Schema):
             "What Voqalize answered, to hand to its browser client as it is: "
             "`webrtc_request_params`, `ice_config` and its own `session_id`. Holds a "
             "short-lived token for this session alone; do not store or log it."
+        )
+    )
+
+
+class VoiceChangeOutcome(StrEnum):
+    CONFIRMED = "confirmed"
+    CANCELLED = "cancelled"
+    STALE = "stale"
+
+
+class VoiceChangeDecided(Schema):
+    """How a change that was read back ended, which need not be how it was asked to."""
+
+    id: UUID
+    outcome: VoiceChangeOutcome = Field(
+        description=(
+            "`confirmed`: it was made. `cancelled`: it was dropped, and nothing was written. "
+            "`stale`: what was read back had stopped being true, and nothing was written; "
+            "the voice asks again if there is still something to ask."
         )
     )

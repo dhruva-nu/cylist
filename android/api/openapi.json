@@ -9668,6 +9668,99 @@
         }
       }
     },
+    "/api/v1/voice/proposals/{proposal_id}/confirm": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Say yes to a change",
+        "description": "Make the change board voice read back, as the button beside it does.\n\nMade once, however many times and in however many ways it is said yes to. The\nanswer is how it ended: one already said yes or no to aloud answers with that.\nA refusal is final, and the change is over; after a 5xx it may still be waiting.",
+        "operationId": "confirm_change_api_v1_voice_proposals__proposal_id__confirm_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceChangeDecided"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not make this change any more. It is dropped."
+          },
+          "404": {
+            "description": "No such change of yours, or what it was about is gone."
+          },
+          "409": {
+            "description": "Refused as making it by hand would be. It is dropped."
+          },
+          "422": {
+            "description": "Refused as making it by hand would be. It is dropped."
+          }
+        }
+      }
+    },
+    "/api/v1/voice/proposals/{proposal_id}/cancel": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Say no to a change",
+        "description": "Drop the change board voice read back.\n\nAnswers `confirmed` when a yes got there first: the change was made, and this\ndid not undo it.",
+        "operationId": "cancel_change_api_v1_voice_proposals__proposal_id__cancel_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceChangeDecided"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such change of yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -20824,6 +20917,35 @@
         "type": "object",
         "title": "VaultTreeUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "VoiceChangeDecided": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/VoiceChangeOutcome",
+            "description": "`confirmed`: it was made. `cancelled`: it was dropped, and nothing was written. `stale`: what was read back had stopped being true, and nothing was written; the voice asks again if there is still something to ask."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "title": "VoiceChangeDecided",
+        "description": "How a change that was read back ended, which need not be how it was asked to."
+      },
+      "VoiceChangeOutcome": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "cancelled",
+          "stale"
+        ],
+        "title": "VoiceChangeOutcome"
       },
       "VoiceKind": {
         "type": "string",

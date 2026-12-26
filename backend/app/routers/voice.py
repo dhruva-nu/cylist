@@ -1,4 +1,5 @@
-"""Voice sessions: whether there is voice here, and starting and ending it.
+"""Voice: whether there is any here, its sessions, and the change one is waiting
+to be told yes or no to.
 
 The browser starts one here, connects to Voqalize with what it is given, and
 talks to the voice worker from then on; nothing said passes through this app.
@@ -17,16 +18,18 @@ from app.auth.dependencies import require
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
 from app.db import Database, SessionDependency, database_of
-from app.models.voice import VoiceKind
+from app.models.voice import VoiceDecider, VoiceKind
 from app.schemas.common import Acknowledged
 from app.schemas.voice import (
     BoardVoiceStart,
     LiveMeeting,
     LiveVoiceSession,
+    VoiceChangeDecided,
+    VoiceChangeOutcome,
     VoiceSessionStarted,
     VoiceStatus,
 )
-from app.services.voice import sessions
+from app.services.voice import changes, proposals, sessions
 from app.services.voice.gateway import Voqalize
 
 router = APIRouter(prefix="/voice", tags=["voice"])
@@ -103,6 +106,65 @@ async def end_voice(
     is dropped. Ending a session that is already over is not an error."""
     await sessions.end(session, principal, voice_session_id)
     return Acknowledged()
+
+
+@router.post(
+    "/proposals/{proposal_id}/confirm",
+    response_model=VoiceChangeDecided,
+    summary="Say yes to a change",
+    responses={
+        403: {"description": "The caller may not make this change any more. It is dropped."},
+        404: {"description": "No such change of yours, or what it was about is gone."},
+        409: {"description": "Refused as making it by hand would be. It is dropped."},
+        422: {"description": "Refused as making it by hand would be. It is dropped."},
+    },
+)
+async def confirm_change(
+    proposal_id: UUID,
+    principal: Principal = Depends(require(Scope.WRITE)),
+    session: AsyncSession = SessionDependency,
+    database: Database = Depends(database_of),
+) -> VoiceChangeDecided:
+    """Make the change board voice read back, as the button beside it does.
+
+    Made once, however many times and in however many ways it is said yes to. The
+    answer is how it ended: one already said yes or no to aloud answers with that.
+    A refusal is final, and the change is over; after a 5xx it may still be waiting.
+    """
+    decision = await proposals.confirm_with_button(
+        session, principal, proposal_id, apply=changes.apply
+    )
+    if decision.refusal is not None:
+        # Kept, though the request fails: that the change is over is what stops
+        # the same yes from being tried again.
+        await database.release(session)
+        raise decision.refusal
+    return _decided(proposal_id, decision)
+
+
+@router.post(
+    "/proposals/{proposal_id}/cancel",
+    response_model=VoiceChangeDecided,
+    summary="Say no to a change",
+    responses={404: {"description": "No such change of yours."}},
+)
+async def cancel_change(
+    proposal_id: UUID,
+    principal: Principal = Depends(require(Scope.WRITE)),
+    session: AsyncSession = SessionDependency,
+) -> VoiceChangeDecided:
+    """Drop the change board voice read back.
+
+    Answers `confirmed` when a yes got there first: the change was made, and this
+    did not undo it.
+    """
+    return _decided(
+        proposal_id, await proposals.cancel(session, principal, proposal_id, VoiceDecider.BUTTON)
+    )
+
+
+def _decided(proposal_id: UUID, decision: proposals.Decision) -> VoiceChangeDecided:
+    return VoiceChangeDecided(id=proposal_id, outcome=VoiceChangeOutcome(decision.status.value))
 
 
 def _live(live: sessions.Live) -> LiveVoiceSession:

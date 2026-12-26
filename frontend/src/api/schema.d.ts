@@ -3418,6 +3418,53 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voice/proposals/{proposal_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say yes to a change
+         * @description Make the change board voice read back, as the button beside it does.
+         *
+         *     Made once, however many times and in however many ways it is said yes to. The
+         *     answer is how it ended: one already said yes or no to aloud answers with that.
+         *     A refusal is final, and the change is over; after a 5xx it may still be waiting.
+         */
+        post: operations["confirm_change_api_v1_voice_proposals__proposal_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/proposals/{proposal_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say no to a change
+         * @description Drop the change board voice read back.
+         *
+         *     Answers `confirmed` when a yes got there first: the change was made, and this
+         *     did not undo it.
+         */
+        post: operations["cancel_change_api_v1_voice_proposals__proposal_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -8807,6 +8854,24 @@ export interface components {
             position?: number | null;
             default_sensitivity?: components["schemas"]["Sensitivity"] | null;
         };
+        /**
+         * VoiceChangeDecided
+         * @description How a change that was read back ended, which need not be how it was asked to.
+         */
+        VoiceChangeDecided: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description `confirmed`: it was made. `cancelled`: it was dropped, and nothing was written. `stale`: what was read back had stopped being true, and nothing was written; the voice asks again if there is still something to ask. */
+            outcome: components["schemas"]["VoiceChangeOutcome"];
+        };
+        /**
+         * VoiceChangeOutcome
+         * @enum {string}
+         */
+        VoiceChangeOutcome: "confirmed" | "cancelled" | "stale";
         /**
          * VoiceKind
          * @description What the session is for, which decides which brain answers it.
@@ -15299,6 +15364,94 @@ export interface operations {
                 };
             };
             /** @description No such session of yours. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_change_api_v1_voice_proposals__proposal_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceChangeDecided"];
+                };
+            };
+            /** @description The caller may not make this change any more. It is dropped. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such change of yours, or what it was about is gone. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused as making it by hand would be. It is dropped. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused as making it by hand would be. It is dropped. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_change_api_v1_voice_proposals__proposal_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceChangeDecided"];
+                };
+            };
+            /** @description No such change of yours. */
             404: {
                 headers: {
                     [name: string]: unknown;
