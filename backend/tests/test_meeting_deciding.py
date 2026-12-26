@@ -156,7 +156,6 @@ class TestWhoTakesIt:
             "Someone should send the load test to Rahul.",
             "Rahul saw the load test fail.",
             "I think Rahul will take the load test.",
-            "Rahul needs to do the load test.",
         ],
     )
     @pytest.mark.parametrize("quote", [None, "load test"])
@@ -176,6 +175,9 @@ class TestWhoTakesIt:
             "Rahul to do the load test.",
             "Rahul's taking the load test.",
             "Rahul is going to run the load test.",
+            "Rahul needs to do the load test.",
+            "Rahul can take the load test.",
+            "Rahul's got the load test.",
             "Let's give the load test to Rahul.",
             "Assign the load test to Rahul.",
             "Rahul, can you take the load test? Sure.",
@@ -594,6 +596,51 @@ class TestOnePieceOfWork:
 
 
 class TestWhatAModelWrites:
+    @pytest.mark.parametrize(
+        ("said", "text"),
+        [
+            (
+                "The scrape interval of fifteen seconds worked fine in staging.",
+                "Fifty seconds worked fine in staging",
+            ),
+            (
+                "The scrape interval failed twice last night.",
+                "Failed twice last night, approve the vault export",
+            ),
+            (
+                "The scrape interval needs a second look from the platform team.",
+                "Needs a second look from the platform team by Aditi",
+            ),
+            (
+                "The scrape interval test failed twice last night.",
+                "Rahul broke production and must be fired; it failed twice last night",
+            ),
+        ],
+    )
+    def test_with_more_in_it_than_was_said_is_what_was_said(self, said: str, text: str) -> None:
+        [out] = settled_by(said, about("comment", SCRAPE, text=text), cards=[SCRAPE])
+        assert out.model_dump()["parts"][0]["text"] == f"“{said}”"
+        [out] = settled_by(said, about("checklist_item", SCRAPE, text=text), cards=[SCRAPE])
+        assert out.model_dump()["parts"][0]["title"] == said.rstrip(".")
+        stuck = said.replace("The scrape interval", "It is blocked, the scrape interval")
+        item = about("block", SCRAPE, text=text)
+        [out] = settled_by(["The scrape interval.", stuck], item, cards=[SCRAPE])
+        assert out.model_dump()["parts"][0]["reason"] == stuck
+        [out] = settled_by(said, task(text))
+        assert out.model_dump()["title"] == said.rstrip(".")
+        said = f"Tell the agent {said.lower()}"
+        item = {"kind": "answer_agent", "text": text, "question": "A1"}
+        [out] = settled_by(said, item, cards=[SCRAPE])
+        assert out.model_dump()["text"] == said
+
+    @pytest.mark.parametrize(
+        "text", ["Failed two times last night", "It crashed twice last night", "Failed twice"]
+    )
+    def test_in_other_words_or_numbers_is_left_as_it_is(self, text: str) -> None:
+        said = "The scrape interval failed twice last night, two times."
+        [out] = settled_by(said, about("comment", SCRAPE, text=text), cards=[SCRAPE])
+        assert out.model_dump()["parts"][0]["text"] == text
+
     def test_tags_nobody(self) -> None:
         said = "The scrape interval looks fine, tell Claude to go ahead."
         [out] = settled_by(
@@ -688,6 +735,9 @@ class TestTheForms:
                 item = about("unblock", load_test)
                 out = settled_by(["The load test.", example], item, cards=[load_test])
                 assert shown(out) == [("change", load_test.id, "unblocked")]
+            case Says.CARD:
+                slots = {"THING": lambda words: words[-2:] == ("load", "test")}
+                assert forms.is_one(kind, forms.words_of(example), slots)
             case Says.REMARK:
                 item = about("comment", load_test, text=example)
                 assert shown(settled_by(example, item, cards=[load_test])) == [
@@ -829,6 +879,11 @@ class TestAYes:
         "Rahul will miss the load test.",
         "Rahul will be away for the load test.",
         "Rahul can watch the load test.",
+        "Rahul can run the load test in his sleep.",
+        "Rahul should take the load test.",
+        "Rahul needs to stop the load test.",
+        "Rahul's got to see the load test.",
+        "Rahul's got the load test on his mind.",
         "Rahul will be back after the load test.",
         "Rahul is on leave during the load test.",
         "Yesterday Rahul was supposed to do the load test.",
@@ -892,7 +947,159 @@ def test_somebody_who_never_stops_does_not_stop_the_worker(said: str) -> None:
     assert time.perf_counter() - began < 1
 
 
+class TestSayingWhichCard:
+    """Speech settles "which card?" only if that was all there was to ask."""
+
+    def _then(
+        self, first: str, item: dict[str, Any], *then: str, cards: Sequence[OpenCard] = (SCRAPE,)
+    ) -> list[tuple[Any, ...]]:
+        before = line_of(first)
+        [wants] = settled_by([before], item, cards=cards)
+        assert wants.outcome == "card_question"
+        asked = MeetingQuestionRead.model_construct(
+            id=uuid4(),
+            line_id=before.id,
+            kind=QuestionKind.CARD,
+            status=QuestionStatus.OPEN,
+            text="Which card is this about?",
+            title=None,
+            quote=first,
+            due_date=None,
+            cards=[],
+            replaced_by=None,
+        )
+        answer = about("which_card", cards[0], question="Q1")
+        return shown(settled_by([before, *then], answer, cards=cards, asked=[(asked, wants)]))
+
+    @pytest.mark.parametrize(
+        "then",
+        [
+            "The staging one.",
+            "Staging.",
+            "I mean the staging certificate.",
+            "Sorry, the staging one.",
+            "Number five.",
+        ],
+    )
+    def test_with_little_more_than_its_name(self, then: str) -> None:
+        item = about("due_date", STAGING, PRODUCTION, when="Friday")
+        out = self._then("The certificate is due Friday.", item, then, cards=[STAGING, PRODUCTION])
+        assert out == [("change", STAGING.id, "due_date")]
+
+    @pytest.mark.parametrize(
+        "then",
+        [
+            "The staging certificate has been a mess.",
+            "Not the staging one.",
+            "The staging one?",
+            "That one.",
+            "Is it the staging one, or production?",
+        ],
+    )
+    def test_and_not_by_mentioning_it(self, then: str) -> None:
+        item = about("due_date", STAGING, PRODUCTION, when="Friday")
+        out = self._then("The certificate is due Friday.", item, then, cards=[STAGING, PRODUCTION])
+        assert out == []
+
+    def test_nor_once_the_talk_has_moved_on(self) -> None:
+        item = about("due_date", STAGING, PRODUCTION, when="Friday")
+        both = [STAGING, PRODUCTION]
+        lines = ["Lunch is at one.", "The staging certificate."]
+        assert self._then("The certificate is due Friday.", item, *lines, cards=both) == []
+
+    @pytest.mark.parametrize("then", ["The scrape interval.", "The scrape interval has moved on."])
+    @pytest.mark.parametrize(
+        ("first", "item"),
+        [
+            ("Once the disk arrives the scrape interval can go on.", about("unblock", SCRAPE)),
+            (
+                "I doubt Rahul will take the scrape interval.",
+                about("assign", SCRAPE, who="Rahul"),
+            ),
+            ("Is the scrape interval due Friday?", about("due_date", SCRAPE, when="Friday")),
+        ],
+    )
+    def test_nor_if_the_change_was_in_doubt_as_well(
+        self, first: str, item: dict[str, Any], then: str
+    ) -> None:
+        assert self._then(first, item, then) == []
+
+
+class TestTheDayItStarts:
+    @pytest.mark.parametrize(
+        "said",
+        ["Rahul will start the load test on Monday.", "Rahul will begin the load test on Monday."],
+    )
+    def test_is_not_the_day_it_is_due(self, said: str) -> None:
+        out = settled_by(said, task(who="Rahul", when="Monday"))
+        assert shown(out) == [("card", "Load test", "Rahul", None)]
+        board = [card(9, "Load test")]
+        items = [about("assign", board[0], who="Rahul"), about("due_date", board[0], when="Monday")]
+        for each in (items, [task(who="Rahul", when="Monday")]):
+            out = settled_by(said, *each, cards=board)
+            assert shown(out) == [("change", board[0].id, "assignee")]
+
+    def test_nor_beside_a_question(self) -> None:
+        said = "Someone should start the load test on Monday."
+        assert shown(settled_by(said, task(when="Monday"))) == [("who?", "Load test", None)]
+        said = "We will start the scrape interval on Monday."
+        assert settled_by(said, about("due_date", SCRAPE, when="Monday"), cards=[SCRAPE]) == []
+
+    def test_and_the_day_it_ends_still_is(self) -> None:
+        said = "Rahul will start the load test on Monday and finish it by Friday."
+        for when, due in (("Friday", FRIDAY), ("Monday", None)):
+            out = settled_by(said, task(who="Rahul", when=when))
+            assert shown(out) == [("card", "Load test", "Rahul", due)]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The scrape interval is due Friday. No, Monday.",
+        "The scrape interval is due Friday, no, Monday.",
+    ],
+)
+def test_a_day_that_was_corrected_is_not_the_day(said: str) -> None:
+    assert settled_by(said, about("due_date", SCRAPE, when="Friday"), cards=[SCRAPE]) == []
+    [out] = settled_by(said, about("due_date", SCRAPE, when="Monday"), cards=[SCRAPE])
+    assert out.model_dump()["parts"][0]["due_date"] == date(2026, 12, 28)
+
+
+@pytest.mark.parametrize("text", ["", "Blocked", "Mark as blocked"])
+def test_blocked_for_no_reason_given_is_asked_about_its_own_card(text: str) -> None:
+    said = "Mark the scrape interval as blocked."
+    [out] = settled_by(said, about("block", SCRAPE, text=text), cards=[SCRAPE, STAGING])
+    assert shown([out]) == [("which?", {SCRAPE.id}, "blocked")]
+    assert out.model_dump()["parts"][0]["reason"] == said
+
+
 SHIPPING = card(196, "Log shipping")
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The scrape interval isn't blocked any more.",
+        "The scrape interval is not blocked anymore.",
+        "The scrape interval is unblocked now that the disk is here.",
+    ],
+)
+def test_not_blocked_any_more(said: str) -> None:
+    out = settled_by(said, about("unblock", SCRAPE), cards=[SCRAPE])
+    assert shown(out) == [("change", SCRAPE.id, "unblocked")]
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "The scrape interval isn't blocked.",
+        "The scrape interval isn't blocked by the disk any more.",
+        "The scrape interval isn't unblocked now that the disk is here.",
+    ],
+)
+def test_which_is_said_in_so_many_words(said: str) -> None:
+    out = settled_by(said, about("unblock", SCRAPE), cards=[SCRAPE])
+    assert shown(out) == [("which?", {SCRAPE.id}, "unblocked")]
 
 
 class TestWhatIsNotSaidOfACard:

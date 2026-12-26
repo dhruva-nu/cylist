@@ -450,7 +450,9 @@ async def read_all(
                 quote=quoted[question.id],
                 kind=question.kind,
                 status=question.status,
-                text=_words(asks),
+                text=_words(
+                    asks, [cards[card].reference for card in _about(asks) if card in cards]
+                ),
                 title=asks.title if isinstance(asks, OwnerQuestion) else None,
                 due_date=asks.due_date if isinstance(asks, OwnerQuestion) else None,
                 people=people if isinstance(asks, OwnerQuestion) else [],
@@ -470,11 +472,13 @@ async def read_all(
     return reads
 
 
-def _words(asked: Question) -> str:
+def _words(asked: Question, references: list[str]) -> str:
     match asked:
         case OwnerQuestion():
             return f"Nobody took this one. Add '{asked.title}'?"
         case CardQuestion():
+            if len(references) == 1:
+                return f"Is this about {references[0]}?"
             return "Which card is this about?"
         case AgentQuestion():
             return f"Tell the agent: {asked.text}?"

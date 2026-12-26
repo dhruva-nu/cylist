@@ -208,6 +208,9 @@ class CardQuestion(_Outcome):
     outcome: Literal["card_question"] = "card_question"
     candidates: list[UUID] = Field(min_length=1, max_length=MAX_CARD_CHOICES)
     parts: Parts
+    only_which: bool = False
+    """What to write was said plainly, and which card is all there is to ask. Only then
+    may naming one settle it: otherwise a person says yes to the rest as well."""
 
 
 class AgentQuestion(_Outcome):

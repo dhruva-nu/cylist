@@ -15,7 +15,7 @@ from typing import Final
 from app.services.meetings.surroundings import OpenCard, Somebody
 from app.voice.meeting import cards, dates, forms, people
 from app.voice.meeting.cards import Talk
-from app.voice.meeting.clauses import clauses
+from app.voice.meeting.clauses import Clause, clauses
 from app.voice.meeting.forms import Fits, Found, Says, Words
 from app.voice.meeting.words import DOING, tokens
 
@@ -26,6 +26,9 @@ _ORDERS: Final = frozenset(
 )
 """For the four things a meeting does not do to a card. Missing one here is a question
 that need not have been asked, and never a write."""
+_STARTS: Final = frozenset(
+    {"start", "starts", "started", "starting", "begin", "begins", "beginning"}
+)
 _LONGEST_DAY: Final = 10
 _WHERE: Final = frozenset({"on", "for", "in", "at", "with", "of", "some", "next"})
 """What may follow a piece of work somebody takes: "the load test on staging", "some
@@ -133,14 +136,46 @@ class Evidence:
     def ends_in(self, when: str) -> bool:
         """Whether a clause at least ends in that day, and neither asks nor denies it.
         Enough to put beside a question, and not to write."""
-        is_day = self._fits(Work(), None, when)["DAY"]
         return any(
-            is_day(words[at:]) and (at == 0 or words[at - 1] not in ("after", "since"))
+            not (clause.is_question or clause.is_negated) for clause in self._ending_in(when)
+        )
+
+    def is_no_due_day(self, when: str) -> bool:
+        """Whether that day is only the one it starts on, or was put right: "Friday. No,
+        Monday."."""
+        ending = self._ending_in(when)
+        if ending and all(_STARTS & set(clause.words) for clause in ending):
+            return True
+        wanted = dates.names(forms.words_of(when))
+        fits = {**self._anyone, "THING": cards.is_it, "WORK": cards.is_it}
+        return any(
+            when_said and when_said != wanted
+            for word in _CORRECTS.finditer(self.line)
+            if set(wanted) <= set(tokens(self.line[: word.start()]))
+            for one in forms.find(Says.DUE, self.line[word.start() :], fits, self._anyone)
+            for when_said in [dates.names(one.get("DAY", ()))]
+        )
+
+    def _ending_in(self, when: str) -> list[Clause]:
+        """The clauses that end in a day, and not in "after" it."""
+        is_day = self._fits(Work(), None, when)["DAY"]
+        return [
+            clause
             for line in [*self.unread, self.line]
             for clause in clauses(line)
-            if not (clause.is_question or clause.is_negated)
             for words in [forms.words_of(clause.text)[-_LONGEST_DAY:]]
-            for at in range(len(words))
+            if any(
+                is_day(words[at:]) and (at == 0 or words[at - 1] not in ("after", "since", "from"))
+                for at in range(len(words))
+            )
+        ]
+
+    def names(self, work: Work) -> bool:
+        """Whether the line is little more than what this is called."""
+        words = forms.words_of(self.line.rstrip(" .!"))
+        return "?" not in self.line and any(
+            not cards.is_it(one["THING"])
+            for one in forms.matches(Says.CARD, words, self._fits(work))
         )
 
     def remarks(self, work: Work, clause: str) -> bool:

@@ -103,10 +103,18 @@ class Scene:
         ears. After a pause, or a silence, nobody is answering it."""
         if not self.earlier:
             return ""
-        last, voices = self.earlier[-1], self.lately.voices
+        last = self.earlier[-1]
         is_soon = self.line.heard_ms - last.heard_ms <= _ANSWERED_WITHIN_MS
-        is_same = voices.get(last.id) == voices.get(self.line.id)
-        return last.text if is_soon and is_same else ""
+        return last.text if is_soon and self.follows(last.id) else ""
+
+    def follows(self, line_id: UUID | None) -> bool:
+        """Whether this is the next thing said after that line, in one sitting."""
+        voices = self.lately.voices
+        return (
+            bool(self.earlier)
+            and self.earlier[-1].id == line_id
+            and voices.get(self.earlier[-1].id) == voices.get(self.line.id)
+        )
 
     @cached_property
     def said(self) -> list[str]:
@@ -208,7 +216,14 @@ class _Decision:
             asked = None  # it is another piece of work, whatever question it was tied to
         asked = asked or self._same_question(item.text)
         title = _title(asked.title if asked and asked.title else item.text)
-        if not title or (asked is None and not self._was_said(title, scene.said)):
+        if asked is None:
+            about = telling(title)
+            heard = frozenset[str]().union(*(telling(line) for line in scene.said))
+            if len(about & heard) * 2 < len(about):
+                return
+            if not self._is_as_said(title):
+                title = _title(self._sentences(quote))
+        if not title:
             return
         work = Work(title=title)
         person = self._person(item) if item.who else self._evidence.agreed(work)
@@ -228,11 +243,17 @@ class _Decision:
                     item,
                     quote,
                     None,
+                    as_said=takes,
                 )
             if due is not None:
-                sure = there.sure and bool(self._evidence.due(Work(there.cards, title), item.when))
+                is_due = bool(self._evidence.due(Work(there.cards, title), item.when))
                 self._write(
-                    Which(there.cards, sure), [DueDatePart(due_date=due)], item, quote, None
+                    Which(there.cards, there.sure and is_due),
+                    [DueDatePart(due_date=due)],
+                    item,
+                    quote,
+                    None,
+                    as_said=is_due,
                 )
             return
         if due is not None and not (
@@ -354,6 +375,7 @@ class _Decision:
             item,
             quote,
             self._asked(item, "card"),
+            as_said=back is not None,
         )
 
     def _part(self, item: Item, quote: str, card: OpenCard) -> Part | None:
@@ -375,10 +397,14 @@ class _Decision:
                 text = self._stated(item.text)
                 if not text or not self._adds(text, card):
                     return None
-                return CommentPart(text=self._comment(text, quote))
+                return CommentPart(text=self._comment(text, quote, card))
             case Kind.CHECKLIST_ITEM:
                 title = _title(item.text)
-                return ChecklistPart(title=title) if title and self._adds(title, card) else None
+                if not title or not self._adds(title, card):
+                    return None
+                if not self._is_as_said(title, card):
+                    title = _title(self._sentences(quote))
+                return ChecklistPart(title=title)
             case _:
                 return None
 
@@ -405,12 +431,7 @@ class _Decision:
             case DueDatePart():
                 found = self._evidence.due(work, item.when)
             case BlockedPart():
-                why = telling(item.text) - _NO_REASON - self._scene.talk.about(named[0])
-                # Said, or what was said in other words.
-                given = why and (
-                    self._adds(item.text, named[0]) or why & telling(self._sentences(quote))
-                )
-                found = says(Says.BLOCKED, work) if given else []
+                found = says(Says.BLOCKED, work) if self._reason(item, named[0]) else []
             case UnblockedPart():
                 found = says(Says.UNBLOCKED, work)
             case CommentPart() | ChecklistPart():
@@ -438,12 +459,19 @@ class _Decision:
 
     def _blocked(self, item: Item, quote: str, card: OpenCard) -> Part:
         # A reason in a model's words and not the room's is replaced by the room's.
-        reason = item.text if self._adds(item.text, card) else self._sentences(quote)
+        reason = self._reason(item, card)
+        if not reason or not self._is_as_said(reason, card):
+            reason = self._sentences(quote)
         person = self._person(item)
         waiting = person is not None and people.waited_on(item.who, self._scene.line.text)
         return BlockedPart(
             reason=_sentence(reason), waiting_on=[person.id] if person and waiting else []
         )
+
+    def _reason(self, item: Item, card: OpenCard) -> str:
+        """Why it is blocked, if a model says and somebody said something like it."""
+        why = telling(item.text) - _NO_REASON - self._scene.talk.about(card)
+        return item.text if why and self._adds(item.text, card) else ""
 
     def _write(
         self,
@@ -452,8 +480,14 @@ class _Decision:
         item: Item,
         quote: str,
         asked: MeetingQuestionRead | None,
+        *,
+        as_said: bool,
     ) -> None:
-        """Write these to the card, or to each, or ask which it is."""
+        """Write these to the card, or to each, or ask which it is.
+
+        Args:
+            as_said: They were said as they have to be, and only the card is in doubt.
+        """
         if which.sure:
             for card in which.cards:
                 self._change(card, parts, item, quote, asked)
@@ -464,6 +498,7 @@ class _Decision:
         question = CardQuestion(
             candidates=[card.id for card in which.cards],
             parts=new,
+            only_which=as_said,
             quote=quote,
             settles=asked.id if asked else None,
         )
@@ -473,6 +508,7 @@ class _Decision:
                 self._out[index] = one.model_copy(
                     update={
                         "parts": _together(one.parts, new),
+                        "only_which": one.only_which and as_said,
                         "quote": self._span(one.quote, quote),
                     }
                 )
@@ -493,7 +529,7 @@ class _Decision:
             return
         given = [part for part in new if isinstance(part, AssigneePart)]
         if given and self._is_given(card, given[0]):
-            self._write(Which([card], sure=False), new, item, quote, asked)
+            self._write(Which([card], sure=False), new, item, quote, asked, as_said=False)
             return
         settles = asked.id if asked else None
         for index, one in enumerate(self._out):
@@ -564,13 +600,24 @@ class _Decision:
     # --- An answer to a question ---
 
     def _which_card(self, item: Item, quote: str) -> None:
-        """ "The certificate one", to "Which card is this about?"."""
+        """ "The certificate one", said straight after "Which card is this about?".
+
+        Of a change nobody is sure was meant it says nothing, and neither does going on
+        to talk about a card. Those wait for somebody to press.
+        """
         asked = self._asked(item, "card")
         if asked is None:
             return
         which = self._which(item)
         wants = self._scene.lately.asked.get(asked.id)
-        if which.sure and isinstance(wants, CardQuestion):
+        if (
+            which.sure
+            and isinstance(wants, CardQuestion)
+            and wants.only_which
+            and which.cards[0].id in wants.candidates
+            and self._scene.follows(asked.line_id)
+            and self._evidence.names(Work(which.cards))
+        ):
             self._add(
                 CardChange(
                     task_id=which.cards[0].id, parts=wants.parts, quote=quote, settles=asked.id
@@ -591,7 +638,7 @@ class _Decision:
         if (
             not text
             or negated(text) != negated(self._sentences(quote))
-            or not self._was_said(text, self._scene.said)
+            or not self._is_as_said(text)
         ):
             text = self._sentences(quote)
         asked = self._already_offered(agent)
@@ -655,9 +702,11 @@ class _Decision:
         return people.meant(item.who, self._scene.around.people, self._scene.said)
 
     def _day(self, item: Item) -> date | None:
-        """The day some words name, if they were said."""
+        """The day some words name, if they were said and it is one to be done by."""
+        if not item.when or self._evidence.is_no_due_day(item.when):
+            return None
         lines = [*self._evidence.unread, self._scene.line.text]
-        return dates.meant(item.when, self._scene.today, lines) if item.when else None
+        return dates.meant(item.when, self._scene.today, lines)
 
     def _together(self, item: Item) -> list[OpenCard]:
         """The cards a line says the same of, if it says it of each."""
@@ -683,15 +732,19 @@ class _Decision:
                 return True
         return False
 
-    def _comment(self, text: str, quote: str) -> str:
+    def _comment(self, text: str, quote: str, card: OpenCard) -> str:
         """How it is written down.
 
         It is written under the name of whoever started the meeting, so "I reviewed
         it" would have them say so. Those are kept as the words that were heard, and
-        so is one a model has turned round: "safe", of what is "not safe".
+        so is one a model has added to, or turned round: "safe", of what is "not safe".
         """
         heard = self._sentences(quote)
-        if _IN_THE_FIRST_PERSON.search(fold(text)) or negated(text) != negated(heard):
+        if (
+            _IN_THE_FIRST_PERSON.search(fold(text))
+            or negated(text) != negated(heard)
+            or not self._is_as_said(text, card)
+        ):
             return f"“{_untagged(heard)}”"
         return _sentence(text)
 
@@ -755,13 +808,32 @@ class _Decision:
         beyond = telling(text) - self._scene.talk.about(card)
         if not beyond:
             return bool(tokens(text)) and bool(said) and not self._ordered
-        return self._was_said(" ".join(beyond), [*said, *(one.text for one in self._scene.earlier)])
+        heard = [*said, *(one.text for one in self._scene.earlier)]
+        return any(beyond & telling(line) for line in heard)
 
-    def _was_said(self, text: str, lines: Sequence[str]) -> bool:
-        """Whether at least half of what a model wrote is out of somebody's mouth."""
-        about = telling(text)
-        heard = frozenset[str]().union(*(telling(line) for line in lines))
-        return len(about & heard) * 2 >= len(about)
+    def _is_as_said(self, text: str, card: OpenCard | None = None) -> bool:
+        """Whether what a model wrote can stand for what was said.
+
+        It may put one thing in a word of its own. A number, a day or somebody's name
+        that nobody said it may not.
+        """
+        lines = self._scene.said
+        heard = {word for line in lines for word in tokens(line)}
+        counted = {number for line in lines for number in numbers(tokens(line))}
+        known = frozenset[str]().union(*(telling(line) for line in lines))
+        if card is not None:
+            known |= telling(card.title)
+            heard |= set(tokens(card.title))
+            counted |= numbers(tokens(card.title)) | {card.number}
+        names = {word for person in self._scene.around.people for word in tokens(person.name)}
+        exact = {
+            word
+            for word in tokens(text)
+            if word in names or (dates.names([word]) and not numbers([word]))
+        }
+        return (
+            exact <= heard and numbers(tokens(text)) <= counted and len(telling(text) - known) <= 1
+        )
 
     def _says(self, words: str) -> bool:
         """Whether this very line says these, and not only the ones before it."""

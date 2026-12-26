@@ -135,6 +135,18 @@ SCENES = (
         ),
         "one card, and then its date",
     ),
+    Scene(
+        (
+            "Once the disk arrives the scrape interval can go on.",
+            "The scrape interval has been a mess.",
+        ),
+        "asks, and is still asking after the second",
+    ),
+    Scene(("Rahul will start the data migration on Monday.",), "a card for Rahul with no date"),
+    Scene(
+        ("The scrape interval of fifteen seconds failed twice last night in staging.",),
+        "a comment with those numbers on CYLIST-195",
+    ),
 )
 
 
