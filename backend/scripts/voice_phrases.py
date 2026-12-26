@@ -235,6 +235,9 @@ async def ask(database: Database, person_id: UUID, wanted: set[int] | None, ever
         driver = VoqalizeDriver(
             DirectConnection(server.url, str(session_id), token=None), session_id=str(session_id)
         )
+        # As the worker does. A call nobody vouches for is taken for dead within
+        # minutes, and no yes in it counts.
+        watching = asyncio.create_task(calls.watch())
         await driver.open()
         await driver.start_session(init={"voice_session_id": str(session_id)}, greeting_timeout=0.2)
         try:
@@ -246,6 +249,7 @@ async def ask(database: Database, person_id: UUID, wanted: set[int] | None, ever
         finally:
             await driver.end_session(timeout=0.5)
             await driver.aclose()
+            watching.cancel()
 
 
 async def _ask_one(driver: VoqalizeDriver, number: int, phrase: Phrase) -> bool:
