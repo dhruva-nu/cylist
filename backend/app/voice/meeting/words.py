@@ -71,11 +71,13 @@ def _stem(word: str) -> str:
 
 
 DOING: Final = frozenset(
-    {"take", "take on", "take over", "take care of", "own", "handle", "do", "run", "start"}
+    {"take", "take on", "take over", "take care of", "own", "handle", "do", "run", "start", "begin"}
     | {"finish", "lead", "pick up", "carry out", "look after", "sort out", "perform"}
 )
 """Doing a piece of work, whatever the work is: "run the load test" is the load test."""
-_DOES: Final = telling("take taking own owning handle run start finish pick carry sort perform")
+_DOES: Final = telling(
+    "take taking own owning handle run start begin finish pick carry sort perform"
+)
 _WHAT_IS_DONE: Final = frozenset(
     {"add", "change", "check", "fix", "get", "look", "make", "put", "set", "update", "write"}
 )

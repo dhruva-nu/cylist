@@ -47,6 +47,8 @@ class Says(StrEnum):
     DUE = auto()
     BLOCKED = auto()
     UNBLOCKED = auto()
+    CARD = auto()
+    """To "which card is this about?"."""
     REMARK = auto()
     """A short comment. A longer one is judged by what it says: see ``deciding``."""
     ORDER = auto()
@@ -64,6 +66,9 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
     Says.OWNER: (
         Form("NAME will [also] VERB WORK [DAY]", "Rahul will take the load test by Friday"),
         Form("NAME is going to VERB WORK [DAY]", "Rahul's going to run the load test"),
+        Form("NAME can take WORK [DAY]", "Rahul can take the load test by Friday"),
+        Form("NAME needs to VERB WORK [DAY]", "Rahul needs to run the load test"),
+        Form("NAME has|is got THING [DAY]", "Rahul's got the load test"),
         Form("NAME is taking|doing|handling WORK [DAY]", "Rahul's taking the load test"),
         Form("NAME to VERB WORK [DAY]", "Rahul to do the load test, Friday"),
         Form("NAME has|is agreed to VERB WORK [DAY]", "Rahul has agreed to own the load test"),
@@ -112,9 +117,18 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
         Form("THING can go on|ahead [now|again]", "The load test can go ahead now"),
         Form("THING can continue|proceed|resume [now|again]", "It can continue"),
         Form("THING is [now] unblocked", "The load test is unblocked"),
+        Form("THING is unblocked now that ANY", "It's unblocked now that the disk is here"),
+        Form("THING isn't blocked anymore", "The load test isn't blocked anymore"),
+        Form("THING isn't blocked any more", "The load test isn't blocked any more"),
+        Form("THING is not blocked anymore", "The load test is not blocked anymore"),
+        Form("THING is not blocked any more", "The load test is not blocked any more"),
         Form("THING is no longer blocked", "The load test is no longer blocked"),
         Form("mark THING [as] unblocked", "Mark it as unblocked"),
         Form("unblock THING", "Unblock the load test"),
+    ),
+    Says.CARD: (
+        Form("[it is] THING [one]", "The load test one"),
+        Form("i mean|meant THING [one]", "I meant the load test"),
     ),
     Says.REMARK: (
         Form("THING WORD", "The load test passed"),

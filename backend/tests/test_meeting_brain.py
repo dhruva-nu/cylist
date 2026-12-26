@@ -217,6 +217,35 @@ class TestACardThatIsThere:
         assert (await table.task(production))["due_date"] == day("Friday")
         assert (await table.task(staging))["due_date"] is None
 
+    @pytest.mark.parametrize(
+        ("first", "kind", "then"),
+        [
+            (
+                "Once the disk arrives the ingress can go on.",
+                {"kind": "unblock"},
+                "The ingress is still waiting on the disk.",
+            ),
+            (
+                "I doubt Rahul will take the ingress.",
+                {"kind": "assign", "who": "Rahul"},
+                "The ingress has been a mess.",
+            ),
+        ],
+    )
+    async def test_the_next_line_does_not_settle_what_else_was_in_doubt(
+        self, table: Table, first: str, kind: dict[str, str], then: str
+    ) -> None:
+        ref = await table.card("Load test the ingress")
+        before = await table.task(ref)
+        await table.speak(first, {"quote": first, "cards": [ref], **kind})
+        await table.speak(then, item("which_card", then, ref, question="Q1"))
+
+        changes, [question] = await table.everything()
+        assert (changes, question["status"]) == ([], "open")
+        # There is one card it could be, and it is named.
+        assert question["text"] == f"Is this about {ref}?"
+        assert await table.task(ref) == before
+
     async def test_one_nothing_points_at_is_not_written_to(self, table: Table) -> None:
         ref = await table.card("Load test the ingress")
         said = "It's due Friday."
