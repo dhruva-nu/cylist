@@ -53,7 +53,7 @@ from app.models.voice import VoiceEndReason
 from app.services.voice.changes import Change, Planned
 from app.voice.board import asking, wanting
 from app.voice.board.answers import INFORMATION, Answer, Subject
-from app.voice.board.changing import YES_WITHIN, Changing, Said
+from app.voice.board.changing import YES_AFTER, YES_WITHIN, Changing, Said
 from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
 from app.voice.board.pacing import Begin, End, Pacer, Say, Step, for_the_ear
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
@@ -235,6 +235,7 @@ class BoardBrain(GeminiBrain):
         model: str,
         patience: float = PATIENCE,
         model_patience: float = MODEL_PATIENCE,
+        yes_after: float = YES_AFTER,
         yes_within: float = YES_WITHIN,
     ) -> None:
         super().__init__(
@@ -248,7 +249,9 @@ class BoardBrain(GeminiBrain):
         """Which of the pacer's stretches each speech unit on the wire is."""
 
         self._openings: list[Callable[[Lookup], Awaitable[Opening]]] = []
-        self._changing = Changing(call, self, self.append_note, yes_within=yes_within)
+        self._changing = Changing(
+            call, self, self.append_note, yes_after=yes_after, yes_within=yes_within
+        )
         self._wanted: Callable[[], Awaitable[Change]] | None = None
         """The change this turn asks for, once the model has finished with it."""
 

@@ -49,9 +49,13 @@ NOT_MADE: Final = f"I couldn't make that change. {NOTHING_CHANGED}"
 UNSURE: Final = "I can't tell whether that was changed. Have a look at the card."
 NOT_WAITING: Final = f"That isn't waiting any more. {NOTHING_CHANGED}"
 
+YES_AFTER: Final = 0.3
+"""Seconds after the question before which a yes cannot be to it: nobody answers
+that fast, so they had begun to speak over it."""
+
 YES_WITHIN: Final = 30.0
-"""Seconds after the question that a yes is still to it. Said later, it may well
-be to somebody in the room, so the question is read out again instead."""
+"""And until which it still is. Said later, it may well be to somebody in the
+room, so the question is read out again instead."""
 
 ASKING_PATIENCE: Final = 5.0
 """Seconds to work a change out in. Nothing is written by then, so giving up is safe."""
@@ -111,8 +115,10 @@ class Changing:
         screen: Screen,
         note: Callable[[str], None],
         *,
+        yes_after: float,
         yes_within: float,
     ) -> None:
+        self._yes_after = yes_after
         self._yes_within = yes_within
         self._call = call
         self._screen = screen
@@ -126,29 +132,38 @@ class Changing:
 
         self._in_order = asyncio.Lock()
         self._working: set[asyncio.Task[Said]] = set()
+        self._untold: asyncio.Task[Said] | None = None
+        """The step the last turn began, until that turn waits for what to say."""
 
     # --- What is said ----------------------------------------------------------
 
     def heard(self, said: str) -> Answer | None:
         """A new turn began with this. What to do about it, if it is about the change
         that is waiting; ``None`` if it is for the model, in which case nothing is
-        waiting any more."""
+        waiting any more.
+
+        It is begun here, and only waited for by the turn: one they had already
+        spoken past is never run, and what they answered would be lost with it.
+        """
         self._turn += 1
         turn = self._turn
+        if (untold := self._untold) is not None:
+            self._untold = None
+            self._tell_when_done(untold)
         if pressed_the_button(said) and (last := self._last) is not None:
-            return lambda: self._do(self._again(last, turn))
+            return self._begin(self._again(last, turn))
         held = self._held
         if held is None:
             return None
         match reply(said, held.planned.change.kind):
             case Reply.YES if self._just_heard(held) and not held.agreed:
                 held.agreed = True
-                return lambda: self._do(self._yes(held, turn))
+                return self._begin(self._yes(held, turn))
             case Reply.YES | Reply.AGAIN:
-                return lambda: self._do(self._again(held, turn))
+                return self._begin(self._again(held, turn))
             case Reply.NO:
                 self._held = None
-                return lambda: self._do(self._no(held, turn))
+                return self._begin(self._no(held, turn))
             case Reply.SOMETHING_ELSE:
                 self._held = None
                 if not held.agreed:
@@ -157,8 +172,10 @@ class Changing:
                 return None
 
     def _just_heard(self, held: _Held) -> bool:
-        now = asyncio.get_running_loop().time()
-        return held.heard_at is not None and now - held.heard_at <= self._yes_within
+        if held.heard_at is None:
+            return False
+        since = asyncio.get_running_loop().time() - held.heard_at
+        return self._yes_after <= since <= self._yes_within
 
     def question_heard(self, proposal_id: UUID) -> None:
         """The whole of a question has been played to them."""
@@ -227,10 +244,17 @@ class Changing:
 
     async def _again(self, held: _Held, turn: int) -> Said:
         """Read it out once more, or say how it ended if a button has ended it."""
-        status, _ = await self._stands(held)
+        held.heard_at = None
+        try:
+            status, _ = await self._stands(held)
+        except CallOverError:
+            raise
+        except Exception as error:
+            # A button may have made it, so this is not to say it was not.
+            self._failed(error)
+            return Said(UNSURE, held.card)
         if status is not VoiceProposalStatus.WAITING:
             return await self._over(held, status, turn)
-        held.heard_at = None
         return Said(held.line, held.card, asks=held.id)
 
     async def _yes(self, held: _Held, turn: int) -> Said:
@@ -275,7 +299,7 @@ class Changing:
         status = await self._retried(lambda: self._cancel(held, by=by))
         self._screen.proposal_closed(held.id, status.value)
         if status is VoiceProposalStatus.CONFIRMED and by is None:
-            _, done = await self._stands(held)
+            done = await self._made(held)
             self._note(f"(They had already said yes with the button.) {INFORMATION}\n{_line(done)}")
         return status
 
@@ -290,7 +314,7 @@ class Changing:
         self._let_go(held)
         self._screen.proposal_closed(held.id, status.value)
         if status is VoiceProposalStatus.CONFIRMED:
-            _, done = await self._stands(held)
+            done = await self._made(held)
             return Said(_line(done), done.card.reference if done else held.card)
         if status is VoiceProposalStatus.STALE:
             return await self._ask(held.planned.change, turn, since=held.planned)
@@ -310,6 +334,16 @@ class Changing:
 
         return await self._retried(look)
 
+    async def _made(self, held: _Held) -> Made | None:
+        """What came of a change that was made, or ``None`` if that cannot be read just
+        now. Never a failure: told of one, they would ask for it a second time."""
+        try:
+            _, done = await self._stands(held)
+        except Exception as error:
+            self._failed(error)
+            return None
+        return done
+
     async def _cancel(self, held: _Held, *, by: VoiceDecider | None) -> VoiceProposalStatus:
         async with self._call.acting() as (session, principal):
             return (await proposals.cancel(session, principal, held.id, by)).status
@@ -321,13 +355,32 @@ class Changing:
     # --- Doing it --------------------------------------------------------------
 
     async def _do(self, step: Coroutine[Any, Any, Said]) -> Said:
+        return await self._wait_for(self._start(step))
+
+    def _begin(self, step: Coroutine[Any, Any, Said]) -> Answer:
+        """Start a step now, for a turn that may or may not come to ask for it."""
+        task = self._untold = self._start(step)
+
+        async def told() -> Said:
+            self._untold = None
+            return await self._wait_for(task)
+
+        return told
+
+    async def _wait_for(self, task: asyncio.Task[Said]) -> Said:
         """Wait for a step, which goes on without whoever stops waiting."""
-        task = self._start(step)
         try:
             return await asyncio.shield(task)
         except asyncio.CancelledError:
-            task.add_done_callback(self._tell_unsaid)
+            self._tell_when_done(task)
             raise
+
+    def _tell_when_done(self, task: asyncio.Task[Said]) -> None:
+        if task.done():
+            # Now, and not on the next turn of the loop: the model may be asked first.
+            self._tell_unsaid(task)
+        else:
+            task.add_done_callback(self._tell_unsaid)
 
     def _start(self, step: Coroutine[Any, Any, Any]) -> asyncio.Task[Said]:
         async def in_order() -> Said:

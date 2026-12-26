@@ -37,6 +37,7 @@ from app.core.errors import (
 )
 from app.db import attempt
 from app.models.agent_session import AgentPrompt, AgentPromptKind, AgentPromptStatus
+from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import Project
 from app.models.task import Task, TaskType, card_loads
@@ -262,8 +263,14 @@ async def _hold(session: AsyncSession, principal: Principal, change: Change) -> 
                 session, task.project, principal, change.column_id
             )
             open_cards, open_boxes = await open_work(session, task)
+            to = await session.scalar(
+                select(BoardColumn.name).where(BoardColumn.id == change.column_id)
+            )
+            last = await columns.last(session, task.project_id)
             return _Stands(
                 {
+                    "to": to,
+                    "to_last": last.id == change.column_id,
                     "title": task.title,
                     "column_id": str(task.column_id),
                     "outcome": task.outcome,

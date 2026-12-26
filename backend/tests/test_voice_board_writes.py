@@ -18,6 +18,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
+from voqalize.sdk.wire.frames import InterruptionFrame, UserMessageFrame
 
 from app.auth.principal import Principal
 from app.core.errors import ForbiddenError
@@ -33,7 +34,14 @@ from app.services.push.delivery import Pusher
 from app.services.voice import changes
 from app.voice.board.answers import INFORMATION
 from app.voice.board.assent import PRESSED
-from app.voice.board.changing import DROPPED, NOT_MADE, NOT_WAITING, NOTHING_CHANGED
+from app.voice.board.changing import (
+    DROPPED,
+    NOT_MADE,
+    NOT_WAITING,
+    NOTHING_CHANGED,
+    UNSURE,
+    Changing,
+)
 from app.voice.board.prompt import COULD_NOT
 from app.voice.board.wanting import NOT_BY_VOICE
 from app.voice.voqalize.board import ASKS, ONE_AT_A_TIME
@@ -295,6 +303,18 @@ class TestWhatIsNotAYes:
             assert await flat(voice, "Yes") == MOVE_ASKED
         assert await where(cards) == "To do"
 
+    async def test_one_begun_before_the_question_was_over(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        """It arrives after the last word was played, but too soon to be about it."""
+        worker.yes_after = 0.5
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            assert await flat(voice, "Yes") == MOVE_ASKED
+            assert await where(cards) == "To do"
+            await asyncio.sleep(0.6)
+            assert await flat(voice, "Yes") == MOVE_MADE
+
     async def test_one_long_after_the_question(
         self, cards: Asked, board: Board, worker: OnBoard
     ) -> None:
@@ -450,6 +470,21 @@ class TestWhenItHasChangedSince:
             assert await where(cards) == "In review"
             assert await flat(voice, "Yes") == MOVE_MADE
         assert await where(cards) == "In progress"
+
+    async def test_a_column_that_now_finishes_a_card(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            first, second, *rest = [column["id"] for column in await cards.columns()]
+            await board.client.put(
+                "/projects/CYL/columns/order", json={"column_ids": [first, *rest, second]}
+            )
+            assert await flat(voice, "Yes") == (
+                "That has changed since. That column is now the last one, where a card is "
+                f"finished. {MOVE_ASKED}"
+            )
+        assert await where(cards) == "To do"
 
     async def test_after_the_button_too(self, cards: Asked, board: Board, worker: OnBoard) -> None:
         async with worker.on(board.me) as voice:
@@ -629,10 +664,73 @@ class TestABadModel:
             assert voice.told("propose") == []
 
 
+async def spoken_over(voice: OnTheCall, said: str) -> None:
+    """A turn they were already speaking past when it reached the worker, so that
+    nothing ever asks for its answer."""
+    turn = voice.driver.next_turn()
+    await voice.driver._send(InterruptionFrame(through_turn=turn))
+    await voice.driver._send(UserMessageFrame(turn_id=turn, text=said))
+    await asyncio.sleep(0.3)
+
+
 type Step = Callable[[AsyncSession, Principal, VoiceProposal], Awaitable[bool]]
 
 
 class TestWhenItGoesWrong:
+    async def test_a_yes_nobody_waited_for_the_answer_to(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            await spoken_over(voice, "Yes")
+            assert await where(cards) == "In progress"
+            assert [told["outcome"] for told in voice.told("proposal_closed")] == ["confirmed"]
+            await flat(voice, "Did that work?", ["It did."])
+            untold = "Done. “Pager wiring”, CYL-4, is in In progress now."
+            assert any(untold in words for _, words in worker.model.said)
+
+    async def test_a_no_nobody_waited_for_the_answer_to(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            await spoken_over(voice, "No")
+            assert await proposals(cards.database) == [VoiceProposalStatus.CANCELLED]
+            assert [told["outcome"] for told in voice.told("proposal_closed")] == ["cancelled"]
+
+    async def test_a_question_nobody_waited_for_is_not_one_they_heard(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            await spoken_over(voice, "What?")
+            assert await flat(voice, "Yes") == MOVE_ASKED
+            assert await where(cards) == "To do"
+
+    @pytest.mark.parametrize("by", ["voice", "button"])
+    async def test_a_change_that_was_made_is_never_said_to_have_failed(
+        self,
+        cards: Asked,
+        board: Board,
+        worker: OnBoard,
+        monkeypatch: pytest.MonkeyPatch,
+        by: str,
+    ) -> None:
+        """Or they ask for it again, and it is there twice."""
+
+        async def away(*_: object) -> None:
+            raise OSError("down")
+
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Say so on four", [COMMENT])
+            if by == "button":
+                assert await presses(voice, cards) == "confirmed"
+            monkeypatch.setattr(Changing, "_stands", away)
+            said = await flat(voice, "Yes" if by == "voice" else PRESSED)
+            # After the button only the row knows, and it cannot be read.
+            assert said == ("Done." if by == "voice" else UNSURE)
+        assert await cards.said_on() == ["Waiting on the certificate."]
+
     async def test_speaking_over_it_does_not_stop_a_write(
         self, cards: Asked, board: Board, worker: OnBoard, monkeypatch: pytest.MonkeyPatch
     ) -> None:

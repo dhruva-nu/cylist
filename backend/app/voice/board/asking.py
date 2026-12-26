@@ -68,6 +68,9 @@ def what_changed(before: Mapping[str, Any], planned: Planned) -> str:
     said = ["That has changed since."]
     if before.get("column_id") != now.get("column_id") and column and column.before:
         said.append(f"It is in {column.before} now.")
+    if before.get("to_last") != now.get("to_last"):
+        ends = "is now" if now.get("to_last") else "is no longer"
+        said.append(f"That column {ends} the last one, where a card is finished.")
     if before.get("status") != now.get("status"):
         said.append(f"It is {_status(now.get('status'))} now.")
     if before.get("open_work") != now.get("open_work"):

@@ -29,7 +29,8 @@ PRESSED: Final = "i pressed the button"
 """What the page says for a person who decided with the button, so that there is
 a turn to answer in. Never a yes: it is a reason to look how the change ended."""
 
-_WORD: Final = re.compile(r"[a-z0-9]+(?:'[a-z]+)?")
+_WORD: Final = re.compile(r"\w+(?:'\w+)?")
+"""In any script, so that a word nobody here knows is still one left over."""
 
 
 def _phrases(*said: str) -> tuple[tuple[str, ...], ...]:

@@ -396,11 +396,36 @@ async def _renamed(asked: Asked) -> None:
     assert done.status_code == 200, done.text
 
 
+async def _column_renamed(asked: Asked) -> None:
+    second = (await asked.columns())[1]
+    done = await asked.board.client.patch(f"/columns/{second['id']}", json={"name": "Dropped"})
+    assert done.status_code == 200, done.text
+
+
+async def _column_made_the_last(asked: Asked) -> None:
+    first, second, *rest = [column["id"] for column in await asked.columns()]
+    done = await asked.board.client.put(
+        "/projects/CYL/columns/order", json={"column_ids": [first, *rest, second]}
+    )
+    assert done.status_code == 200, done.text
+
+
 class TestWhatChangedMeanwhile:
     """AC15."""
 
     @pytest.mark.parametrize("by", ["voice", "button"])
-    @pytest.mark.parametrize("meanwhile", [_moved, _blocked, _more_work, _there_already, _renamed])
+    @pytest.mark.parametrize(
+        "meanwhile",
+        [
+            _moved,
+            _blocked,
+            _more_work,
+            _there_already,
+            _renamed,
+            _column_renamed,
+            _column_made_the_last,
+        ],
+    )
     async def test_a_move_is_not_made(self, asked: Asked, meanwhile: Meanwhile, by: str) -> None:
         waiting = await asked.propose((await every_kind(asked))["move"])
         await meanwhile(asked)
