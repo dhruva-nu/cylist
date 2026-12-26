@@ -28,7 +28,7 @@ speaking stops being able to write with the words that follow.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Hashable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -180,6 +180,8 @@ class Lately:
     of the ones these lines asked or settled."""
     asked: dict[UUID, Question]
     """What each of those questions would do, by its id, for an answer to be made of."""
+    voices: dict[UUID, UUID] = field(default_factory=dict)
+    """The voice session each line was heard through. Pausing ends one."""
 
 
 async def look_back(
@@ -239,6 +241,7 @@ async def look_back(
         changes=await changes.read_all(session, list(done)),
         questions=await questions.read_all(session, meeting, questions_found),
         asked={row.id: questions.asked_in(row.asks) for row in questions_found},
+        voices={line.id: line.voice_session_id for line in heard},
     )
 
 
