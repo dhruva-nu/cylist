@@ -353,6 +353,10 @@ class TestWhichCard:
             ("phase one", "CYL-5"),
             ("the gpt-4 card", "CYL-7"),
             ("the 404 card", "CYL-8"),
+            ("the pager rotor one", "CYL-3"),
+            ("the capital card", "CYL-10"),
+            ("elastic search", "CYL-9"),
+            ("migrate the queue", "CYL-11"),
         ],
     )
     async def test_is_clear(self, board: Board, worker: OnBoard, said: str, opened: str) -> None:
@@ -372,6 +376,16 @@ class TestWhichCard:
             ("firewall one", []),
             ("the one about firmware updates", []),
             ("OPS-99", []),
+            # Letters inside a word are not a word, and a place in a list is no name.
+            ("the last one", []),
+            ("the next card", []),
+            ("the top one", []),
+            ("the first card", []),
+            ("the API card", []),
+            # Something else was said as well, and no title answers to it.
+            ("migrate to postgres", ["C Y L 11"]),
+            ("the last pager rota", ["C Y L 3"]),
+            ("the elasticsearch billing upgrade", ["C Y L 9"]),
             # One thing by its title and another by its number.
             ("the two pagers card", ["C Y L 3", "C Y L 4", "C Y L 2"]),
             ("two the scrape interval", ["C Y L 1", "C Y L 2"]),
@@ -394,8 +408,26 @@ class TestWhichCard:
             assert answer.endswith("?")
             assert re.findall(r"C Y L \d+", answer) == between
 
+    async def test_a_goal_is_asked_about_as_well(self, board: Board, worker: OnBoard) -> None:
+        async with worker.on(board.me) as voice:
+            for said, answer in (
+                ("the billing migration", "Do you mean “K3s migration”?"),
+                ("the last goal", "I can't find that goal. What is it called?"),
+            ):
+                assert await voice.ask("Open it", [Call("open_goal", {"goal": said})]) == answer
+                assert voice.told("open") == []
+
     async def numbered(self, board: Board) -> None:
-        for title in ("Phase 1 kickoff", "Phase 2 rollout", "Move to GPT-4", "Fix the 404 page"):
+        for title in (
+            "Phase 1 kickoff",
+            "Phase 2 rollout",
+            "Move to GPT-4",
+            "Fix the 404 page",
+            "Elasticsearch upgrade",
+            "Capitalise card titles",
+            "Migrate the queue to Redis",
+            "Next: stop the first run",
+        ):
             await board.card(title)
 
 
@@ -512,6 +544,20 @@ class TestAsking:
             await voice.ask("The dropped one?", [Call("read_card", {"card": "dropped"})], ["Off."])
             assert "It is cancelled" in worker.model.results[-1]
             assert "late" not in worker.model.results[-1]
+
+    async def test_a_card_cancelled_at_the_end_is_not_done(
+        self, board: Board, worker: OnBoard
+    ) -> None:
+        dropped = await board.card("Dropped idea")
+        columns = (await board.client.get("/projects/CYL/columns")).json()["columns"]
+        await board.post(
+            f"/tasks/{dropped['id']}/move", {"column_id": columns[-1]["id"], "position": 0}
+        )
+        await board.post(f"/tasks/{dropped['id']}/status", {"status": "cancelled", "reason": "no"})
+        async with worker.on(board.me) as voice:
+            await voice.ask("And that?", [Call("read_card", {"card": "dropped"})], ["Off."])
+            assert "It is cancelled" in worker.model.results[-1]
+            assert "It is done" not in worker.model.results[-1]
 
     async def test_opens_the_board_its_cards_are_on(self, board: Board, worker: OnBoard) -> None:
         """A template's cards are on a board of their own, and only one is on screen."""
