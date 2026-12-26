@@ -131,19 +131,23 @@ class Asked:
         return UUID(asked.json()["id"])
 
 
-@pytest.fixture
-async def board(signed_in: AsyncClient, owner: Person) -> Board:
-    made = Board(signed_in, owner.id)
+async def with_four_columns(client: AsyncClient, owner: Person) -> Board:
+    made = Board(client, owner.id)
     await made.fill()
-    order = [column["id"] for column in await _columns(signed_in)]
+    order = [column["id"] for column in await _columns(client)]
     for name in ("In progress", "In review"):
         added = await made.post(
             "/projects/CYL/columns", {"name": name, "description": "Under way."}
         )
         order.insert(-1, added["id"])
-    done = await signed_in.put("/projects/CYL/columns/order", json={"column_ids": order})
+    done = await client.put("/projects/CYL/columns/order", json={"column_ids": order})
     assert done.status_code == 200, done.text
     return made
+
+
+@pytest.fixture
+async def board(signed_in: AsyncClient, owner: Person) -> Board:
+    return await with_four_columns(signed_in, owner)
 
 
 async def _columns(client: AsyncClient) -> list[dict[str, Any]]:
@@ -247,7 +251,7 @@ class TestWhatIsReadBack:
 
     async def test_there_already(self, asked: Asked) -> None:
         first = (await asked.columns())[0]
-        with pytest.raises(NothingToDoError, match="Pager wiring, CYL-4, is already in To do"):
+        with pytest.raises(NothingToDoError, match="“Pager wiring”, CYL-4, is already in To do"):
             await asked.plan(MoveCard(card=REF, column_id=UUID(first["id"])))
 
     async def test_what_a_route_would_not_take_is_refused_without_repeating_it(

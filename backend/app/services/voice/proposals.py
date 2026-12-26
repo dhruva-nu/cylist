@@ -176,9 +176,10 @@ async def _confirm(
 
 
 async def cancel(
-    session: AsyncSession, principal: Principal, proposal_id: UUID, by: VoiceDecider
+    session: AsyncSession, principal: Principal, proposal_id: UUID, by: VoiceDecider | None
 ) -> Decision:
-    """Drop a waiting change because the person said no, or pressed Cancel."""
+    """Drop a waiting change because the person said no, or pressed Cancel; or, with
+    nobody it was decided ``by``, because they went on to something else."""
     dropped = await drop_waiting(
         session,
         VoiceProposal.id == proposal_id,

@@ -494,7 +494,7 @@ class TestPointing:
 
 
 class TestWhatItCannotDo:
-    """AC16, for as long as it can only read."""
+    """AC16."""
 
     async def test_nothing_the_model_is_given_can_change_anything(
         self, database: Database, board: Board, worker: OnBoard
@@ -515,6 +515,11 @@ class TestWhatItCannotDo:
                 "list_agents",
                 "read_my_day",
                 "read_day_report",
+                # These four ask, and only a person's own yes makes it so.
+                "move_card",
+                "comment_on_card",
+                "create_card",
+                "answer_agent",
             }
 
     async def test_a_tool_it_makes_up_does_nothing(

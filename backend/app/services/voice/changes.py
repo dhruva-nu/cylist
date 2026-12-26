@@ -392,7 +392,7 @@ async def _move(
     where = moved.column.name if moved.column else ""
     if not changes:
         ended = f" as {moved.outcome}" if moved.outcome and moved.outcome != where else ""
-        raise NothingToDoError(f"{card.title}, {card.reference}, is already in {where}{ended}.")
+        raise NothingToDoError(f"“{card.title}”, {card.reference}, is already in {where}{ended}.")
     written = _written(
         change,
         stands,
