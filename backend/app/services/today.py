@@ -230,7 +230,23 @@ async def sync(session: AsyncSession, picked: DayPick) -> None:
 
 
 async def sync_day(session: AsyncSession, project: Project, person_id: UUID, day: date) -> None:
-    """:func:`sync` every card on one person's day."""
+    """:func:`sync` every card on one person's day.
+
+    One at a time: a plan is brought in step by reading it, and two readers at
+    once would each add what is new on a card. The second waits here, and finds
+    it added.
+    """
+    await session.execute(
+        select(DayPick.id)
+        .where(
+            DayPick.person_id == person_id,
+            DayPick.project_id == project.id,
+            DayPick.day == day,
+            DayPick.task_id.is_not(None),
+        )
+        .order_by(DayPick.id)
+        .with_for_update(key_share=True)
+    )
     for picked in await picks_for(session, project, person_id, day):
         await sync(session, picked)
 
