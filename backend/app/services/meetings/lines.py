@@ -17,6 +17,7 @@ from app.models.meeting import (
     MeetingPhase,
     MeetingQuestion,
 )
+from app.models.voice import VoiceSession
 from app.services.meetings import meetings
 from app.services.paging import PageRequest, keyset
 from app.services.readmodels.meetings import MeetingLineRead
@@ -56,7 +57,7 @@ async def record(
     ``None`` for words that are not the meeting's: spoken through a session it is
     no longer heard through, or too long after it stopped listening to be its last words.
     """
-    if not _belongs(meeting, voice_session_id, heard_at) or not text.strip():
+    if not text.strip() or not await _belongs(session, meeting, voice_session_id, heard_at):
         return None
 
     line: MeetingLine | None = await session.scalar(
@@ -91,14 +92,23 @@ async def record(
     return line
 
 
-def _belongs(meeting: Meeting, voice_session_id: UUID, heard_at: datetime) -> bool:
-    if meeting.voice_session_id != voice_session_id:
-        return False
-    if meeting.phase is MeetingPhase.LIVE:
-        return True
-    # Stopped, but this is how it was last heard: what was being said when Pause was
-    # pressed is still being put into words, and arrives a moment after it.
-    return meeting.stopped_at is not None and heard_at <= meeting.stopped_at + STILL_ARRIVING
+async def _belongs(
+    session: AsyncSession, meeting: Meeting, voice_session_id: UUID, heard_at: datetime
+) -> bool:
+    if meeting.voice_session_id == voice_session_id:
+        if meeting.phase is MeetingPhase.LIVE:
+            return True
+        # Stopped, but this is how it was last heard: what was being said when Pause
+        # was pressed is still being put into words, and arrives a moment after it.
+        return meeting.stopped_at is not None and heard_at <= meeting.stopped_at + STILL_ARRIVING
+    # Paused and resumed since, all within that moment. The words are of the session
+    # before, which was this meeting's as much as the one it is heard through now.
+    ended_at = await session.scalar(
+        select(VoiceSession.ended_at).where(
+            VoiceSession.id == voice_session_id, VoiceSession.meeting_id == meeting.id
+        )
+    )
+    return ended_at is not None and heard_at <= ended_at + STILL_ARRIVING
 
 
 async def _move_quotes(session: AsyncSession, line: MeetingLine, text: str) -> None:

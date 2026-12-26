@@ -28,6 +28,7 @@ from typing import Final
 
 from app.core.clock import now
 from app.core.errors import AppError
+from app.db import is_passing
 from app.models.voice import VoiceEndReason
 from app.services.meetings import hearing, surroundings
 from app.services.meetings.hearing import Heard
@@ -75,24 +76,38 @@ class MeetingListener:
         self._reading = asyncio.create_task(self._read(), name=f"cylist-meeting-read-{call.id}")
 
     def heard(self, ordinal: int, text: str) -> None:
+        text = text.replace("\x00", "")  # which no database column of text can hold
         if text.strip() and not self._call.is_over:
             self._unwritten.put_nowait(_Said(ordinal, text, now()))
 
     async def finish(self) -> None:
         self._unwritten.put_nowait(None)
-        both = asyncio.gather(self._writing, self._reading)
+        both = {self._writing, self._reading}
         try:
-            async with asyncio.timeout(self._call.seconds_to_finish):
-                await asyncio.shield(both)
-        except TimeoutError:
-            # Not cancelled: what is half-way through being done is done, and what has
-            # not been begun is marked. The call allows a few seconds more for that.
-            self._out_of_time.set()
-            await both
+            _, late = await asyncio.wait(both, timeout=self._call.seconds_to_finish)
+            if late:
+                # Not cancelled: what is half-way through being done is done, and what
+                # has not been begun is marked. The call allows a few seconds for that.
+                self._out_of_time.set()
+                await asyncio.wait(both)
+        finally:
+            for task in both:
+                task.cancel()
 
     # --- Writing down ---
 
     async def _write(self) -> None:
+        try:
+            await self._write_all()
+        except Exception as error:
+            # Nobody should go on talking to a meeting that keeps nothing.
+            self._log("A meeting stopped being written down", described(error))
+            await self._end_call()
+        finally:
+            self._all_written = True
+            self._something.set()
+
+    async def _write_all(self) -> None:
         while (said := await self._unwritten.get()) is not None:
             heard = await self._write_down(said)
             if heard is None or heard.checked:
@@ -101,11 +116,18 @@ class MeetingListener:
                 await self._give_up_on(self._unread.popleft()[0])
             self._unread.append((heard, said.at))
             self._something.set()
-        self._all_written = True
-        self._something.set()
+
+    async def _end_call(self) -> None:
+        """End the call, however long the database takes to agree to it."""
+        while not self._call.is_over:
+            try:
+                await self._call.end(VoiceEndReason.FAILED)
+            except Exception as error:
+                self._log("A meeting's call could not be ended", described(error))
+                await asyncio.sleep(WRITE_AGAIN_SECONDS)
 
     async def _write_down(self, said: _Said) -> Heard | None:
-        """One line, tried until it is written or nobody may write it."""
+        """One line, tried for as long as it is the database that is away."""
         meeting_id = self._call.facts.meeting_id
         if meeting_id is None:
             return None
@@ -124,16 +146,14 @@ class MeetingListener:
             except CallOverError:
                 return None
             except AppError as refusal:
-                # Whoever is listening may not write here any more. Nobody should go
-                # on talking to a meeting that keeps nothing.
+                # Whoever is listening may not write here any more.
                 self._log("A meeting may not be written to", type(refusal).__name__)
-                if not self._call.is_over:
-                    await self._call.end(VoiceEndReason.FAILED)
+                await self._end_call()
                 return None
             except Exception as error:
                 self._log("A meeting's line could not be written down", described(error))
-                if self._out_of_time.is_set():
-                    return None
+                if self._out_of_time.is_set() or not is_passing(error):
+                    return None  # lost, but not the ones behind it
                 await asyncio.sleep(WRITE_AGAIN_SECONDS)
 
     # --- Reading ---

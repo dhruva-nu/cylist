@@ -22,7 +22,8 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -85,6 +86,20 @@ async def attempt(session: AsyncSession) -> AsyncIterator[None]:
         session.info.clear()
         session.info.update(before)
         raise
+
+
+def is_passing(error: Exception) -> bool:
+    """Whether a failure is the database's own, and may be over the next time.
+
+    Out of reach, out of connections, restarting, or two transactions in each
+    other's way. Not a statement it will refuse however often it is asked.
+    """
+    if isinstance(error, OSError | PoolTimeoutError):
+        return True
+    if not isinstance(error, DBAPIError):
+        return False
+    state = getattr(error.orig, "sqlstate", None) or ""
+    return error.connection_invalidated or state[:2] in {"08", "40", "53", "57"}
 
 
 async def flush_or_refuse(session: AsyncSession, refusal: AppError) -> None:

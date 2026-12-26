@@ -1,4 +1,5 @@
-"""Part of a transaction undone: its news goes with it, and nobody else's does."""
+"""Part of a transaction undone: its news goes with it, and nobody else's does.
+And which failures are worth trying again."""
 
 from __future__ import annotations
 
@@ -6,9 +7,11 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import event, select
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
-from app.db import OUTBOX, Database, attempt, publish_into
+from app.db import OUTBOX, Database, attempt, is_passing, publish_into
 from app.models.person import Person, PersonKind
 from app.realtime.events import BoardChanged, PushQueued
 from app.services.push.triggers import _PENDING
@@ -67,3 +70,31 @@ async def test_news_of_what_was_already_to_be_written_is_kept(database: Database
                 raise RuntimeError
         assert len(session.info[OUTBOX]) == 1
         assert await session.scalar(select(Person.name)) == "Written before"
+
+
+class _Refusal(Exception):
+    """An error of the driver's, which carries the server's code for it."""
+
+    def __init__(self, sqlstate: str | None) -> None:
+        self.sqlstate = sqlstate
+
+
+def _refused(sqlstate: str | None) -> DBAPIError:
+    return DBAPIError("SELECT 1", None, _Refusal(sqlstate))
+
+
+@pytest.mark.parametrize(
+    ("error", "passing"),
+    [
+        (ConnectionRefusedError(), True),
+        (PoolTimeoutError(), True),
+        (_refused("40P01"), True),
+        (_refused("57P03"), True),
+        (_refused("22021"), False),
+        (_refused("23505"), False),
+        (_refused(None), False),
+        (ValueError(), False),
+    ],
+)
+def test_only_the_databases_own_troubles_pass(error: Exception, passing: bool) -> None:
+    assert is_passing(error) is passing
