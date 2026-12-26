@@ -105,6 +105,8 @@ describe('useProjectSocket', () => {
   })
 
   it('refetches one meeting, and the list it is in, when something is said in it', () => {
+    client.setQueryData(queryKeys.meeting('m-1'), {})
+    client.setQueryData(queryKeys.meeting('m-2'), {})
     holdSocket('ATL')
     act(() => FakeWebSocket.latest.receive({ type: 'ready' }))
     invalidated.length = 0
@@ -117,6 +119,7 @@ describe('useProjectSocket', () => {
   })
 
   it('reads what was said while the tab was hidden once it is looked at again', () => {
+    client.setQueryData(queryKeys.meeting('m-1'), {})
     holdSocket('ATL')
     act(() => FakeWebSocket.latest.receive({ type: 'ready' }))
     act(() => void vi.advanceTimersByTime(300))
@@ -131,7 +134,7 @@ describe('useProjectSocket', () => {
     hidden.mockRestore()
     act(() => void document.dispatchEvent(new Event('visibilitychange')))
 
-    expect(invalidated).toContainEqual(queryKeys.allMeetings)
+    expect(invalidated).toContainEqual(queryKeys.meeting('m-1'))
   })
 
   it('reconnects after a drop, backing off, and goes back to polling meanwhile', () => {

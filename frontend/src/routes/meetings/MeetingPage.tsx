@@ -40,6 +40,7 @@ import styles from './Meetings.module.css'
 import { peopleNames, whenLong } from './meetingText'
 import { MeetingTroubleBanner } from './MeetingTroubleBanner'
 import { useAnnounceNews } from './useAnnounceNews'
+import { useLastingError } from './useLastingError'
 import { rememberMeeting, useMeeting, useMeetingRecord } from './useMeetings'
 
 /** As many faces as fit beside a title. */
@@ -47,7 +48,9 @@ const FACES = 5
 
 export function MeetingPage() {
   const { projectKey, meetingId } = useParams({ from: '/p/$projectKey/meetings/$meetingId' })
-  const { data: meeting, dataUpdatedAt, error } = useMeeting(meetingId, projectKey)
+  const read = useMeeting(meetingId, projectKey)
+  const { data: meeting, dataUpdatedAt } = read
+  const error = useLastingError(read)
   const navigate = useNavigate()
 
   // A meeting is found by its id alone, so an address can name the wrong
