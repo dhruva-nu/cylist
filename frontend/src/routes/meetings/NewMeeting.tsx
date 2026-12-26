@@ -25,17 +25,17 @@ const EXAMPLES = [
     how: 'With the person who was named and the date they gave.',
   },
   {
-    said: 'The PR is good, I only want the interval in the docs.',
+    said: 'The scrape interval is good, I only want it in the docs.',
     does: 'Comments on the card',
-    how: 'It works out which card is meant, even when nobody says the number.',
+    how: 'On the card that was named. Nobody has to say its number.',
   },
   {
     said: 'Two panels left, it’ll slip to Monday.',
     does: 'Updates the card',
-    how: 'Progress, due date, blocked or unblocked.',
+    how: 'Due date, blocked or unblocked.',
   },
   {
-    said: 'Someone should look at that.',
+    said: 'Someone should check the staging certificate.',
     does: 'Asks you on screen',
     how: 'Also when someone says “I’ll take it”: it cannot tell voices apart. Nothing is added until you answer.',
   },

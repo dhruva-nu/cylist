@@ -6,6 +6,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { API_BASE } from '../../api/http'
+import type { Meeting } from '../../api/meetingTypes'
 import { queryKeys } from '../../api/queries'
 import { Announcer } from '../../components/Announcer'
 import { clearAnnouncement } from '../../components/announcements'
@@ -55,6 +56,7 @@ beforeEach(() => {
   })
   const person = (who: { id: string }) => ({ ...who, is_agent: false, kind: 'team' })
   const empty = { items: [], next: null }
+  lag.clear()
   answers = {
     '/me': { person: person(PEOPLE.dnu), scopes: [] },
     '/voice': { enabled: true },
@@ -93,8 +95,8 @@ beforeEach(() => {
       const path = url.slice(API_BASE.length)
       const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
       const about = fake.respond(init?.method ?? 'GET', path, body)
-      if (about) return Promise.resolve(about)
       const [bare = ''] = path.split('?')
+      if (about) return arriving(about, lag.get(bare) ?? 0, init?.signal)
       return Promise.resolve(
         bare in answers
           ? Response.json(answers[bare])
@@ -103,6 +105,18 @@ beforeEach(() => {
     }),
   )
 })
+
+/** How long the answer to a read takes to come, in milliseconds. Forever, on a line that drops it. */
+const lag = new Map<string, number>()
+const LOST = Infinity
+
+function arriving(answer: Response, ms: number, signal?: AbortSignal | null): Promise<Response> {
+  if (ms === 0) return Promise.resolve(answer)
+  return new Promise((resolve, reject) => {
+    if (ms !== LOST) setTimeout(() => resolve(answer), ms)
+    signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+  })
+}
 
 async function open(path: string): Promise<void> {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -793,6 +807,101 @@ describe('a read that fails once', () => {
     await nudge()
     over()
     expect(await screen.findByText('Paused, not listening', {}, SOON)).toBeTruthy()
+  })
+})
+
+describe('a line that loses things', () => {
+  const RECORD = ['/meetings/m1/lines', '/meetings/m1/changes', '/meetings/m1/questions']
+  const reads = (path: string) => fake.asked.filter((request) => request === `GET ${path}`).length
+  const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)))
+  const told = () =>
+    act(() =>
+      FakeWebSocket.latest.receive({ type: 'meeting.changed', meeting_id: 'm1', at: 'now' }),
+    )
+  async function reading(given: Partial<Meeting> = {}): Promise<void> {
+    fake.meeting({ started_by: PEOPLE.aditi, ...given })
+    fake.say('Okay, is everyone here?')
+    await open('/p/ATL/meetings/m1')
+    await screen.findByText('Okay, is everyone here?')
+    await socketUp()
+  }
+
+  it('shows what one read never brought, soon, with nothing more said', async () => {
+    await reading()
+    const line = fake.say('It slips.')
+    fake.change(line)
+    fake.ask(line)
+    RECORD.forEach((path) => lag.set(path, LOST))
+    told()
+    await wait(100)
+    lag.clear()
+    expect(await screen.findByText('It slips.', {}, { timeout: 9_000 })).toBeTruthy()
+    expect(await button('Undo: due date on ATL-41')).toBeTruthy()
+    expect(await button('Not a task')).toBeTruthy()
+  }, 15_000)
+
+  it('turns a microphone off though the read that would have said so never came', async () => {
+    fake.meeting()
+    await listenHere()
+    await socketUp()
+    hide()
+    lag.set('/meetings/m1', LOST)
+    const before = reads('/meetings/m1')
+    await waitFor(() => expect(reads('/meetings/m1')).toBe(before + 1), SOON)
+    lag.clear()
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'paused', pause_reason: 'pressed' })
+    await waitFor(() => expect(session().micOpen).toBe(false), { timeout: 9_000 })
+  }, 20_000)
+
+  it('asks again after a failure, unhurried, until it has it, though the meeting is over', async () => {
+    await reading({ phase: 'paused', pause_reason: 'pressed' })
+    RECORD.forEach((path) =>
+      fake.refusals.set(`GET ${path}`, new Refused(502, 'bad_gateway', 'Bad gateway')),
+    )
+    fake.say('One last thing.')
+    Object.assign(fake.meetings[0] ?? {}, { phase: 'ended' })
+    fake.asked.length = 0
+    told()
+    await wait(6_000)
+    // One for the nudge, one for the new phase, and one every 2.5 seconds.
+    RECORD.forEach((path) => expect(reads(path)).toBeLessThanOrEqual(4))
+    RECORD.forEach((path) => expect(reads(path)).toBeGreaterThanOrEqual(3))
+    expect(screen.queryByText('Bad gateway')).toBeNull()
+
+    fake.refusals.clear()
+    await userEvent.click(screen.getByRole('radio', { name: 'Transcript' }))
+    expect(await screen.findByText('One last thing.', {}, SOON)).toBeTruthy()
+    await wait(300)
+    fake.asked.length = 0
+    await wait(3_500)
+    expect(fake.asked).toEqual([])
+  }, 25_000)
+
+  it('is told of more before a slow read is done, and finishes it, then reads once more', async () => {
+    await reading()
+    fake.say('It slips.')
+    const [lines = ''] = RECORD
+    lag.set(lines, 700)
+    fake.asked.length = 0
+    for (let nudge = 0; nudge < 6; nudge += 1) {
+      told()
+      await wait(200)
+    }
+    // Still being told, every 200 ms, and it is there.
+    expect(screen.getByText('It slips.')).toBeTruthy()
+    fake.say('And the last of it.')
+    told()
+    expect(await screen.findByText('And the last of it.', {}, SOON)).toBeTruthy()
+    expect(reads(lines)).toBeLessThanOrEqual(4)
+  }, 15_000)
+
+  it('does not take away what is read for one failure, nor say so', async () => {
+    await reading()
+    fake.refusals.set(`GET ${RECORD[0]}`, new Refused(502, 'bad_gateway', 'Bad gateway'))
+    told()
+    await wait(100)
+    expect(screen.getByText('Okay, is everyone here?')).toBeTruthy()
+    expect(screen.queryByText('Bad gateway')).toBeNull()
   })
 })
 

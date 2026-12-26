@@ -5,14 +5,17 @@
  * everything read under `queryKeys.meeting` is then read again. Where there is
  * no socket for the project — a proxy that will not carry one, or a page on
  * another project while the meeting runs on — a live meeting is polled instead,
- * at about the pace somebody reading along would notice.
+ * at about the pace somebody reading along would notice. A read that fails is
+ * asked again at that pace either way.
  */
 
 import { useInfiniteQuery, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef } from 'react'
 import { ApiError, api, type Meeting, type MeetingLine, type MeetingPhase } from '../../api/client'
-import { queryKeys, useInvalidate } from '../../api/queries'
+import { queryKeys } from '../../api/queries'
+import { readAgain } from '../../api/readAgain'
 import { useBoardSocket } from '../useBoardSocket'
+import { isRefusal, useLastingError } from './useLastingError'
 
 const POLL_MS = 2_500
 /** Nothing is being said while it is paused, but somebody may press Resume. */
@@ -46,6 +49,28 @@ function usePace(projectKey: string): (phase: MeetingPhase | undefined) => numbe
   }
 }
 
+/**
+ * How everything about a meeting is read: never from a cache alone, because
+ * what was missed while the page was elsewhere was missed for good, with no
+ * socket listening.
+ *
+ * One that fails is not retried but read again, by `soon`. A retry waits for the
+ * tab to be looked at, and every later read, whoever asks for it, waits with
+ * it: one failure in a hidden tab would leave a microphone on with nobody
+ * asking after its meeting. A read begun while offline would wait for the same
+ * thing, and `offlineFirst` sends it.
+ */
+const READING = { staleTime: 0, retry: false, networkMode: 'offlineFirst' } as const
+
+/**
+ * When to read again: after a failure soon, whatever the phase and whether or
+ * not a socket is up, since the nudge that asked for it has been and gone; and
+ * otherwise at the `usual` pace.
+ */
+function soon(error: Error | null, usual: number | false): number | false {
+  return error !== null && !isRefusal(error) ? POLL_MS : usual
+}
+
 /** A project's meetings, newest first, a page at a time. */
 export function useMeetingList(projectKey: string) {
   return useInfiniteQuery({
@@ -57,10 +82,6 @@ export function useMeetingList(projectKey: string) {
   })
 }
 
-/**
- * One meeting, never from a cache alone: what was missed while the page was
- * elsewhere was missed for good, because no socket was listening.
- */
 export function useMeeting(
   meetingId: string,
   projectKey: string,
@@ -71,32 +92,16 @@ export function useMeeting(
     watched?: boolean
   } = {},
 ) {
-  const queryClient = useQueryClient()
-  const queryKey = queryKeys.meeting(meetingId)
   const pace = usePace(projectKey)
   return useQuery({
-    queryKey,
+    ...READING,
+    queryKey: queryKeys.meeting(meetingId),
     queryFn: ({ signal }) => api.getMeeting(meetingId, signal),
-    staleTime: 0,
-    refetchInterval: ({ state: { data, error } }) => {
-      if (watched) return POLL_MS
-      const failed = data !== undefined && error !== null && !isGone(error)
-      return failed ? POLL_MS : pace(data?.phase)
-    },
+    refetchInterval: ({ state: { data, error } }) =>
+      watched ? POLL_MS : soon(error, pace(data?.phase)),
     refetchIntervalInBackground: watched,
-    // Retried only until it has been read once; after that the next read is the
-    // retry. A retry waits for the tab to be looked at, and every later read,
-    // whoever asks for it, waits with it: one failure in a hidden tab would
-    // leave a microphone on with nobody asking after its meeting.
-    retry: (failures, error) =>
-      queryClient.getQueryData(queryKey) === undefined && !isGone(error) && failures < 2,
-    // A read begun while offline would wait for the same thing. This sends it.
-    networkMode: 'offlineFirst',
   })
 }
-
-/** A meeting that is not there will not be there in a second either. */
-const isGone = (error: unknown) => error instanceof ApiError && error.code === 'not_found'
 
 /** Keep what an answer said of a meeting, where everything that draws it looks. */
 export async function rememberMeeting(queryClient: QueryClient, said: Meeting): Promise<void> {
@@ -160,9 +165,12 @@ function firstUnsettled(pages: LinePages['pages']): number {
 /** Everything said, changed and asked in a meeting. */
 export function useMeetingRecord(meetingId: string, projectKey: string, phase: MeetingPhase) {
   const queryClient = useQueryClient()
-  const invalidate = useInvalidate()
   const pace = usePace(projectKey)
-  const kept = { staleTime: 0, refetchInterval: () => pace(phase) }
+  const kept = {
+    ...READING,
+    refetchInterval: ({ state: { error } }: { state: { error: Error | null } }) =>
+      soon(error, pace(phase)),
+  }
 
   // Read once more whenever it stops or goes on, socket or no socket: the last
   // thing before the change may be what the change was heard ahead of.
@@ -170,12 +178,10 @@ export function useMeetingRecord(meetingId: string, projectKey: string, phase: M
   useEffect(() => {
     if (read.current === phase) return
     read.current = phase
-    void invalidate(
-      queryKeys.meetingLines(meetingId),
-      queryKeys.meetingChanges(meetingId),
-      queryKeys.meetingQuestions(meetingId),
-    )
-  }, [invalidate, meetingId, phase])
+    void readAgain(queryClient, queryKeys.meetingLines(meetingId))
+    void readAgain(queryClient, queryKeys.meetingChanges(meetingId))
+    void readAgain(queryClient, queryKeys.meetingQuestions(meetingId))
+  }, [queryClient, meetingId, phase])
 
   const lines = useQuery({
     queryKey: queryKeys.meetingLines(meetingId),
@@ -197,6 +203,9 @@ export function useMeetingRecord(meetingId: string, projectKey: string, phase: M
     queryFn: ({ signal }) => api.listMeetingQuestions(meetingId, signal),
     ...kept,
   })
+  const linesError = useLastingError(lines)
+  const changesError = useLastingError(changes)
+  const questionsError = useLastingError(questions)
   const said = useMemo(() => lines.data?.pages.flatMap((page) => page.items), [lines.data])
   // One that was asked again, better, is not asked twice.
   const asked = useMemo(
@@ -210,6 +219,7 @@ export function useMeetingRecord(meetingId: string, projectKey: string, phase: M
     lines: said,
     changes: changes.data,
     questions: asked,
-    error: lines.error ?? changes.error ?? questions.error,
+    /** What has kept one of them from being read for a while. */
+    error: linesError ?? changesError ?? questionsError,
   }
 }

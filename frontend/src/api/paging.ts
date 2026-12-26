@@ -54,11 +54,16 @@ export function fetchPage<T>(
  * For the lists that are a set of choices, which are short in practice and
  * wrong if cut short.
  */
-export async function fetchAllPages<T>(path: string, signal?: AbortSignal): Promise<T[]> {
+export function fetchAllPages<T>(path: string, signal?: AbortSignal): Promise<T[]> {
+  return everyPage((after) => fetchPage<T>(path, after, MAX_PAGE, signal))
+}
+
+/** The rows of every page `read` finds, for a list whose pages are read in some way of its own. */
+export async function everyPage<T>(read: (after: string | null) => Promise<Page<T>>): Promise<T[]> {
   const rows: T[] = []
   let after: string | null = null
   do {
-    const page: Page<T> = await fetchPage<T>(path, after, MAX_PAGE, signal)
+    const page: Page<T> = await read(after)
     rows.push(...page.items)
     after = page.next
   } while (after)
