@@ -127,7 +127,7 @@ const cardOnBoard = (title: string) => screen.queryByText(title)
 
 describe('what the voice opens', () => {
   it.each<[OpenTarget, string]>([
-    [{ kind: 'board', projectKey: 'HWL', status: null }, '/p/HWL/board'],
+    [{ kind: 'board', projectKey: 'HWL', status: null, board: null }, '/p/HWL/board'],
     [{ kind: 'goal', ref: 'ATL-G1' }, '/p/ATL/goals/ATL-G1'],
     [{ kind: 'area', projectKey: 'ATL', area: 'vault' }, '/p/ATL/vault'],
     [{ kind: 'area', projectKey: 'ATL', area: 'agents' }, '/p/ATL/agents'],
@@ -149,7 +149,7 @@ describe('what the voice opens', () => {
     await screen.findByText('Scrape interval')
     expect(cardOnBoard('Log shipping')).toBeNull()
 
-    open({ kind: 'board', projectKey: 'ATL', status: 'blocked' })
+    open({ kind: 'board', projectKey: 'ATL', status: 'blocked', board: 'general' })
 
     await screen.findByText('Log shipping')
     expect(cardOnBoard('Scrape interval')).toBeNull()
@@ -158,6 +158,45 @@ describe('what the voice opens', () => {
     act(() => router.history.back())
     await screen.findByText('Scrape interval')
     expect(cardOnBoard('Log shipping')).toBeNull()
+  })
+
+  it('lets go of what was searched for on the board, which would hide them', async () => {
+    await speakTo('/p/ATL/board')
+    await screen.findByText('Scrape interval')
+    await userEvent.type(screen.getByLabelText('Search tasks'), 'scrape')
+
+    open({ kind: 'board', projectKey: 'ATL', status: 'blocked', board: 'general' })
+
+    await screen.findByText('Log shipping')
+    expect(screen.getByLabelText<HTMLInputElement>('Search tasks').value).toBe('')
+
+    // Asked again, of a board that has been searched since.
+    await userEvent.type(screen.getByLabelText('Search tasks'), 'scrape')
+    await waitFor(() => expect(cardOnBoard('Log shipping')).toBeNull())
+    open({ kind: 'board', projectKey: 'ATL', status: 'blocked', board: 'general' })
+    await screen.findByText('Log shipping')
+  })
+
+  it('opens the board of the template its cards have, whichever was looked at last', async () => {
+    const { '/projects/ATL/tasks': tasks, '/projects/ATL/templates': templates } = ANSWERS
+    const bug = { id: 'bug-id', name: 'Bug', allowed_column_ids: [], stages: [] }
+    const loop = card(9, 'Login loop', { status: 'blocked', template_id: 'bug-id' })
+    ANSWERS['/projects/ATL/templates'] = { items: [bug], next: null }
+    ANSWERS['/projects/ATL/tasks'] = {
+      columns: [{ column_id: 'todo', total: 4, next: null, items: [...CARDS, loop] }],
+    }
+    try {
+      await speakTo('/p/ATL/board')
+      await screen.findByText('Scrape interval')
+      open({ kind: 'board', projectKey: 'ATL', status: 'blocked', board: 'bug-id' })
+      await screen.findByText('Login loop')
+      expect(cardOnBoard('Log shipping')).toBeNull()
+      open({ kind: 'board', projectKey: 'ATL', status: 'blocked', board: 'general' })
+      await screen.findByText('Log shipping')
+    } finally {
+      ANSWERS['/projects/ATL/tasks'] = tasks
+      ANSWERS['/projects/ATL/templates'] = templates
+    }
   })
 
   it('opens Today over the board of the project it is of', async () => {
