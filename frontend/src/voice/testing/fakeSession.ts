@@ -12,6 +12,8 @@ export interface FakeSession extends VoiceSession {
   readonly micOpen: boolean
   /** Everything the page has told the brain, oldest first. */
   readonly sent: readonly PageMessage[]
+  /** Everything said in the person's place. */
+  readonly said: readonly string[]
   input: number
   output: number
   /** The microphone is live. */
@@ -58,6 +60,7 @@ export function fakeSession(): FakeSession {
   const listeners = new Set<() => void>()
   const commandListeners = new Set<(command: VoiceCommand) => void>()
   const sent: PageMessage[] = []
+  const said: string[] = []
   let snapshot: VoiceSnapshot = { phase: 'idle', heard: '', failure: null }
 
   function become(next: Partial<VoiceSnapshot>) {
@@ -69,6 +72,7 @@ export function fakeSession(): FakeSession {
     input: 0,
     output: 0,
     sent,
+    said,
     get micOpen() {
       return snapshot.phase !== 'idle'
     },
@@ -90,6 +94,7 @@ export function fakeSession(): FakeSession {
       return () => commandListeners.delete(listener)
     },
     send: (message) => void sent.push(message),
+    say: (words) => void said.push(words),
     connect: () => become({ phase: 'listening' }),
     become: (phase, heard) => become({ phase, ...(heard === undefined ? {} : { heard }) }),
     fail: (failure) => become({ phase: 'idle', failure }),

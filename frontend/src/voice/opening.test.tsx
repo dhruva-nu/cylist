@@ -131,6 +131,7 @@ describe('what the voice opens', () => {
     [{ kind: 'goal', ref: 'ATL-G1' }, '/p/ATL/goals/ATL-G1'],
     [{ kind: 'area', projectKey: 'ATL', area: 'vault' }, '/p/ATL/vault'],
     [{ kind: 'area', projectKey: 'ATL', area: 'agents' }, '/p/ATL/agents'],
+    [{ kind: 'area', projectKey: 'ATL', area: 'meetings' }, '/p/ATL/meetings'],
   ])('goes to %o', async (target, there) => {
     await speakTo()
     open(target)

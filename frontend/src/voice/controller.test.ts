@@ -246,6 +246,34 @@ describe('a waiting change', () => {
     expect(session.sent).toContainEqual({ type: 'proposal_decided', proposal_id: 'p1' })
   })
 
+  it('has the voice say what came of the button', async () => {
+    asking()
+    voice.confirm()
+    await settle()
+    expect(session.said).toEqual(['I pressed the button.'])
+
+    confirm.mockResolvedValue('stale')
+    asking({ ...MOVE, id: 'p2' })
+    voice.confirm()
+    await settle()
+    expect(session.said).toHaveLength(2)
+  })
+
+  it('does not speak over a yes said aloud that is already being answered', async () => {
+    asking()
+    voice.confirm()
+    session.command({ type: 'proposal_closed', proposalId: 'p1', outcome: 'confirmed' })
+    await settle()
+    expect(session.said).toEqual([])
+  })
+
+  it('has nothing said about one that was cancelled', async () => {
+    asking()
+    voice.cancel()
+    await settle()
+    expect(session.said).toEqual([])
+  })
+
   it('cannot be cancelled once the yes is on its way', () => {
     confirm.mockReturnValue(new Promise(() => undefined))
     asking()

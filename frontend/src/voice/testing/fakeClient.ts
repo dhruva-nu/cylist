@@ -25,6 +25,7 @@ class Line {
   hungUp = 0
   connectedWith: unknown = null
   readonly sent: { event: string; payload: unknown }[] = []
+  readonly typed: string[] = []
   /** The elements the voice may be heard on. */
   readonly outputs: HTMLAudioElement[] = []
   #health: ((health: unknown) => void) | null = null
@@ -98,6 +99,10 @@ export const fakePipecat = {
     }
     sendUIEvent(event: string, payload: unknown) {
       this.#line.sent.push({ event, payload })
+    }
+    sendText(words: string) {
+      this.#line.typed.push(words)
+      return Promise.resolve()
     }
     disconnectBot() {
       if (!this.#line.up) throw new Error('Not ready')

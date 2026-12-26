@@ -36,6 +36,8 @@ export interface Call {
   /** Join. Resolves once the far side is ready, and rejects if it never is. */
   connect(connection: VoiceConnection): Promise<void>
   send(event: string, payload: Record<string, unknown>): void
+  /** Typed rather than spoken, and answered the same. */
+  say(words: string): void
   inputLevel(): number
   outputLevel(): number
   /** Hang up and let go of the microphone, however far this got. Safe to call twice. */
@@ -99,6 +101,10 @@ export function openCall(events: CallEvents, { playsVoice, patience }: CallOptio
       await client.connect(connectable(connection))
     },
     send: (event, payload) => client.sendUIEvent(event, payload),
+    say(words) {
+      // Lost with the line if it goes, which is told of in its own way.
+      client.sendText(words).catch(() => undefined)
+    },
     inputLevel: () => input,
     outputLevel: () => speaker?.level() ?? 0,
     async close() {

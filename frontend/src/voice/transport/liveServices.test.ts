@@ -373,6 +373,26 @@ describe('a conversation', () => {
   })
 })
 
+describe('the two buttons', () => {
+  it.each(['confirm', 'cancel'] as const)('%s and tell how the change ended', async (button) => {
+    answer = () => Promise.resolve(Response.json({ id: 'p1', outcome: 'stale' }))
+    await expect(voiceServices().proposals[button]('p1')).resolves.toBe('stale')
+    expect(asked).toEqual([`POST /voice/proposals/p1/${button}`])
+  })
+
+  it.each(['confirm', 'cancel'] as const)('%s hand on what the server refused', async (button) => {
+    refuse(403, 'role_forbids')
+    await expect(voiceServices().proposals[button]('p1')).rejects.toMatchObject({ status: 403 })
+  })
+
+  it('say words in the person’s place, once there is somebody to say them to', async () => {
+    session.say('I pressed the button.')
+    await live()
+    session.say('I pressed the button.')
+    expect(line.typed).toEqual(['I pressed the button.'])
+  })
+})
+
 describe('a meeting', () => {
   // Through `voiceServices`, as the page does: with nothing plugged in, it is a real call.
 

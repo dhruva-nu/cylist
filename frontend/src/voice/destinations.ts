@@ -9,6 +9,7 @@ import type { Destination } from './controller'
  * not followed, whatever it is.
  */
 const AREAS = {
+  meetings: '/p/$projectKey/meetings',
   goals: '/p/$projectKey/goals',
   docs: '/p/$projectKey/docs',
   files: '/p/$projectKey/files',

@@ -30,6 +30,7 @@ import {
 import type { VoiceServices } from './services'
 import { pageHoldsText } from './unsaved'
 import {
+  PRESSED,
   isLive,
   type Unsubscribe,
   type VoiceFailure,
@@ -400,6 +401,9 @@ export class VoiceController {
       .then(
         (outcome) => {
           this.#sendDecided(change.id)
+          // The voice says what came of it. A yes said aloud at the same moment
+          // may have won, and then it is already saying so.
+          if (outcome !== 'cancelled' && !this.#over.has(change.id)) this.session.say(PRESSED)
           this.#settle(change, outcome)
         },
         (error: unknown) => {

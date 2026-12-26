@@ -2,14 +2,8 @@
 
 import { ApiError } from '../../api/http'
 import { voiceApi } from '../../api/voice'
-import type { ProposalActions, VoiceServices } from '../services'
+import type { VoiceServices } from '../services'
 import { RefusedError, liveSession, type Opened } from './liveSession'
-
-/** Nothing can ask for a change yet, so nothing is ever there to be settled. */
-const proposals: ProposalActions = {
-  confirm: () => Promise.reject(new Error('Voice isn’t available right now.')),
-  cancel: () => Promise.resolve('cancelled'),
-}
 
 export const liveServices: VoiceServices = {
   createSession: () => liveSession({ open: openBoardSession }),
@@ -18,7 +12,11 @@ export const liveServices: VoiceServices = {
       open: async () => ({ connection: await options.open() }),
       silent: options.silent,
     }),
-  proposals,
+  proposals: {
+    confirm: async (id) => (await voiceApi.confirmChange(id)).outcome,
+    // Sent on the way out of a page too, as the end of the session is.
+    cancel: async (id) => (await voiceApi.cancelChange(id, { keepalive: true })).outcome,
+  },
 }
 
 async function openBoardSession(): Promise<Opened> {

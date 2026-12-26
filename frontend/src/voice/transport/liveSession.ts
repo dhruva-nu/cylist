@@ -246,5 +246,9 @@ export function liveSession({ open, silent = false }: LiveSessionOptions): Voice
       if (current?.readyAt == null) return
       current.call?.send(type, payload)
     },
+    say(words) {
+      if (current?.readyAt == null) return
+      current.call?.say(words)
+    },
   }
 }
