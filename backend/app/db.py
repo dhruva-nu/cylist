@@ -96,10 +96,14 @@ def is_passing(error: Exception) -> bool:
     """
     if isinstance(error, OSError | PoolTimeoutError):
         return True
-    if not isinstance(error, DBAPIError):
-        return False
-    state = getattr(error.orig, "sqlstate", None) or ""
-    return error.connection_invalidated or state[:2] in {"08", "40", "53", "57"}
+    # What connecting raises is the driver's own error, with no statement to wrap it for.
+    raised: object = error
+    if isinstance(error, DBAPIError):
+        if error.connection_invalidated:
+            return True
+        raised = error.orig
+    state = getattr(raised, "sqlstate", None) or ""
+    return state[:2] in {"08", "40", "53", "57"}
 
 
 async def flush_or_refuse(session: AsyncSession, refusal: AppError) -> None:

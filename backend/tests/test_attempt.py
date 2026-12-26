@@ -6,9 +6,17 @@ from __future__ import annotations
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import event, select
+from asyncpg.exceptions import (
+    AdminShutdownError,
+    CannotConnectNowError,
+    ConnectionDoesNotExistError,
+    InvalidPasswordError,
+    TooManyConnectionsError,
+)
+from sqlalchemy import event, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.orm import Session
 
 from app.db import OUTBOX, Database, attempt, is_passing, publish_into
@@ -98,3 +106,29 @@ def _refused(sqlstate: str | None) -> DBAPIError:
 )
 def test_only_the_databases_own_troubles_pass(error: Exception, passing: bool) -> None:
     assert is_passing(error) is passing
+
+
+@pytest.mark.parametrize(
+    ("refusal", "passing"),
+    [
+        (CannotConnectNowError, True),
+        (TooManyConnectionsError, True),
+        (ConnectionDoesNotExistError, True),
+        (AdminShutdownError, True),
+        (ConnectionRefusedError, True),
+        (InvalidPasswordError, False),
+    ],
+)
+async def test_so_do_those_of_connecting_to_it(refusal: type[Exception], passing: bool) -> None:
+    """As a database that is starting up says no: the driver's own error, which nothing
+    has wrapped, since there was no statement yet to wrap it for."""
+
+    async def refuse() -> None:
+        raise refusal("the database system is starting up")
+
+    engine = create_async_engine("postgresql+asyncpg://nobody@localhost/x", async_creator=refuse)
+    with pytest.raises(Exception) as caught:
+        async with engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    await engine.dispose()
+    assert is_passing(caught.value) is passing
