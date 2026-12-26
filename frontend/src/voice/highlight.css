@@ -10,7 +10,8 @@
 [data-voice-looking][data-voice-looking] {
   box-shadow:
     0 0 0 var(--voice-ring-gap, 2px) var(--voice-ring-ground, var(--paper)),
-    0 0 0 calc(var(--voice-ring-gap, 2px) + 2px) var(--voice-ring);
+    0 0 0 calc(var(--voice-ring-gap, 2px) + 2px) var(--voice-ring),
+    var(--voice-ring-over, 0 0 transparent);
 
   /* Room for the ring when it is scrolled to the edge of what it is in. */
   scroll-margin: 12px;

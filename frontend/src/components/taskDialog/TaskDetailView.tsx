@@ -92,6 +92,7 @@ export function TaskDetailView({
     <Modal
       wide
       title={task.reference}
+      target={`card:${task.reference}`}
       onClose={() => {
         asked?.cancel()
         onClose()
