@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
@@ -229,12 +229,13 @@ async def sync(session: AsyncSession, picked: DayPick) -> None:
     await session.flush()
 
 
-async def sync_day(session: AsyncSession, project: Project, person_id: UUID, day: date) -> None:
-    """:func:`sync` every card on one person's day.
+async def _hold_day(session: AsyncSession, project: Project, person_id: UUID, day: date) -> None:
+    """Keep everybody else off a person's day until this transaction is over.
 
-    One at a time: a plan is brought in step by reading it, and two readers at
-    once would each add what is new on a card. The second waits here, and finds
-    it added.
+    Whatever changes to-dos holds the pick they are under first, here or in
+    :func:`_hold_todo`, and only then writes to them. In the other order two
+    changes could each hold what the other waits for. What was read before is
+    to be read again: it may have changed while this waited.
     """
     await session.execute(
         select(DayPick.id)
@@ -242,11 +243,37 @@ async def sync_day(session: AsyncSession, project: Project, person_id: UUID, day
             DayPick.person_id == person_id,
             DayPick.project_id == project.id,
             DayPick.day == day,
-            DayPick.task_id.is_not(None),
         )
         .order_by(DayPick.id)
         .with_for_update(key_share=True)
     )
+
+
+async def _hold_todo(session: AsyncSession, todo: Todo) -> None:
+    """The same for one to-do, read afresh once its pick is held.
+
+    Raises:
+        NotFoundError: if it has gone meanwhile, by itself or with its card.
+    """
+    todo_id = todo.id
+    await session.execute(
+        select(DayPick.id).where(DayPick.id == todo.pick_id).with_for_update(key_share=True)
+    )
+    found = await session.scalar(
+        select(Todo).where(Todo.id == todo_id).execution_options(populate_existing=True)
+    )
+    if found is None:
+        raise _no_todo(todo_id)
+
+
+async def sync_day(session: AsyncSession, project: Project, person_id: UUID, day: date) -> None:
+    """:func:`sync` every card on one person's day.
+
+    One at a time: a plan is brought in step by reading it, and two readers at
+    once would each add what is new on a card. The second waits here, and finds
+    it added.
+    """
+    await _hold_day(session, project, person_id, day)
     for picked in await picks_for(session, project, person_id, day):
         await sync(session, picked)
 
@@ -309,8 +336,16 @@ async def own_pick(session: AsyncSession, person_id: UUID, pick_id: UUID) -> Day
     """
     found = await session.get(DayPick, pick_id, options=pick_loads())
     if found is None or found.person_id != person_id:
-        raise NotFoundError(f"No pick matching {str(pick_id)!r}.")
+        raise _no_pick(pick_id)
     return found
+
+
+def _no_pick(pick_id: UUID) -> NotFoundError:
+    return NotFoundError(f"No pick matching {str(pick_id)!r}.")
+
+
+def _no_todo(todo_id: UUID) -> NotFoundError:
+    return NotFoundError(f"No to-do matching {str(todo_id)!r}.")
 
 
 async def own_todo(session: AsyncSession, person_id: UUID, todo_id: UUID) -> Todo:
@@ -325,7 +360,7 @@ async def own_todo(session: AsyncSession, person_id: UUID, todo_id: UUID) -> Tod
         .where(Todo.id == todo_id, DayPick.person_id == person_id)
     )
     if found is None:
-        raise NotFoundError(f"No to-do matching {str(todo_id)!r}.")
+        raise _no_todo(todo_id)
     return found
 
 
@@ -335,11 +370,17 @@ async def unpick(session: AsyncSession, picked: DayPick) -> None:
     Raises:
         UnprocessableRequestError: for the free pick, which is not a card on
             the day. Its to-dos are deleted one by one.
+        NotFoundError: if it was taken off meanwhile.
     """
     if picked.task_id is None:
         raise UnprocessableRequestError("To-dos about no card are not a card to take off the day.")
-    await session.delete(picked)
-    await session.flush()
+    # The row and not the object, which would delete the to-dos it was read with
+    # before the pick: see _hold_day. The database takes them after it.
+    gone = await session.scalar(
+        delete(DayPick).where(DayPick.id == picked.id).returning(DayPick.id)
+    )
+    if gone is None:
+        raise _no_pick(picked.id)
 
 
 async def add_todo(
@@ -393,7 +434,9 @@ async def update_todo(session: AsyncSession, todo: Todo, data: TodoUpdate) -> To
     Raises:
         UnprocessableRequestError: for a to-do already handed on to another
             day — see :func:`refuse_moved`.
+        NotFoundError: if it was deleted meanwhile.
     """
+    await _hold_todo(session, todo)
     refuse_moved(todo)
     if data.text is not None:
         text = _clean(data.text)
@@ -413,9 +456,14 @@ def _set_state(todo: Todo, state: TodoState) -> None:
 
 async def delete_todo(session: AsyncSession, todo: Todo) -> None:
     """Delete a to-do. One imported from the card is remembered as dismissed,
-    so keeping the pick in step with the card does not put it back."""
+    so keeping the pick in step with the card does not put it back.
+
+    Raises:
+        NotFoundError: if it was deleted meanwhile.
+    """
+    await _hold_todo(session, todo)
     if todo.source is not None:
-        picked = await session.get(DayPick, todo.pick_id)
+        picked = await session.get(DayPick, todo.pick_id, populate_existing=True)
         if picked is not None and todo.source not in picked.dismissed:
             picked.dismissed = [*picked.dismissed, todo.source]
     await session.delete(todo)
@@ -479,6 +527,7 @@ async def wrap_up(
     if to_day <= day:
         raise UnprocessableRequestError("To-dos can only be moved on to a later day.")
 
+    await _hold_day(session, project, person_id, day)
     picks = await picks_for(session, project, person_id, day)
     free = await free_pick(session, project, person_id, day)
     if free is not None:

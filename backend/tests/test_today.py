@@ -896,3 +896,58 @@ async def test_two_reads_of_a_day_at_once_both_follow_the_card(signed_in: AsyncC
         assert [answer.status_code for answer in answers] == [200] * 6
     [picked] = (await plan(signed_in, project, TODAY_HERE))["picks"]
     assert [todo["text"] for todo in picked["todos"]] == [f"Step {step}" for step in range(5)]
+
+
+async def _picked_and_changed(client: AsyncClient, project: str, card: str) -> dict:
+    """A card on the day with a to-do of its own, and something newer on the card."""
+    picked = await pick(client, project, card, TODAY_HERE)
+    await add_todo(client, picked["id"], "By hand")
+    for step in ("synced", "new"):
+        added = await client.post(f"/tasks/{card}/checklist", json={"title": step})
+        assert added.status_code == 201, added.text
+        if step == "synced":
+            [picked] = (await plan(client, project, TODAY_HERE))["picks"]
+    # Ticked on the board, so that a read has to write to what is there already.
+    [item, *_] = (await client.get(f"/tasks/{card}")).json()["checklist"]
+    ticked = await client.patch(f"/checklist/{item['id']}", json={"state": "done"})
+    assert ticked.status_code == 200, ticked.text
+    return picked
+
+
+async def test_a_card_is_taken_off_a_day_that_is_being_read(signed_in: AsyncClient) -> None:
+    project = await make_project(signed_in)
+    for number in range(5):
+        card = await make_card(signed_in, project, f"Card {number}")
+        picked = await _picked_and_changed(signed_in, project, card)
+        read = {"date": TODAY_HERE}
+        answers = await asyncio.gather(
+            signed_in.get(f"/projects/{project}/today", params=read),
+            signed_in.delete(f"/today/picks/{picked['id']}"),
+            signed_in.get(f"/projects/{project}/today", params=read),
+            signed_in.get(f"/projects/{project}/reports/day", params=read),
+        )
+        assert [answer.status_code for answer in answers] == [200] * 4
+        assert (await plan(signed_in, project, TODAY_HERE))["picks"] == []
+
+
+async def test_a_to_do_changed_as_its_card_is_taken_off_is_changed_or_gone(
+    signed_in: AsyncClient,
+) -> None:
+    project = await make_project(signed_in)
+    for number in range(5):
+        card = await make_card(signed_in, project, f"Card {number}")
+        picked = await _picked_and_changed(signed_in, project, card)
+        first, second = (f"/today/todos/{todo['id']}" for todo in picked["todos"])
+        removed, *changed = await asyncio.gather(
+            signed_in.delete(f"/today/picks/{picked['id']}"),
+            signed_in.patch(first, json={"text": "Reworded"}),
+            signed_in.patch(second, json={"state": "done"}),
+            signed_in.delete(first),
+            signed_in.post(
+                f"/projects/{project}/today/wrap-up",
+                json={"day": TODAY_HERE, "to_day": "2099-01-01", "move": []},
+            ),
+        )
+        assert removed.status_code == 200, removed.text
+        assert {answer.status_code for answer in changed} <= {200, 404}
+        assert (await plan(signed_in, project, TODAY_HERE))["picks"] == []
