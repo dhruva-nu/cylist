@@ -33,7 +33,7 @@ from app.services import agent_prompts, tasks
 from app.voice.board import answers, facts
 from app.voice.board.answers import INFORMATION
 from app.voice.board.desk import Area
-from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT
+from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
 from app.voice.voqalize.board import AT_WORK, NOT_READ, BoardBrain
 from tests.conftest import cards_of
 from tests.test_voice_worker import Worker, end_reason, hung_up, open_session
@@ -694,6 +694,23 @@ class TestPointing:
 
 class TestWhatItCannotDo:
     """AC16."""
+
+    @pytest.mark.parametrize(
+        ("asked", "where"),
+        [
+            ("delete a card", "You can do it from the card."),
+            ("delete anything else", "You can do it on the page it is on."),
+            ("change a role", "That's under Roles."),
+            ("deploy, merge or release", "The card links to its pull request."),
+            ("allow or approve", "You can do it on the card."),
+            ("change anything else about a card", "You can do it on the card."),
+            ("change anything that is not a card", "You can do it on the page it is on."),
+        ],
+    )
+    def test_it_is_told_to_say_where_what_it_refuses_is_done(self, asked: str, where: str) -> None:
+        refusals = SYSTEM.split("WHAT YOU CANNOT DO")[1].split("\n\n")[0].split("\n")
+        [refusal] = [line for line in refusals if line.startswith(f"- {asked}")]
+        assert refusal.endswith(where)
 
     async def test_nothing_the_model_is_given_can_change_anything(
         self, database: Database, board: Board, worker: OnBoard
