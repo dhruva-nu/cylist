@@ -160,7 +160,8 @@ class MeetingQuestionRead(ReadModel):
     )
     text: str = Field(
         description="The question in words: \"Nobody took this one. Add 'Check the staging "
-        "certificate'?\", 'Which card is this about?', 'Tell the agent: page #ops?'."
+        "certificate'?\", 'Which card is this about?', or 'Is this about LAB-3?' if there is "
+        "only one it could be, and 'Tell the agent: page #ops?'."
     )
     title: str | None = Field(description="For `owner`, what the new card would be called.")
     due_date: date | None = Field(description="For `owner`, the date that was heard, if any.")

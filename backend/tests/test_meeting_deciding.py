@@ -1025,6 +1025,96 @@ class TestSayingWhichCard:
         assert self._then(first, item, then) == []
 
 
+class TestATitleWithSuchWordsInIt:
+    """A word that would change what a sentence says does not when it is in a name."""
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Start page redesign",
+            "Getting started guide",
+            "Drop-off report",
+            "Close button fix",
+            "Mark as done button",
+            "Move to cloud",
+            "When-to-deploy guide",
+            "Once-a-week digest",
+            "Blocked users page",
+            "Not found page",
+            "Pause and resume",
+        ],
+    )
+    def test_is_a_card_like_any_other(self, title: str) -> None:
+        one, name = card(50, title), title.lower()
+        for said, item, part in (
+            (f"The {name} is due on Friday.", about("due_date", one, when="Friday"), "due_date"),
+            (f"Move the {name} to Friday.", about("due_date", one, when="Friday"), "due_date"),
+            (f"Rahul will take the {name}.", about("assign", one, who="Rahul"), "assignee"),
+            (
+                f"The {name} is blocked by the disk.",
+                about("block", one, text="The disk"),
+                "blocked",
+            ),
+            (f"The {name} can go on.", about("unblock", one), "unblocked"),
+            (
+                f"The {name} failed twice last night in staging.",
+                about("comment", one, text="Failed twice last night in staging"),
+                "comment",
+            ),
+        ):
+            assert shown(settled_by(said, item, cards=[one])) == [("change", one.id, part)], said
+        said = f"Rahul will take the {name} by Friday."
+        out = settled_by(said, task(title, who="Rahul", when="Friday"))
+        assert [one[2:] for one in shown(out)] == [("Rahul", FRIDAY)]
+
+    def test_by_part_of_its_name(self) -> None:
+        page = card(50, "Start page redesign")
+        item = about("due_date", page, when="Friday")
+        out = settled_by("Move the start page to Friday.", item, cards=[page])
+        assert shown(out) == [("change", page.id, "due_date")]
+
+    @pytest.mark.parametrize(
+        ("said", "title"),
+        [
+            (
+                "Rahul will update the getting started guide by Friday.",
+                "Update the getting started guide",
+            ),
+            ("Rahul will redesign the start page by Friday.", "Redesign the start page"),
+        ],
+    )
+    def test_nor_does_new_work_lose_its_day(self, said: str, title: str) -> None:
+        out = settled_by(said, task(title, who="Rahul", when="Friday"))
+        assert shown(out) == [("card", title, "Rahul", FRIDAY)]
+        out = settled_by(said.replace("Rahul will", "Someone should"), task(title, when="Friday"))
+        assert shown(out) == [("who?", title, FRIDAY)]
+
+    def test_and_it_still_does_outside_the_name(self) -> None:
+        guide = card(50, "When-to-deploy guide")
+        said = "The when-to-deploy guide is due on Friday once the disk arrives."
+        out = settled_by(said, about("due_date", guide, when="Friday"), cards=[guide])
+        assert shown(out) == [("which?", {guide.id}, "due_date")]
+        page = card(51, "Start page redesign")
+        said = "Rahul will start the start page redesign on Friday."
+        assert settled_by(said, about("due_date", page, when="Friday"), cards=[page]) == []
+        said = "The start page needs to start on Friday."
+        assert settled_by(said, about("due_date", page, when="Friday"), cards=[page]) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "title"),
+    [
+        ("Rahul will review the second draft by Friday.", "Review the 2nd draft"),
+        ("Rahul will review the 2nd draft by Friday.", "Review the second draft"),
+    ],
+)
+def test_the_second_and_the_2nd_are_one(said: str, title: str) -> None:
+    out = settled_by(said, task(title, who="Rahul", when="Friday"))
+    assert shown(out) == [("card", title, "Rahul", FRIDAY)]
+    out = settled_by(said, task(title.replace("2nd", "3rd").replace("second", "third")))
+    assert shown(out)[0][1] == said.rstrip(".")
+
+
 class TestTheDayItStarts:
     @pytest.mark.parametrize(
         "said",
@@ -1044,6 +1134,8 @@ class TestTheDayItStarts:
         assert shown(settled_by(said, task(when="Monday"))) == [("who?", "Load test", None)]
         said = "We will start the scrape interval on Monday."
         assert settled_by(said, about("due_date", SCRAPE, when="Monday"), cards=[SCRAPE]) == []
+        item = about("comment", SCRAPE, text="Starting on Monday")
+        assert shown(settled_by(said, item, cards=[SCRAPE])) == [("change", SCRAPE.id, "comment")]
 
     def test_and_the_day_it_ends_still_is(self) -> None:
         said = "Rahul will start the load test on Monday and finish it by Friday."

@@ -230,7 +230,7 @@ class _Decision:
         if person is not None and self._evidence.corrected(work) not in (None, person):
             return  # "No, Aditi will."
         takes = person is not None and self._evidence.gives(work, person, answers=asked is not None)
-        due = self._day(item)
+        due = self._day(item, work)
         if not takes and self._is_order(quote, title):
             return
 
@@ -382,7 +382,7 @@ class _Decision:
         """What to write, if it is this card's and was said so that it can be."""
         match item.kind:
             case Kind.DUE_DATE:
-                day = self._day(item)
+                day = self._day(item, Work([card]))
                 return DueDatePart(due_date=day) if day is not None else None
             case Kind.ASSIGN:
                 person = self._person(item)
@@ -450,7 +450,10 @@ class _Decision:
         about = frozenset[str]().union(*(self._scene.talk.about(card) for card in work.cards))
         own = frozenset[str]().union(*(one.telling for one in said)) - about
         own = frozenset(word for word in own if word.isdecimal() or not dates.is_a_day(word))
-        if len(own) < 2 and not any(self._evidence.remarks(work, one.text) for one in said):
+        if len(own) < 2 and not any(
+            self._evidence.remarks(work, one.text) or self._evidence.starts(one.text)
+            for one in said
+        ):
             return None
         if any(self._scene.talk.points_at(card)[-1] for card in work.cards):
             return 0
@@ -701,9 +704,9 @@ class _Decision:
         theirs is :meth:`_takes`."""
         return people.meant(item.who, self._scene.around.people, self._scene.said)
 
-    def _day(self, item: Item) -> date | None:
+    def _day(self, item: Item, work: Work) -> date | None:
         """The day some words name, if they were said and it is one to be done by."""
-        if not item.when or self._evidence.is_no_due_day(item.when):
+        if not item.when or self._evidence.is_no_due_day(work, item.when):
             return None
         lines = [*self._evidence.unread, self._scene.line.text]
         return dates.meant(item.when, self._scene.today, lines)
@@ -817,23 +820,23 @@ class _Decision:
         It may put one thing in a word of its own. A number, a day or somebody's name
         that nobody said it may not.
         """
-        lines = self._scene.said
+        text = dates.cardinal(text)
+        lines = [dates.cardinal(line) for line in self._scene.said]
         heard = {word for line in lines for word in tokens(line)}
-        counted = {number for line in lines for number in numbers(tokens(line))}
+        counted = {number for line in lines for number in _counts(line)}
         known = frozenset[str]().union(*(telling(line) for line in lines))
         if card is not None:
             known |= telling(card.title)
             heard |= set(tokens(card.title))
-            counted |= numbers(tokens(card.title)) | {card.number}
+            counted |= _counts(dates.cardinal(card.title)) | {card.number}
         names = {word for person in self._scene.around.people for word in tokens(person.name)}
         exact = {
             word
             for word in tokens(text)
-            if word in names or (dates.names([word]) and not numbers([word]))
+            if word in names or (dates.names([word]) and not _counts(word))
         }
-        return (
-            exact <= heard and numbers(tokens(text)) <= counted and len(telling(text) - known) <= 1
-        )
+        new = [word for word in telling(text) - known if not _counts(word)]
+        return exact <= heard and _counts(text) <= counted and len(new) <= 1
 
     def _says(self, words: str) -> bool:
         """Whether this very line says these, and not only the ones before it."""
@@ -894,6 +897,12 @@ def _replaces(new: Part, old: Part) -> bool:
     if new.kind in status and old.kind in status:
         return True
     return new.kind == old.kind and new.kind in ("due_date", "assignee")
+
+
+def _counts(text: str) -> frozenset[int]:
+    """The numbers in it, "second" among them."""
+    words = tokens(text)
+    return numbers(words) | numbers(count for word in words if (count := dates.count(word)) != word)
 
 
 def _is_repeat(text: str, done: Sequence[MeetingPartRead]) -> bool:

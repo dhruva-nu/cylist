@@ -6327,7 +6327,7 @@ export interface components {
             status: components["schemas"]["QuestionStatus"];
             /**
              * Text
-             * @description The question in words: "Nobody took this one. Add 'Check the staging certificate'?", 'Which card is this about?', 'Tell the agent: page #ops?'.
+             * @description The question in words: "Nobody took this one. Add 'Check the staging certificate'?", 'Which card is this about?', or 'Is this about LAB-3?' if there is only one it could be, and 'Tell the agent: page #ops?'.
              */
             text: string;
             /**
