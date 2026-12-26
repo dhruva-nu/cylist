@@ -27,7 +27,6 @@ function begin(): VoiceController {
   session = fakeSession()
   const controller = new VoiceController({
     createSession: () => session,
-    createMeetingSession: () => session,
     proposals: { confirm, cancel },
   })
   controller.attach()
@@ -98,7 +97,6 @@ describe('the mic', () => {
     session = fakeSession()
     const controller = new VoiceController({
       createSession: () => session,
-      createMeetingSession: () => session,
       proposals: { confirm, cancel },
     })
     const detach = controller.attach()

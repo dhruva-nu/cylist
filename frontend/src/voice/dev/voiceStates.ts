@@ -6,7 +6,8 @@
  * real ones, from whatever API the development server is pointed at; only the
  * session, the answer to "is voice on?" and what confirms a change are not.
  *
- * `?at=` is the page to open. The strip along the top has a button for each
+ * `?at=` is the page to open, and `?meeting=` which of the meetings in
+ * `meetingStates.ts` there is to open there. The strip along the top has a button for each
  * state; `?strip=no` leaves it out, for a screenshot. The same states are on
  * `window.cylistVoice` for a script to call.
  */
@@ -15,13 +16,27 @@ import { API_BASE } from '../../api/http'
 import { parseCommand } from '../commands'
 import { connectVoiceServices } from '../services'
 import type { VoiceFailure } from '../session'
-import { fakeSession } from '../testing/fakeSession'
+import { fakeMeetingSession, fakeSession, type FakeMeetingSession } from '../testing/fakeSession'
+import { meetingsAt } from './meetingStates'
+
+const search = new URLSearchParams(window.location.search)
+const at = search.get('at') ?? '/'
 
 const session = fakeSession()
+let meetingSession: FakeMeetingSession | null = null
 
 connectVoiceServices({
   createSession: () => session,
-  createMeetingSession: () => session,
+  createMeetingSession: (options) => {
+    const made = fakeMeetingSession(options)
+    meetingSession = made
+    // The microphone, as if the browser had been told once and for all.
+    made.subscribe(() => {
+      if (made.snapshot().phase !== 'connecting' || search.get('mic') === 'ask') return
+      setTimeout(() => void made.allow(), 300)
+    })
+    return made
+  },
   proposals: {
     confirm: () => later('confirmed'),
     cancel: () => later('cancelled'),
@@ -33,9 +48,29 @@ function later<T>(answer: T): Promise<T> {
 }
 
 const realFetch = window.fetch.bind(window)
+const meetings = await meetingsAt(
+  search.get('meeting') ?? 'none',
+  /^\/p\/(\w+)/.exec(at)?.[1] ?? 'ATL',
+)
 window.fetch = (input, init) => {
-  if (input === `${API_BASE}/voice`) return Promise.resolve(Response.json({ enabled: true }))
+  if (input === `${API_BASE}/voice`) {
+    return Promise.resolve(Response.json({ enabled: search.get('voice') !== 'off' }))
+  }
+  if (typeof input === 'string' && input.startsWith(API_BASE)) {
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+    const answer = meetings.respond(init?.method ?? 'GET', input.slice(API_BASE.length), body)
+    if (answer) return Promise.resolve(answer)
+  }
   return realFetch(input, init)
+}
+
+// The real project's socket knows nothing of these meetings, and while it is
+// up nobody asks again. Without one, a meeting is polled.
+if (search.has('meeting')) {
+  window.WebSocket = class extends EventTarget {
+    readyState = 0
+    close() {}
+  } as unknown as typeof WebSocket
 }
 
 /** Through `parseCommand`, as the real thing would come. */
@@ -61,7 +96,7 @@ function fail(failure: VoiceFailure): void {
   session.fail(failure)
 }
 
-const card = new URLSearchParams(window.location.search).get('card') ?? 'CYLIST-195'
+const card = search.get('card') ?? 'CYLIST-195'
 
 const states: Record<string, () => void> = {
   off: () => session.stop(),
@@ -130,12 +165,21 @@ const states: Record<string, () => void> = {
   'an hour up': () => fail({ reason: 'time-limit' }),
   silence: () => fail({ reason: 'silence' }),
   'moved away': () => fail({ reason: 'moved' }),
+  'meeting: hearing': () => {
+    if (!meetingSession) return
+    meetingSession.input = 0.6
+    meetingSession.become('hearing')
+  },
+  'meeting: thinking': () => meetingSession?.become('thinking'),
+  'meeting: cut off': () => meetingSession?.fail({ reason: 'connection-lost' }),
+  'meeting: 5 minutes left': () => meetingSession?.command({ type: 'notice', code: 'ending_soon' }),
   'meeting on': () => fail({ reason: 'meeting-live', title: 'Platform sync' }),
 }
 
-Object.assign(window, { cylistVoice: { states, session, command } })
+Object.assign(window, {
+  cylistVoice: { states, session, command, meetings, meetingSession: () => meetingSession },
+})
 
-const search = new URLSearchParams(window.location.search)
 if (search.get('strip') !== 'no') {
   const strip = document.createElement('div')
   strip.style.cssText = 'position:fixed;inset:0 0 auto;z-index:200;display:flex;overflow-x:auto'
@@ -150,5 +194,5 @@ if (search.get('strip') !== 'no') {
 }
 
 // The app reads its route from the address, so that has to be right first.
-window.history.replaceState(null, '', search.get('at') ?? '/')
+window.history.replaceState(null, '', at)
 void import('../../main')

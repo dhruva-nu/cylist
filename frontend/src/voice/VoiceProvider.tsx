@@ -1,9 +1,21 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
+import { api } from '../api/client'
 import { useVoiceOn } from '../api/queries'
+import { rememberMeeting } from '../routes/meetings/useMeetings'
 import { VoiceContext } from './context'
 import { VoiceController } from './controller'
+import { MeetingVoice } from './meeting'
+import { MeetingVoiceContext } from './meetingContext'
+import { MeetingLayer } from './MeetingLayer'
 import { voiceServices } from './services'
 import { VoiceLayer } from './VoiceLayer'
+
+/** Both uses of the one microphone. Never both at once: each asks after the other. */
+interface Voices {
+  board: VoiceController
+  meeting: MeetingVoice
+}
 
 /**
  * Voice, over the whole signed-in app: one session, held above the pages so
@@ -15,23 +27,39 @@ import { VoiceLayer } from './VoiceLayer'
  */
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const on = useVoiceOn()
-  const [controller, setController] = useState<VoiceController | null>(null)
+  const queryClient = useQueryClient()
+  const [voices, setVoices] = useState<Voices | null>(null)
 
   useEffect(() => {
     if (!on) return
-    const started = new VoiceController(voiceServices())
-    const detach = started.attach()
-    setController(started)
+    const services = voiceServices()
+    const meeting = new MeetingVoice({
+      createSession: (options) => services.createMeetingSession(options),
+      api,
+      remember: (said) => rememberMeeting(queryClient, said),
+      makeWay: () => board.stop(),
+    })
+    const board = new VoiceController(services, () => meeting.liveTitle())
+    const detach = board.attach()
+    setVoices({ board, meeting })
     return () => {
       detach()
-      setController(null)
+      meeting.letGo()
+      setVoices(null)
     }
-  }, [on])
+  }, [on, queryClient])
 
   return (
-    <VoiceContext.Provider value={controller}>
-      {children}
-      {controller ? <VoiceLayer controller={controller} /> : null}
+    <VoiceContext.Provider value={voices?.board ?? null}>
+      <MeetingVoiceContext.Provider value={voices?.meeting ?? null}>
+        {children}
+        {voices ? (
+          <>
+            <VoiceLayer controller={voices.board} />
+            <MeetingLayer voice={voices.meeting} />
+          </>
+        ) : null}
+      </MeetingVoiceContext.Provider>
     </VoiceContext.Provider>
   )
 }

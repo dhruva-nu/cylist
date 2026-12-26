@@ -5,7 +5,7 @@ import { API_BASE } from '../../api/http'
 import type { VoiceCommand } from '../commands'
 import type { VoicePhase, VoiceSession } from '../session'
 import { fakePipecat, fakeVoqalize, line, newLine } from '../testing/fakeClient'
-import { liveServices } from './liveServices'
+import { voiceServices } from '../services'
 
 vi.mock('@pipecat-ai/client-js', () => fakePipecat)
 vi.mock('@voqalize/client-transport', () => fakeVoqalize)
@@ -84,7 +84,7 @@ beforeEach(() => {
     writable: true,
     value: null,
   })
-  session = watch(liveServices.createSession())
+  session = watch(voiceServices().createSession())
 })
 
 afterEach(() => {
@@ -374,11 +374,13 @@ describe('a conversation', () => {
 })
 
 describe('a meeting', () => {
+  // Through `voiceServices`, as the page does: with nothing plugged in, it is a real call.
+
   const open = vi.fn<() => Promise<Record<string, unknown>>>()
 
   beforeEach(() => {
     open.mockReset().mockResolvedValue(CONNECT)
-    session = watch(liveServices.createMeetingSession({ open, silent: true }))
+    session = watch(voiceServices().createMeetingSession({ open, silent: true }))
   })
 
   it('plays nothing it is sent, and shows nothing as said', async () => {

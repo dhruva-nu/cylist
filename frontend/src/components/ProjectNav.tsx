@@ -1,10 +1,11 @@
 /**
  * A project's areas, and the two places they are listed.
  *
- * The bar carries five tabs — Goals, Board, Docs, People, Agents — which are
- * what somebody working a project moves between all day. The sidebar carries
- * every area: those five, and Roles, Hooks, Files and Vault, which are places you go to
- * fetch or settle something rather than places you work. So the bar stays a
+ * The bar carries six tabs — Goals, Board, Docs, People, Agents, Meetings —
+ * which are what somebody working a project moves between all day. The sidebar
+ * carries every area: those six, and Roles, Hooks, Files and Vault, which are
+ * places you go to fetch or settle something rather than places you work.
+ * Meetings is in both only where voice is on. So the bar stays a
  * short row across the top of the page, and nothing is reachable only by
  * typing its address.
  *
@@ -16,7 +17,7 @@
  * a column of rows with a mark and a name each. Collapsed to its rail it is
  * the marks alone down a 46px column, named by their tooltips and to a screen
  * reader. Under 900px, where the rail is a strip across the top instead, it
- * draws nothing: nine names do not fit across a phone, and the five you use
+ * draws nothing: ten names do not fit across a phone, and the six you use
  * most are in the bar's own row directly beneath it — see `.tabs` in the
  * stylesheet. The other four are one press of the handle away.
  *
@@ -24,7 +25,9 @@
  * anything.
  */
 
-import { Link, useMatchRoute } from '@tanstack/react-router'
+import { Link, useLocation, useMatchRoute } from '@tanstack/react-router'
+import { useEffect, useRef } from 'react'
+import { useVoiceOn } from '../api/queries'
 import styles from './ProjectNav.module.css'
 
 const ICONS = {
@@ -88,10 +91,24 @@ const ICONS = {
       <circle cx="12" cy="15" r="1.3" />
     </svg>
   ),
+  meetings: (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-6l-5 4v-4H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z" />
+      <path d="M8 9.5v2M12 8v5M16 9.5v2" />
+    </svg>
+  ),
 }
 
 /**
- * Every area, in the order the sidebar lists them. `inBar` marks the five the
+ * Every area, in the order the sidebar lists them. `inBar` marks the six the
  * bar carries too, in the same order, so the two lists never disagree about
  * which comes first.
  */
@@ -105,7 +122,17 @@ const AREAS = [
   { to: '/p/$projectKey/agents', name: 'Agents', icon: ICONS.agents, inBar: true },
   { to: '/p/$projectKey/files', name: 'Files', icon: ICONS.files, inBar: false },
   { to: '/p/$projectKey/vault', name: 'Vault', icon: ICONS.vault, inBar: false },
+  { to: '/p/$projectKey/meetings', name: 'Meetings', icon: ICONS.meetings, inBar: true },
 ] as const
+
+/**
+ * The areas this deployment has. A meeting can be held only where voice is on;
+ * where it is off, one that was held before still answers at its address.
+ */
+function useAreas() {
+  const voiceOn = useVoiceOn()
+  return AREAS.filter((area) => voiceOn || area.name !== 'Meetings')
+}
 
 /** The project the address is in, or null off a project. */
 function useProjectKey(): string | null {
@@ -114,23 +141,40 @@ function useProjectKey(): string | null {
   return match ? match.projectKey : null
 }
 
-/** The bar's five tabs. */
+/** The bar's tabs. */
 export function ProjectTabs() {
   const projectKey = useProjectKey()
+  const areas = useAreas()
+  const row = useRef<HTMLElement>(null)
+  const { pathname } = useLocation()
+
+  // Six do not fit across a phone, and the one that is lit is the one to see.
+  // The row alone is moved: `scrollIntoView` would take the page with it.
+  useEffect(() => {
+    const lit = row.current?.querySelector<HTMLElement>('[aria-current]')
+    if (!row.current || !lit) return
+    const { left, right } = row.current.getBoundingClientRect()
+    const tab = lit.getBoundingClientRect()
+    if (tab.right > right) row.current.scrollLeft += tab.right - right
+    else if (tab.left < left) row.current.scrollLeft -= left - tab.left
+  }, [pathname, areas.length])
+
   if (projectKey === null) return null
 
   return (
-    <nav className={styles.tabs} aria-label="Project">
-      {AREAS.filter((area) => area.inBar).map((area) => (
-        <Link
-          key={area.to}
-          to={area.to}
-          params={{ projectKey }}
-          activeProps={{ className: styles.tabOn }}
-        >
-          {area.name}
-        </Link>
-      ))}
+    <nav ref={row} className={styles.tabs} aria-label="Project">
+      {areas
+        .filter((area) => area.inBar)
+        .map((area) => (
+          <Link
+            key={area.to}
+            to={area.to}
+            params={{ projectKey }}
+            activeProps={{ className: styles.tabOn }}
+          >
+            {area.name}
+          </Link>
+        ))}
     </nav>
   )
 }
@@ -138,12 +182,13 @@ export function ProjectTabs() {
 /** Every area, as the sidebar lists them: rows in the panel, marks on the rail. */
 export function ProjectNav({ rail = false }: { rail?: boolean }) {
   const projectKey = useProjectKey()
+  const areas = useAreas()
   if (projectKey === null) return null
 
   return (
     <nav className={rail ? styles.rail : styles.panel} aria-label="Project areas">
       <ul className={styles.areas}>
-        {AREAS.map((area) => (
+        {areas.map((area) => (
           <li key={area.to}>
             <Link
               to={area.to}

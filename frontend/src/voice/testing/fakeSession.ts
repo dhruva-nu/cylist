@@ -4,6 +4,7 @@
  */
 
 import type { VoiceCommand } from '../commands'
+import type { MeetingSessionOptions, VoiceConnection } from '../services'
 import type { PageMessage, VoiceFailure, VoicePhase, VoiceSession, VoiceSnapshot } from '../session'
 
 export interface FakeSession extends VoiceSession {
@@ -21,6 +22,36 @@ export interface FakeSession extends VoiceSession {
   fail(failure: VoiceFailure): void
   /** Have the brain ask something of the page. */
   command(command: VoiceCommand): void
+}
+
+export interface FakeMeetingSession extends FakeSession {
+  /** What it was made with, whose `open` it calls as the real one does. */
+  readonly options: MeetingSessionOptions
+  /** What `open` answered, once it has. */
+  connection(): VoiceConnection | null
+  /**
+   * The person allows the microphone. The server is then asked for a session,
+   * and it is live when that is answered, unless it has been stopped since.
+   */
+  allow(): Promise<void>
+}
+
+/** A meeting's session, which asks for the microphone and then for the server. */
+export function fakeMeetingSession(options: MeetingSessionOptions): FakeMeetingSession {
+  const session = fakeSession()
+  let connection: VoiceConnection | null = null
+  return Object.assign(session, {
+    options,
+    connection: () => connection,
+    async allow() {
+      try {
+        connection = await options.open()
+        if (session.micOpen) session.connect()
+      } catch {
+        if (session.micOpen) session.fail({ reason: 'unavailable' })
+      }
+    },
+  })
 }
 
 export function fakeSession(): FakeSession {

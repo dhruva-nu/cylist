@@ -15,12 +15,14 @@ import { VoiceDialogKey, useVoiceState } from './context'
 import { NEW_CARD, type VoiceController } from './controller'
 import { go } from './destinations'
 import { LookAt } from './LookAt'
+import { useCorner } from './meetingContext'
 import { levelOf } from './session'
 import { VoiceDock } from './VoiceDock'
 import { VoiceGlow } from './VoiceGlow'
 
 export function VoiceLayer({ controller }: { controller: VoiceController }) {
   const { phase } = useVoiceState(controller)
+  const corner = useCorner()
   useContextMessages(controller)
   useGoing(controller)
   useVoiceKeys(controller)
@@ -32,7 +34,7 @@ export function VoiceLayer({ controller }: { controller: VoiceController }) {
       </Overlay>
       <LookAt controller={controller} />
       <VoiceDialogs controller={controller} />
-      <VoiceDock controller={controller} />
+      {corner === 'mic' ? <VoiceDock controller={controller} /> : null}
     </>
   )
 }

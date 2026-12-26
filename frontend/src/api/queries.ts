@@ -115,6 +115,10 @@ export const queryKeys = {
   /** Every goal's page, whichever project it is on. */
   allGoals: ['goal'],
   goal: (goalRef: string) => ['goal', goalRef],
+  /** What is read under one meeting, each beneath `meeting` so that refreshes it too. */
+  meetingLines: (meetingId: string) => ['meeting', meetingId, 'lines'],
+  meetingChanges: (meetingId: string) => ['meeting', meetingId, 'changes'],
+  meetingQuestions: (meetingId: string) => ['meeting', meetingId, 'questions'],
 } as const satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /**

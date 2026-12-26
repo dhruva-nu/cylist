@@ -48,7 +48,7 @@ export interface VoiceServices {
   proposals: ProposalActions
 }
 
-let services = liveServices
+let services: VoiceServices = liveServices
 
 /** Read by the provider when it mounts, so it is settled before the app starts. */
 export function voiceServices(): VoiceServices {

@@ -20,7 +20,7 @@ import { mountPage, scrollIntoView } from '../test/dom'
 import type { Proposal, ProposalOutcome, VoiceCommand } from './commands'
 import { connectVoiceServices } from './services'
 import { voiceTarget } from './targets'
-import { fakeSession, type FakeSession } from './testing/fakeSession'
+import { fakeMeetingSession, fakeSession, type FakeSession } from './testing/fakeSession'
 import { VoiceProvider } from './VoiceProvider'
 
 const PERSON = { id: 'me', name: 'Dhruva N', title: 'Tech lead', colour: '#1D7D46' }
@@ -82,7 +82,7 @@ beforeEach(() => {
   cancel.mockReset().mockResolvedValue('cancelled')
   connectVoiceServices({
     createSession: () => session,
-    createMeetingSession: () => session,
+    createMeetingSession: fakeMeetingSession,
     proposals: { confirm, cancel },
   })
   const empty = { items: [], next: null }
