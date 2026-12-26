@@ -1,0 +1,6 @@
+.clock {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+}

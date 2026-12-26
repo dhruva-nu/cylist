@@ -19,6 +19,7 @@ import { docsApi } from './docs'
 import { filesApi } from './files'
 import { goalsApi } from './goals'
 import { imagesApi } from './images'
+import { meetingsApi } from './meetings'
 import { peopleApi } from './people'
 import { projectsApi } from './projects'
 import { reportsApi } from './reports'
@@ -27,6 +28,7 @@ import { skillsApi } from './skills'
 import { tasksApi } from './tasks'
 import { todayApi } from './today'
 import { vaultApi } from './vault'
+import { voiceApi } from './voice'
 import { webhooksApi } from './webhooks'
 
 export { ApiError, errorMessage } from './http'
@@ -37,6 +39,7 @@ export * from './docs'
 export * from './files'
 export * from './goals'
 export * from './images'
+export * from './meetings'
 export * from './people'
 export * from './projects'
 export * from './reports'
@@ -45,6 +48,7 @@ export * from './skills'
 export * from './tasks'
 export * from './today'
 export * from './vault'
+export * from './voice'
 export * from './webhooks'
 
 export const api = {
@@ -55,9 +59,11 @@ export const api = {
   ...rolesApi,
   ...filesApi,
   ...imagesApi,
+  ...meetingsApi,
   ...docsApi,
   ...skillsApi,
   ...boardApi,
+  ...voiceApi,
   ...webhooksApi,
   ...goalsApi,
   ...tasksApi,

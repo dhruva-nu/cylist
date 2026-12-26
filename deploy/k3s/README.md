@@ -32,6 +32,10 @@ secret is committed. It rewrites the host in
 `CYLIST_DATABASE_URL` to the in-cluster Postgres. Cylist itself is installed
 from the Helm chart in `deploy/helm/`.
 
+`secrets.sh dev N`, as a slot deploy runs it, also makes `cylist-slot-N-voice`
+from `~/cylist-dev-shared/voice-slot-N.env`, or deletes it if there is no such
+file. See DEPLOY.md, "Voice".
+
 ## Network
 
 - Traefik's `web` entrypoint is published on `:80` by ServiceLB. cloudflared

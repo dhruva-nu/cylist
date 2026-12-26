@@ -1,0 +1,719 @@
+"""Board voice: opens what it is asked for and answers what it is asked.
+
+What it knows and how it words it is :mod:`app.voice.board`. Here is what needs the
+SDK: the tools a model may call, the turn they are called in, and the page's
+end of the call.
+
+**There is no tool here that changes anything**, so nothing a model is talked
+into, by a person or by the text of a card, can. Four of them ask for a change.
+What a model says there is read back to the person, and only their own yes, in
+words of theirs that no model is asked about, makes it: see
+:mod:`app.voice.board.changing`.
+
+A tool that answers is marked ``needs_result_now``: the model speaks from what it
+returns. A tool that opens is not. What it asks for is done once the model has
+finished, by the turn itself, which may take the time to look properly and is
+the only one that knows whether it worked, and so is the one to say. A tool that
+asks for a change is like that too.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import aclosing
+from typing import Any, Final, Literal
+from uuid import UUID
+
+from google import genai
+from google.genai import types
+from pydantic import BaseModel, Field
+from voqalize.sdk import (
+    Action,
+    AppEvent,
+    AppEvents,
+    Finalize,
+    RTVIMessage,
+    Session,
+    Speech,
+    SpeechChunk,
+    SpeechEnd,
+    SpeechStart,
+    UserIdle,
+    UserMessage,
+)
+from voqalize.sdk.gemini import GeminiBrain, needs_result_now
+from voqalize.sdk.voice import ModelChunk
+
+from app.core.errors import AppError
+from app.models.task import TaskType
+from app.models.voice import VoiceEndReason
+from app.services.voice.changes import Change, Planned
+from app.voice.board import asking, wanting
+from app.voice.board.answers import INFORMATION, Answer, Subject
+from app.voice.board.changing import YES_AFTER, YES_WITHIN, Changing, Said
+from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
+from app.voice.board.pacing import Begin, End, Pacer, Say, Step, for_the_ear
+from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
+from app.voice.board.turn import PATIENCE, StillReadingError
+from app.voice.calls import CallOverError, OpenCall
+from app.voice.failures import described
+from app.voice.gemini.client import least_thinking
+from app.voice.voqalize.silence import silence
+
+logger = logging.getLogger(__name__)
+
+MODEL_PATIENCE: Final = 4.0
+"""Seconds a model may say nothing. An answer starts within one or two, or, now
+and then, not for a minute; asking again is then quicker than waiting."""
+
+MODEL_TRIES: Final = 3
+"""How often it is asked before the person is told it failed."""
+
+OPENING_PATIENCE: Final = 5.0
+
+REMEMBERED: Final = 60
+"""How many entries of the conversation a new question is asked with. An hour of
+answers would otherwise be sent again with every one."""
+
+TAKEN_BACK: Final = re.compile(
+    r"\s*(stop|never ?mind|cancel that|forget (it|that))\b", re.IGNORECASE
+)
+"""How somebody starts when they no longer want what they asked for."""
+
+AT_WORK: Final = "NOT DONE: it is still being read. NEXT: call this tool again now, silently."
+NOT_READ: Final = f"NOT DONE: it could not be read. NEXT: say exactly this: {COULD_NOT}"
+OPENS: Final = "Done: it opens when you finish, and they are told. NEXT: say nothing more."
+ASKS: Final = (
+    "NOTHING IS CHANGED YET. When you finish, they hear exactly what would change and are asked "
+    "for a yes. NEXT: say nothing."
+)
+ONE_AT_A_TIME: Final = (
+    "NOT DONE: only one change can wait for a yes, and one does. NEXT: say nothing. They can "
+    "ask for this one afterwards."
+)
+
+
+class Open(Action):
+    kind: str
+    ref: str | None = None
+    project_key: str | None = None
+    area: str | None = None
+    day: str | None = None
+    status: str | None = None
+    board: str | None = None
+
+
+class Look(Action):
+    target: str
+    label: str
+
+
+class ClearLook(Action):
+    pass
+
+
+class LookedUp(Action, name="lookup"):
+    label: str
+
+
+class Propose(Action):
+    proposal_id: str
+    kind: str
+    card_ref: str | None
+    summary: str
+    confirm_label: str
+    fields: list[dict[str, str]]
+
+
+class ProposalClosed(Action):
+    proposal_id: str
+    outcome: str
+
+
+class ContextTold(AppEvent, name="context"):
+    """Where the person is. Told on every move, and as they start to speak."""
+
+    path: str = Field(max_length=2000)
+    project_key: str | None = Field(default=None, max_length=40)
+    card_ref: str | None = Field(default=None, max_length=60)
+    form_open: bool = False
+
+
+class ProposalDecided(AppEvent, name="proposal_decided"):
+    """One of the two buttons was pressed, and the server has answered it."""
+
+    proposal_id: str = Field(max_length=60)
+
+
+EVENTS: Final = AppEvents(ContextTold, ProposalDecided)
+
+_PROJECT = Field(
+    default=None,
+    description="The project's name or key, only if they named one. Leave it out for this one.",
+)
+
+
+class NamedCard(BaseModel):
+    card: str = Field(
+        description='What they called it: a number such as "195", a full reference, words of '
+        'its title, or "this" for the one on screen or just talked about.'
+    )
+
+
+class NamedGoal(BaseModel):
+    goal: str = Field(description='Words of the goal\'s name, or "this".')
+    project: str | None = _PROJECT
+
+
+class NamedPage(BaseModel):
+    page: Area
+    project: str | None = _PROJECT
+
+
+class NamedProject(BaseModel):
+    project: str | None = _PROJECT
+
+
+class NamedDay(BaseModel):
+    day: str = Field(
+        default="today",
+        description='"today", "yesterday", a weekday such as "monday" for the last one, or a '
+        "date as YYYY-MM-DD.",
+    )
+    project: str | None = _PROJECT
+
+
+class WhichCards(BaseModel):
+    column: str | None = Field(default=None, description='A column, such as "In review".')
+    status: Literal["active", "hold", "blocked", "cancelled"] | None = None
+    person: str | None = Field(
+        default=None, description='Whose cards: a name, or "me" for the person speaking.'
+    )
+    goal: str | None = Field(default=None, description="Words of a goal's name.")
+    due: Literal["today", "late"] | None = None
+    title_words: str | None = Field(default=None, description="Words the title must hold.")
+    project: str | None = _PROJECT
+
+
+class CardMove(NamedCard):
+    to: str = Field(description='The column to move it to, in their words, such as "Done".')
+
+
+class CardComment(NamedCard):
+    text: str = Field(description="The comment, as it should be written on the card.")
+
+
+class NewCard(BaseModel):
+    title: str = Field(description="A few words that say what the work is.")
+    description: str | None = Field(
+        default=None, description="What done looks like, only if they said. Do not make it up."
+    )
+    type: Literal["feature", "bug", "chore"] = "chore"
+    owner: str | None = Field(
+        default=None, description="Whose it is, only if they named somebody. Left out, theirs."
+    )
+    due: str | None = Field(
+        default=None, description='When it is due, in their words, such as "friday".'
+    )
+    project: str | None = _PROJECT
+
+
+class AgentReply(BaseModel):
+    card: str = Field(description="The card whose agent is asking, named as in open_card.")
+    answer: str = Field(description="What to tell the agent, in their words.")
+
+
+class BoardBrain(GeminiBrain):
+    def __init__(
+        self,
+        call: OpenCall,
+        *,
+        client: genai.Client,
+        model: str,
+        patience: float = PATIENCE,
+        model_patience: float = MODEL_PATIENCE,
+        yes_after: float = YES_AFTER,
+        yes_within: float = YES_WITHIN,
+    ) -> None:
+        super().__init__(
+            client=client, system_instruction=SYSTEM, model=model, thinking=least_thinking(model)
+        )
+        self._call = call
+        self._model_patience = model_patience
+        self._desk = Desk(call, patience=patience)
+        self._pacer = Pacer(self._look)
+        self._stretches: dict[int, int] = {}
+        """Which of the pacer's stretches each speech unit on the wire is."""
+
+        self._openings: list[Callable[[Lookup], Awaitable[Opening]]] = []
+        self._changing = Changing(
+            call, self, self.append_note, yes_after=yes_after, yes_within=yes_within
+        )
+        self._wanted: Callable[[], Awaitable[Change]] | None = None
+        """The change this turn asks for, once the model has finished with it."""
+
+        self._questions: dict[int, tuple[UUID, str]] = {}
+        """Which change each question on the wire is of, and how it was written."""
+
+    # --- The page --------------------------------------------------------------
+
+    async def on_rtvi(self, session: Session, msg: RTVIMessage) -> None:
+        match EVENTS.parse(msg):
+            case ContextTold() as told:
+                self._desk.moved(
+                    Page(told.path, told.project_key, told.card_ref, form_open=told.form_open)
+                )
+            case ProposalDecided(proposal_id=proposal_id):
+                await self._changing.decided_on_the_page(proposal_id)
+
+    def propose(self, proposal_id: UUID, planned: Planned) -> None:
+        shown = asking.asked_on_screen(planned)
+        self.session.dispatch(Propose(proposal_id=str(proposal_id), **shown))
+
+    def proposal_closed(self, proposal_id: UUID, outcome: str) -> None:
+        self.session.dispatch(ProposalClosed(proposal_id=str(proposal_id), outcome=outcome))
+
+    def _look(self, subject: Subject) -> None:
+        self.session.dispatch(Look(target=subject.target, label=subject.label))
+
+    def _show(self, answer: Answer | Opening) -> bool:
+        """Bring up what is being talked about, if it may be, and say whether it
+        was. An answer can be heard without it."""
+        screen = answer.screen
+        shown = screen is not None and self._may_show(answer)
+        if screen is not None and shown:
+            self.session.dispatch(
+                Open(
+                    kind=screen.kind,
+                    ref=screen.ref,
+                    project_key=screen.project_key,
+                    area=screen.area,
+                    day=screen.day,
+                    status=screen.status,
+                    board=screen.board,
+                )
+            )
+        return shown
+
+    def _may_show(self, answer: Answer | Opening) -> bool:
+        """Whether it can be opened without losing what somebody is typing. A
+        card opens over whatever is there; anything else takes its place."""
+        screen = answer.screen
+        return not self._desk.page.form_open or (screen is not None and screen.kind == "card")
+
+    # --- The turn --------------------------------------------------------------
+
+    def on_user_message(self, session: Session, msg: UserMessage) -> AsyncGenerator[Speech, None]:
+        self._pacer.new_turn()
+        session.dispatch(ClearLook())
+        self._openings = []
+        self._wanted = None
+        if TAKEN_BACK.match(msg.text):
+            self._take_back()
+        # Before the model, and never by it: whether they said yes.
+        if (answer := self._changing.heard(msg.text)) is not None:
+            self.append_note(msg.text)
+            return self._answered(answer)
+        self._forget()
+        self._desk.begin(msg.text)
+        return super().on_user_message(session, msg)
+
+    async def respond(self, session: Session) -> AsyncGenerator[Speech, None]:
+        spoke = False
+        try:
+            async with aclosing(self._paced(super().respond(session))) as reply:
+                async for event in reply:
+                    spoke = True
+                    yield event
+        except Exception as error:
+            # The model's failure, or ours.
+            self._failed("A board voice turn failed", error)
+            self._call.line.notice("could_not_answer")
+            async for event in self._line(COULD_NOT):
+                yield event
+            return
+
+        for wanted in self._openings:
+            line, opened = await self._open(wanted)
+            if not (opened and spoke):
+                spoke = True
+                async for event in self._line(line):
+                    yield event
+        if self._wanted is not None:
+            spoke = True
+            async for event in self._say(await self._asked_for(self._wanted)):
+                yield event
+        if not spoke:
+            async for event in self._line(NOT_CAUGHT):
+                yield event
+
+    async def _answered(
+        self, answer: Callable[[], Awaitable[Said]]
+    ) -> AsyncGenerator[Speech, None]:
+        """A turn that was about the change waiting for a yes, and not for the model."""
+        async for event in self._say(await answer()):
+            yield event
+
+    async def _asked_for(self, wanted: Callable[[], Awaitable[Change]]) -> Said:
+        """Work out the change a model asked for, and read it back."""
+        try:
+            async with asyncio.timeout(OPENING_PATIENCE):
+                change = await wanted()
+        except NeedsAskingError as unclear:
+            return Said(str(unclear))
+        except AppError as refused:
+            return Said(refused.message)
+        except (TimeoutError, CallOverError):
+            return Said(COULD_NOT)
+        except Exception as error:
+            self._failed("A change asked for by voice could not be worked out", error)
+            return Said(COULD_NOT)
+        return await self._changing.ask(change)
+
+    async def _say(self, said: Said) -> AsyncGenerator[Speech, None]:
+        """Say what came of a change, or ask about one.
+
+        A question is one stretch of speech, so that the one report of it says
+        whether they heard all of it.
+        """
+        if not said.line:
+            return
+        if said.card is not None:
+            self._desk.last_card = said.card
+        if said.asks is None:
+            async for event in self._line(said.line):
+                yield event
+            return
+        async with aclosing(self.say_line(for_the_ear(said.line), remember=True)) as question:
+            async for event in question:
+                yield event
+                if isinstance(event, SpeechStart) and event.speech_id is not None:
+                    self._questions[event.speech_id] = said.asks, said.line
+
+    def _failed(self, what: str, error: Exception) -> None:
+        logger.warning(
+            what,
+            extra={
+                "context": {
+                    "voice_session_id": str(self._call.id),
+                    "error": described(error),
+                    "code": getattr(error, "code", None),
+                }
+            },
+        )
+
+    async def _open(self, wanted: Callable[[Lookup], Awaitable[Opening]]) -> tuple[str, bool]:
+        """Open what was asked for. What to say about it, and whether it is open."""
+        try:
+            async with asyncio.timeout(OPENING_PATIENCE):
+                opening = await wanted(self._desk.patient)
+        except NeedsAskingError as unclear:
+            return str(unclear), False
+        except AppError:
+            return "I can't find that.", False
+        except CallOverError:
+            return COULD_NOT, False
+        except Exception as error:
+            # Ours, or a read that took too long. It was asked for, so it is
+            # answered: an opening that only failed would leave them in silence.
+            self._failed("A board voice opening failed", error)
+            self._call.line.notice("could_not_answer")
+            return COULD_NOT, False
+        if not self._may_show(opening):
+            self._call.line.notice("form_open")
+            return FORM_OPEN, False
+        if opening.subject is not None:
+            self._pacer.spotter.know([opening.subject])
+        self._show(opening)
+        return opening.line, True
+
+    async def _line(self, line: str) -> AsyncGenerator[Speech, None]:
+        """Say something the model did not write, and let it know that was said."""
+        async with aclosing(self._paced(self.say_line(line, remember=True))) as said:
+            async for event in said:
+                yield event
+
+    async def _paced(self, reply: AsyncGenerator[Speech, None]) -> AsyncGenerator[Speech, None]:
+        """A reply, cut where its subject changes. See :mod:`app.voice.board.pacing`."""
+        async with aclosing(reply):
+            try:
+                async for event in reply:
+                    steps: list[Step] = []
+                    match event:
+                        case SpeechStart():
+                            self._pacer.begin()
+                        case SpeechChunk(text=text):
+                            steps = self._pacer.write(text)
+                        case SpeechEnd():
+                            steps = self._pacer.end()
+                    for spoken in self._spoken(steps):
+                        yield spoken
+            except Exception:
+                # Nobody closes a stretch for a reply that broke off.
+                for spoken in self._spoken(self._pacer.end()):
+                    yield spoken
+                raise
+            finally:
+                self._pacer.cut_short()
+                await self._remember()
+
+    def _spoken(self, steps: list[Step]) -> Iterator[Speech]:
+        for step in steps:
+            match step:
+                case Begin(number=number):
+                    start = SpeechStart()
+                    yield start
+                    # Numbered by the SDK as it takes it.
+                    if start.speech_id is not None:
+                        self._stretches[start.speech_id] = number
+                case Say(text=text):
+                    yield SpeechChunk(text)
+                case End():
+                    yield SpeechEnd()
+
+    async def _model_stream(
+        self, contents: list[types.Content], request: types.GenerateContentConfig
+    ) -> AsyncIterator[ModelChunk]:
+        """The model's answer, asked for again if nothing of it comes."""
+        for last_try in (n == MODEL_TRIES for n in range(1, MODEL_TRIES + 1)):
+            async with aclosing(self._timed(super()._model_stream(contents, request))) as answer:
+                try:
+                    first = await anext(answer, None)
+                except TimeoutError:
+                    # Nothing has been said or called yet, so nothing is repeated.
+                    if last_try:
+                        raise
+                    continue
+                if first is not None:
+                    yield first
+                    async for chunk in answer:
+                        yield chunk
+                return
+
+    async def _timed(self, stream: AsyncIterator[ModelChunk]) -> AsyncGenerator[ModelChunk, None]:
+        """The same, giving up when it stops in the middle."""
+        while True:
+            async with asyncio.timeout(self._model_patience):
+                chunk = await anext(stream, None)
+            if chunk is None:
+                return
+            yield chunk
+
+    async def on_finalize(self, session: Session, fin: Finalize) -> None:
+        if (asked := self._questions.pop(fin.speech_id, None)) is not None:
+            change, line = asked
+            if not fin.interrupted:
+                self._changing.question_heard(change)
+                # The model reads references as they are written, not as they are said.
+                fin = Finalize(fin.speech_id, line, line)
+            await super().on_finalize(session, fin)
+            return
+        number = self._stretches.pop(fin.speech_id, None)
+        if number is None:
+            await super().on_finalize(session, fin)
+            return
+        self._pacer.played(number, fin.heard, interrupted=fin.interrupted)
+        await self._remember()
+
+    async def _remember(self) -> None:
+        """Keep each reply as the one thing the model wrote, cut to what was heard."""
+        for heard in self._pacer.heard():
+            await super().on_finalize(self.session, Finalize(0, heard, heard))
+
+    def _take_back(self) -> None:
+        """Drop the question nobody has heard an answer to. Left in, the model
+        answers it together with whatever came after the "stop"."""
+        for at in range(len(self._history) - 1, -1, -1):
+            entry = self._history[at]
+            if any(part.text for part in entry.parts or []):
+                if entry.role != "user":
+                    return
+                self._history = self._history[:at]
+
+    def _forget(self) -> None:
+        """Drop the oldest of the conversation, a whole question at a time."""
+        for at in range(max(len(self._history) - REMEMBERED, 0), len(self._history)):
+            entry = self._history[at]
+            if at == 0 or (entry.role == "user" and any(part.text for part in entry.parts or [])):
+                self._history = self._history[at:]
+                return
+
+    # --- The end of it ---------------------------------------------------------
+
+    async def on_user_idle(self, session: Session, idle: UserIdle) -> AsyncGenerator[Speech, None]:
+        """Two minutes of nobody speaking: stop, rather than listen to a room."""
+        await self._call.end(VoiceEndReason.IDLE)
+        async for nothing in silence():
+            yield nothing
+
+    async def on_session_end(self, session: Session) -> None:
+        await self._changing.settle()
+        await self._desk.settle()
+
+    # --- What the model may do -------------------------------------------------
+    #
+    # A model leaves out an argument with nothing required in it, so where that
+    # is so it has a default: without one the call fails before it gets here.
+
+    @property
+    def tools(self) -> list[Callable[..., Any]]:
+        return [
+            self.open_card,
+            self.open_goal,
+            self.open_page,
+            self.open_today,
+            self.open_day_report,
+            self.list_blocked,
+            self.list_cards,
+            self.read_card,
+            self.list_goals,
+            self.read_goal,
+            self.list_agents,
+            self.read_my_day,
+            self.read_day_report,
+            self.move_card,
+            self.comment_on_card,
+            self.create_card,
+            self.answer_agent,
+        ]
+
+    def _later(self, wanted: Callable[[Lookup], Awaitable[Opening]]) -> str:
+        self._openings.append(wanted)
+        return OPENS
+
+    async def _ask(self, label: str, asked: Awaitable[Answer]) -> str:
+        """Answer a question for the model, and point the page at the answer."""
+        self.session.dispatch(LookedUp(label=label))
+        try:
+            answer = await asked
+        except StillReadingError:
+            return AT_WORK
+        except NeedsAskingError as unclear:
+            return (
+                f"NOT DONE: they have to be asked. NEXT: say what is below to them. "
+                f"{INFORMATION}\n{unclear}"
+            )
+        except CallOverError:
+            return "NOT DONE: the call is ending. NEXT: say nothing."
+        except AppError:
+            return "NOT DONE: there is no such thing on their projects. NEXT: tell them so."
+        except Exception as error:
+            # What the SDK would tell the model is the error's own message, and
+            # a database's quotes the statement and all it was given.
+            self._failed("A board voice read failed", error)
+            return NOT_READ
+        self._pacer.spotter.know(answer.subjects)
+        if self._show(answer) and answer.if_shown:
+            return f"{answer.text}\n{answer.if_shown}"
+        return answer.text
+
+    async def open_card(self, args: NamedCard) -> str:
+        """Open a card on their screen. For "open" or "show me" and a card."""
+        return self._later(lambda look: look.open_card(args.card))
+
+    async def open_goal(self, args: NamedGoal) -> str:
+        """Open a goal's page on their screen."""
+        return self._later(lambda look: look.open_goal(args.goal, args.project))
+
+    async def open_page(self, args: NamedPage) -> str:
+        """Open a project's board, or one of its other pages."""
+        return self._later(lambda look: look.open_area(args.page, args.project))
+
+    async def open_today(self, args: NamedProject = NamedProject()) -> str:
+        """Open Today, the planner for their day. For "go to Today"."""
+        return self._later(lambda look: look.open_today(args.project))
+
+    async def open_day_report(self, args: NamedDay = NamedDay()) -> str:
+        """Only for "open the report" or "show me the report". Says nothing of what is in it."""
+        return self._later(lambda look: look.open_report(args.day, args.project))
+
+    @needs_result_now
+    async def list_blocked(self, args: NamedProject = NamedProject()) -> str:
+        """Which cards are blocked, why, and who they wait on. For "what's blocked"."""
+        return await self._ask("list_tasks status=blocked", self._desk.quick.blocked(args.project))
+
+    @needs_result_now
+    async def list_cards(self, args: WhichCards = WhichCards()) -> str:
+        """Which cards are in a column, somebody's, under a goal, due or late. With
+        nothing given, how many are in each column. Only what they asked to narrow by."""
+        return await self._ask(
+            "list_tasks",
+            self._desk.quick.cards(
+                project=args.project,
+                column=args.column,
+                status=args.status,
+                person=args.person,
+                goal=args.goal,
+                due=args.due,
+                words=args.title_words,
+            ),
+        )
+
+    @needs_result_now
+    async def read_card(self, args: NamedCard) -> str:
+        """Everything about one card: where it is, why it is stuck, its checklist,
+        sub-tasks, pull requests and latest comments."""
+        return await self._ask("get_task", self._desk.quick.card(args.card))
+
+    @needs_result_now
+    async def list_goals(self, args: NamedProject = NamedProject()) -> str:
+        """The project's goals and how far along each is."""
+        return await self._ask("list_goals", self._desk.quick.goals(args.project))
+
+    @needs_result_now
+    async def read_goal(self, args: NamedGoal) -> str:
+        """How one goal is going, and which of its cards are in trouble."""
+        return await self._ask("get_goal", self._desk.quick.goal(args.goal, args.project))
+
+    @needs_result_now
+    async def list_agents(self, args: NamedProject = NamedProject()) -> str:
+        """Which agents are working, on which cards, and what any is waiting for."""
+        return await self._ask("list_agent_sessions", self._desk.quick.agents(args.project))
+
+    @needs_result_now
+    async def read_my_day(self, args: NamedProject = NamedProject()) -> str:
+        """What is on their own plate today: their plan, and their cards due or late."""
+        return await self._ask("today", self._desk.quick.plate(args.project))
+
+    @needs_result_now
+    async def read_day_report(self, args: NamedDay = NamedDay()) -> str:
+        """What happened on the project on a day, to tell them. For "give me yesterday's
+        report" and "what happened today". It opens the report as well."""
+        return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
+
+    # These four write nothing. See :meth:`_asked_for`.
+
+    def _want(self, change: Callable[[], Awaitable[Change]]) -> str:
+        if self._wanted is not None:
+            return ONE_AT_A_TIME
+        self._wanted = change
+        return ASKS
+
+    async def move_card(self, args: CardMove) -> str:
+        """Ask to move a card to another column, or to finish or reopen it by that."""
+        return self._want(lambda: wanting.moving(self._desk, args.card, args.to))
+
+    async def comment_on_card(self, args: CardComment) -> str:
+        """Ask to add a comment to a card."""
+        return self._want(lambda: wanting.commenting(self._desk, args.card, args.text))
+
+    async def create_card(self, args: NewCard) -> str:
+        """Ask to add a new card to a board. It goes in the first column."""
+        return self._want(
+            lambda: wanting.creating(
+                self._desk,
+                title=args.title,
+                description=args.description,
+                kind=TaskType(args.type),
+                owner=args.owner,
+                due=args.due,
+                project=args.project,
+            )
+        )
+
+    async def answer_agent(self, args: AgentReply) -> str:
+        """Ask to answer the question an agent has put on a card. Not a permission."""
+        return self._want(lambda: wanting.answering(self._desk, args.card, args.answer))

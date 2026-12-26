@@ -21,6 +21,9 @@ import { SubtasksRead } from './Subtasks'
 import { useCommentAuthor } from './useCommentAuthor'
 import { useCommentDeleting } from './useCommentDeleting'
 import { useRefreshTask } from './useRefreshTask'
+import { AskedFields, AskingFooter, KeepsFocus, TellsVoice } from '../../voice/AskedChange'
+import { useAskedOfCard } from '../../voice/context'
+import { voiceTarget } from '../../voice/targets'
 import shared from './shared.module.css'
 import styles from './TaskDetailView.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
@@ -64,6 +67,11 @@ export function TaskDetailView({
   const refreshTask = useRefreshTask(onDone)
   const [author, setAuthor] = useCommentAuthor(members)
   const [draft, setDraft] = useState('')
+  // A change the voice has read back and is waiting on a yes for. While it
+  // does, the dialog asks that and nothing else: its own ways to change the
+  // card are put away, and closing it is an answer of no.
+  const asked = useAskedOfCard(task.reference)
+  const asking = asked !== null && asked.change.status !== 'refused'
   const post = useMutation({
     meta: handlesOwnErrors,
     mutationFn: () => api.addComment(task.id, draft.trim(), author || null),
@@ -84,18 +92,30 @@ export function TaskDetailView({
     <Modal
       wide
       title={task.reference}
-      onClose={onClose}
-      headerActions={editButton}
+      target={`card:${task.reference}`}
+      onClose={() => {
+        asked?.cancel()
+        onClose()
+      }}
+      headerActions={asking ? null : editButton}
       footer={
-        <>
-          <Button onClick={onClose}>Close</Button>
-          <Button variant="go" onClick={onEdit}>
-            ✎ Edit
-          </Button>
-        </>
+        asking ? (
+          <AskingFooter change={asked.change} onConfirm={asked.confirm} onCancel={asked.cancel} />
+        ) : (
+          <>
+            <Button onClick={onClose}>Close</Button>
+            <Button variant="go" onClick={onEdit}>
+              ✎ Edit
+            </Button>
+          </>
+        )
       }
     >
       <ModalBody>
+        <TellsVoice about={task.reference} />
+        <KeepsFocus on={asked?.change.status ?? 'none'} />
+        {asked ? <AskedFields change={asked.change} /> : null}
+
         <h3 className={styles.readTitle}>{task.title}</h3>
 
         <TaskChips task={task} />
@@ -146,19 +166,19 @@ export function TaskDetailView({
           </ReadField>
         ) : null}
 
-        <ReadField label="Description">
+        <ReadField label="Description" target="field:description">
           <Markdown source={task.description} tags={{ members, files }} />
         </ReadField>
 
         <div className={styles.readPair}>
-          <ReadField label="Assignee">
+          <ReadField label="Assignee" target="field:assignee">
             <span className={styles.person}>
               <Avatar name={task.assignee.name} colour={task.assignee.colour} />
               {task.assignee.name}
               <span className={shared.aside}>· {task.assignee.title.split(',')[0]}</span>
             </span>
           </ReadField>
-          <ReadField label="Due date">
+          <ReadField label="Due date" target="field:due">
             <DateRead iso={task.due_date} late={late} />
           </ReadField>
         </div>
@@ -182,7 +202,7 @@ export function TaskDetailView({
           <ColumnOrFinishedReadField task={task} column={column} />
           {/* Said by the panel at the top while the card is stopped. */}
           {isStalled(task) ? null : (
-            <ReadField label="Waiting on">
+            <ReadField label="Waiting on" target="field:waiting">
               {task.waiting_on.length
                 ? task.waiting_on.map((person) => person.name).join(', ')
                 : '—'}
@@ -208,7 +228,7 @@ export function TaskDetailView({
           </div>
         ) : null}
 
-        <ReadField label="Sub-tasks">
+        <ReadField label="Sub-tasks" target={`subtasks:${task.reference}`}>
           <SubtasksRead
             task={task}
             members={members}
@@ -332,7 +352,7 @@ function ColumnOrFinishedReadField({
   // Off the board, in no column: where it is is cold storage.
   if (task.archived_at) {
     return (
-      <ReadField label="Column">
+      <ReadField label="Column" target="field:column">
         Cold storage
         {task.outcome ? <span className={shared.aside}>· {task.outcome}</span> : null}
         {finishedOn ? <span className={shared.aside}>· finished {finishedOn}</span> : null}
@@ -344,7 +364,7 @@ function ColumnOrFinishedReadField({
   // started meaning done. Shown only once there is one, so a card still on its
   // way says where it is and nothing more.
   return (
-    <ReadField label="Column">
+    <ReadField label="Column" target="field:column">
       {column?.name ?? '—'}
       {task.outcome ? <span className={shared.aside}>· {task.outcome}</span> : null}
       {finishedOn ? <span className={shared.aside}>· finished {finishedOn}</span> : null}
@@ -428,9 +448,18 @@ function DateRead({ iso, late }: { iso: string | null; late: boolean }) {
 }
 
 /** A labelled row of the detail view. The `Field` twin for text with no input. */
-function ReadField({ label, children }: { label: string; children: ReactNode }) {
+function ReadField({
+  label,
+  target,
+  children,
+}: {
+  label: string
+  /** What the voice calls it, where the voice may point at it. */
+  target?: string
+  children: ReactNode
+}) {
   return (
-    <div className={styles.readField}>
+    <div className={styles.readField} {...voiceTarget(target)}>
       <span className={styles.readLabel}>{label}</span>
       <div className={styles.readValue}>{children}</div>
     </div>

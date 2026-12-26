@@ -37,12 +37,14 @@ does: it wakes a long-poll waiting for that prompt's answer, and for a
 permission it puts the ``answer`` frame on the agent's own socket. See
 :meth:`Hub._prompt_changed` for why that is still safe to drop.
 
-There are two doorbells, not one. ``board.changed`` is the board's; an
+There are three doorbells, not one. ``board.changed`` is the board's; an
 ``agent.feed`` names one card whose agent feed has grown (CYLIST-88), and only
 a browser with that card open does anything about it. They are kept apart
 rather than folded into one because an agent writes a feed line every few
 seconds, and a board that refetched every card for each would be paying for
-a dialog it may not have open.
+a dialog it may not have open. ``meeting.changed`` names one meeting for the same
+reason: a room says something every few seconds, and only a page showing that
+meeting is any the wiser for it.
 """
 
 from __future__ import annotations
@@ -57,7 +59,14 @@ from uuid import UUID, uuid4
 
 from app.models.agent_session import SessionKey
 from app.realtime import protocol
-from app.realtime.events import AgentConnected, BoardChanged, Event, FeedChanged, PromptChanged
+from app.realtime.events import (
+    AgentConnected,
+    BoardChanged,
+    Event,
+    FeedChanged,
+    MeetingChanged,
+    PromptChanged,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -180,7 +189,7 @@ class Hub:
             return
         if isinstance(event, PromptChanged):
             self._prompt_changed(event)
-        if not isinstance(event, BoardChanged | FeedChanged | PromptChanged):
+        if not isinstance(event, BoardChanged | FeedChanged | MeetingChanged | PromptChanged):
             return
         if event.project_id is None:
             return
@@ -191,6 +200,9 @@ class Hub:
         if isinstance(event, FeedChanged):
             key = f"{FeedChanged.type}:{event.task_id}"
             nudge = protocol.feed_changed(str(event.task_id))
+        elif isinstance(event, MeetingChanged):
+            key = f"{MeetingChanged.type}:{event.meeting_id}"
+            nudge = protocol.meeting_changed(str(event.meeting_id))
         else:
             key = BOARD_CHANGED
             nudge = protocol.board_changed(

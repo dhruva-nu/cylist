@@ -54,6 +54,7 @@ import { OpenCard } from './OpenCard'
 import { SidebarAction } from './SidebarSection'
 import { useProjectFiles } from './projectFiles'
 import { Button, EmptyState, ErrorNotice, Tagged } from './ui'
+import { voiceTarget } from '../voice/targets'
 import styles from './DayReport.module.css'
 
 /**
@@ -105,16 +106,19 @@ export function DayReportPanel() {
   )
 }
 
-function ReportDialog({
+export function ReportDialog({
   projectKey,
+  initialDay,
   onOpenCard,
   onClose,
 }: {
   projectKey: string
+  /** The day it opens on, as 2026-12-25. Today, unless told. */
+  initialDay?: string | null
   onOpenCard: (reference: string) => void
   onClose: () => void
 }) {
-  const [day, setDay] = useState(localToday)
+  const [day, setDay] = useState(() => initialDay ?? localToday())
   const [copied, setCopied] = useState(false)
   const zone = localZone()
   const today = localToday()
@@ -246,7 +250,7 @@ function ReportContents({
             {report.tasks
               .filter((card) => card.finished)
               .map((card) => (
-                <li key={card.reference}>
+                <li key={card.reference} {...voiceTarget(`card:${card.reference}`)}>
                   {stillThere(card) ? (
                     <button
                       type="button"
@@ -395,7 +399,10 @@ function ReportCard({ card, onOpen }: { card: TaskDay; onOpen: (reference: strin
   )
 
   return (
-    <div className={styles.card}>
+    <div
+      className={styles.card}
+      {...voiceTarget(`report:${card.reference}`, `card:${card.reference}`)}
+    >
       {/* The head opens the card and the lines beneath it stay text. The head
           is what names the card — reference, title and where it is — so it is
           the part of the block that is *about* the card rather than about a
@@ -441,7 +448,7 @@ function ReportEntry({ entry }: { entry: TaskHistoryEntry }) {
   })
 
   return (
-    <p className={styles.entry}>
+    <p className={styles.entry} {...voiceTarget(`report-entry:${entry.id}`)}>
       <time className={styles.at} dateTime={entry.occurred_at}>
         {time}
       </time>

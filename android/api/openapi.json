@@ -5881,6 +5881,826 @@
         }
       }
     },
+    "/api/v1/projects/{project_ref}/meetings": {
+      "get": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "List a project's meetings",
+        "description": "Newest first, a page at a time, each with its length and what came of it.\n\nMeetings can be read whether or not voice is set up.",
+        "operationId": "list_meetings_api_v1_projects__project_ref__meetings_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Start a meeting",
+        "description": "Create a meeting and begin listening to it.\n\nAnyone on the project may, and there is no meeting until this is called: ask\nfor the microphone first, so that a refused one leaves nothing behind.\n`voice.connection` is what the voice client connects with.",
+        "operationId": "start_meeting_api_v1_projects__project_ref__meetings_post",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingStart"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingStarted"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller is already being listened to in a meeting."
+          },
+          "503": {
+            "description": "Voice is not set up here (`voice_off`), or cannot be reached."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}": {
+      "get": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Get a meeting",
+        "description": "One meeting, with its clock and its counts. A board socket says\n`meeting.changed` with this id when anything in it changes.",
+        "operationId": "get_meeting_api_v1_meetings__meeting_id__get",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Delete a meeting",
+        "description": "Delete its transcript, its list of changes and its questions.\n\nThe cards keep everything that was done to them. Whoever started it may, and\nso may an admin of the project.",
+        "operationId": "delete_meeting_api_v1_meetings__meeting_id__delete",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller neither started this meeting nor administers the project."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/pause": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Stop listening for now",
+        "description": "End the voice session and stop the clock. Only whoever started the meeting\nmay. Pausing one already paused changes nothing.",
+        "operationId": "pause_meeting_api_v1_meetings__meeting_id__pause_post",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller did not start this meeting."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/resume": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Listen again",
+        "description": "Start a new voice session on a paused meeting: the same transcript, and the\nclock from where it stood. Only whoever started the meeting may.",
+        "operationId": "resume_meeting_api_v1_meetings__meeting_id__resume_post",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingStarted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller did not start this meeting."
+          },
+          "409": {
+            "description": "The caller is already being listened to in a meeting."
+          },
+          "503": {
+            "description": "Voice is not set up here (`voice_off`), or cannot be reached."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/end": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "End a meeting",
+        "description": "End it for good. Whoever started it may, and so may an admin of the project.\n\nIts changes can still be undone and its questions answered, with no time\nlimit. Ending one already ended changes nothing.",
+        "operationId": "end_meeting_api_v1_meetings__meeting_id__end_post",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller neither started this meeting nor administers the project."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/lines": {
+      "get": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Read what was said",
+        "description": "In the order it was said, a page at a time. New lines are only ever added\nafter the last, so `after` with the last one's id reads just what is new.\n\nA line's `text` and `state` can still change after it first appears: a stretch\nof speech that went on is the same line with more in it.",
+        "operationId": "list_meeting_lines_api_v1_meetings__meeting_id__lines_get",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingLinePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/changes": {
+      "get": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Read what a meeting changed",
+        "description": "In the order the words behind them were heard, undone and refused ones among them.",
+        "operationId": "list_meeting_changes_api_v1_meetings__meeting_id__changes_get",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingChangePage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meetings/{meeting_id}/questions": {
+      "get": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Read what a meeting asked",
+        "description": "In the order the words behind them were heard, answered ones among them.",
+        "operationId": "list_meeting_questions_api_v1_meetings__meeting_id__questions_get",
+        "parameters": [
+          {
+            "name": "meeting_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Meeting Id"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingQuestionPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meeting-changes/{change_id}/undo": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Undo a change a meeting made",
+        "description": "Take back one block, all of it or none of it.\n\nA comment or checklist item is removed, a date, assignee or status goes back to\nwhat it was, and a new card is deleted with this meeting's later changes to it.\nAn ordinary write by whoever asks, so it needs the permissions the write would.\nUndoing what is already undone changes nothing.",
+        "operationId": "undo_meeting_change_api_v1_meeting_changes__change_id__undo_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingChangeRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow making this change by hand."
+          },
+          "409": {
+            "description": "Nothing was undone: somebody has changed the same thing since (`changed_since`), a later change in this meeting has to be undone first (`later_change_first`), or whoever the card was assigned to before is no longer on the project (`assignee_gone`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meeting-changes/{change_id}/put-back": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Put back a change that was undone",
+        "description": "Apply the same block again, all of it or none of it.\n\nA new card comes back as a new card with a **new reference**, and with the\nchanges that were struck through with it. Putting back what already stands\nchanges nothing.",
+        "operationId": "put_back_meeting_change_api_v1_meeting_changes__change_id__put_back_post",
+        "parameters": [
+          {
+            "name": "change_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Change Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingChangeRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow making this change by hand."
+          },
+          "409": {
+            "description": "Nothing was put back: the card has gone or its own change is undone (`card_gone`), or whoever this gave a card to is no longer on the project (`assignee_gone`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meeting-questions/{question_id}/answer": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Answer a meeting's question",
+        "description": "Do what was asked about, or leave it out. The first answer wins.\n\n`change_id` is the change that came of it, which has an Undo like any other.\nSending an answer to an agent makes none: it cannot be taken back.",
+        "operationId": "answer_meeting_question_api_v1_meeting_questions__question_id__answer_post",
+        "parameters": [
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Question Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeetingAnswer"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingQuestionRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow making this change by hand."
+          },
+          "409": {
+            "description": "Somebody has answered it already, or something said later has settled it (`question_answered`), or the agent has stopped waiting (`prompt_closed`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meeting-questions/{question_id}/ask-again": {
+      "post": {
+        "tags": [
+          "meetings"
+        ],
+        "summary": "Ask a question that was left out again",
+        "description": "What **Change** does beside \"Left out\". Asking one still open changes nothing.",
+        "operationId": "ask_meeting_question_again_api_v1_meeting_questions__question_id__ask_again_post",
+        "parameters": [
+          {
+            "name": "question_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Question Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetingQuestionRead"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's role does not allow making this change by hand."
+          },
+          "409": {
+            "description": "It was answered or settled, not left out (`question_answered`)."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{project_ref}/goals": {
       "get": {
         "tags": [
@@ -8728,6 +9548,219 @@
         }
       }
     },
+    "/api/v1/voice": {
+      "get": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Is there voice, and am I in a session?",
+        "description": "Whether to offer voice at all, and the caller's live session if they have one.",
+        "operationId": "read_voice_api_v1_voice_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/sessions": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Start board voice",
+        "description": "Open a session to talk to the board in, ending the caller's last one.\n\nAsk for the microphone before calling this: a session that nothing\nconnects to within a minute is over.",
+        "operationId": "start_board_voice_api_v1_voice_sessions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoardVoiceStart"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceSessionStarted"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The bootstrap session is nobody to talk to."
+          },
+          "409": {
+            "description": "`meeting_live`: the caller is in a meeting, named in `details`."
+          },
+          "503": {
+            "description": "`voice_off`: this server has no voice. `voice_unavailable`: it has, and Voqalize did not open a session; try again in a minute."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/sessions/{voice_session_id}": {
+      "delete": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "End a voice session",
+        "description": "End one of the caller's sessions, from any tab. A change waiting for a yes\nis dropped. Ending a session that is already over is not an error.",
+        "operationId": "end_voice_api_v1_voice_sessions__voice_session_id__delete",
+        "parameters": [
+          {
+            "name": "voice_session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Voice Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/voice/proposals/{proposal_id}/confirm": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Say yes to a change",
+        "description": "Make the change board voice read back, as the button beside it does.\n\nMade once, however many times and in however many ways it is said yes to. The\nanswer is how it ended: one already said yes or no to aloud answers with that.\nA refusal is final, and the change is over; after a 5xx it may still be waiting.",
+        "operationId": "confirm_change_api_v1_voice_proposals__proposal_id__confirm_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceChangeDecided"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not make this change any more. It is dropped."
+          },
+          "404": {
+            "description": "No such change of yours, or what it was about is gone."
+          },
+          "409": {
+            "description": "Refused as making it by hand would be. It is dropped."
+          },
+          "422": {
+            "description": "Refused as making it by hand would be. It is dropped."
+          }
+        }
+      }
+    },
+    "/api/v1/voice/proposals/{proposal_id}/cancel": {
+      "post": {
+        "tags": [
+          "voice"
+        ],
+        "summary": "Say no to a change",
+        "description": "Drop the change board voice read back.\n\nAnswers `confirmed` when a yes got there first: the change was made, and this\ndid not undo it.",
+        "operationId": "cancel_change_api_v1_voice_proposals__proposal_id__cancel_post",
+        "parameters": [
+          {
+            "name": "proposal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Proposal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceChangeDecided"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such change of yours."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -9819,6 +10852,17 @@
         "title": "Alternative",
         "description": "A section the router weighed and did not choose."
       },
+      "AnswerChoice": {
+        "type": "string",
+        "enum": [
+          "person",
+          "card",
+          "send",
+          "leave_out"
+        ],
+        "title": "AnswerChoice",
+        "description": "What a question is answered with."
+      },
       "Board": {
         "properties": {
           "columns": {
@@ -9869,6 +10913,24 @@
         "title": "BoardTasks",
         "description": "A board's cards, a page per column."
       },
+      "BoardVoiceStart": {
+        "properties": {
+          "tz": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Tz",
+            "description": "The browser's IANA time zone, which \"today\" and \"Tuesday\" are read in.",
+            "examples": [
+              "Asia/Kolkata"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "tz"
+        ],
+        "title": "BoardVoiceStart"
+      },
       "CardTodos": {
         "properties": {
           "reference": {
@@ -9916,6 +10978,16 @@
         ],
         "title": "CardTodos",
         "description": "One card on the asker's plan, with what they meant to do about it."
+      },
+      "ChangeStatus": {
+        "type": "string",
+        "enum": [
+          "applied",
+          "undone",
+          "not_changed"
+        ],
+        "title": "ChangeStatus",
+        "description": "What became of one block of writes."
       },
       "Channel": {
         "type": "string",
@@ -13868,6 +14940,16 @@
         "title": "ItemUpdate",
         "description": "Every field optional; omitted fields are left as they are."
       },
+      "LineState": {
+        "type": "string",
+        "enum": [
+          "checking",
+          "checked",
+          "not_checked"
+        ],
+        "title": "LineState",
+        "description": "Whether what was said has been read for things to do."
+      },
       "LinkCreate": {
         "properties": {
           "name": {
@@ -13920,6 +15002,84 @@
         "title": "LinkCreate",
         "description": "A document that lives in SharePoint, Drive or anywhere else."
       },
+      "LiveMeeting": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "Null when the meeting has since been deleted."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "title": "LiveMeeting"
+      },
+      "LiveVoiceSession": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VoiceKind"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "project_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Id",
+            "description": "The meeting's project; null for board voice."
+          },
+          "meeting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveMeeting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for board voice."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "project_id",
+          "meeting"
+        ],
+        "title": "LiveVoiceSession",
+        "description": "The voice session the caller is in, whichever tab it was started from."
+      },
       "LoginRequest": {
         "properties": {
           "email": {
@@ -13948,6 +15108,885 @@
         ],
         "title": "LoginRequest",
         "description": "An email and a password — or, before anybody has an account, just the\npassword.\n\n``email`` is optional for exactly one case: the first sign-in to a\ndeployment that has no accounts in it, which is checked against\n``CYLIST_PASSWORD_HASH`` and belongs to nobody. ``GET /setup`` says\nwhether that is where this server is, so the sign-in screen knows which\nof the two forms to draw."
+      },
+      "MeetingAnswer": {
+        "properties": {
+          "choice": {
+            "$ref": "#/components/schemas/AnswerChoice",
+            "description": "`person` (with `person_id`) for an `owner` question, `card` (with `task_id`) for a `card` question, `send` for an `agent` question, and `leave_out` for any."
+          },
+          "person_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Person Id",
+            "description": "Any member of the project, here or not. With `person` only."
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "One of the question's `cards`. With `card` only."
+          }
+        },
+        "type": "object",
+        "required": [
+          "choice"
+        ],
+        "title": "MeetingAnswer",
+        "description": "The answer to a question. Which choices it takes depends on its `kind`."
+      },
+      "MeetingCardRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "reference": {
+            "type": "string",
+            "title": "Reference"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "reference",
+          "title"
+        ],
+        "title": "MeetingCardRead"
+      },
+      "MeetingChangePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingChangeRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "MeetingChangePage",
+        "description": "A page of what a meeting did, in the order it was heard."
+      },
+      "MeetingChangeRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Meeting Id"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id",
+            "description": "The line it was heard in. Null once the lines have been deleted."
+          },
+          "question_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question Id",
+            "description": "The question it answered or settled, if it was asked about first."
+          },
+          "heard_ms": {
+            "type": "integer",
+            "title": "Heard Ms",
+            "description": "For 'Heard at 2:05', whether or not the line is kept."
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote",
+            "description": "The words in the line that led to this, exactly as they are in its `text`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChangeStatus"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Why, for one that is `not_changed`."
+          },
+          "is_new_card": {
+            "type": "boolean",
+            "title": "Is New Card"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "The card. Null when it has been deleted, or was never made."
+          },
+          "task_reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Reference"
+          },
+          "task_title": {
+            "type": "string",
+            "title": "Task Title"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingPartRead"
+            },
+            "type": "array",
+            "title": "Parts"
+          },
+          "undone_with": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone With",
+            "description": "Set when this is undone only because the change that made its card is. Neither Undo nor Put back applies to it: it follows that change."
+          },
+          "undone_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPersonRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "undone_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Undone At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "line_id",
+          "question_id",
+          "heard_ms",
+          "quote",
+          "status",
+          "reason",
+          "is_new_card",
+          "task_id",
+          "task_reference",
+          "task_title",
+          "parts",
+          "undone_with",
+          "undone_by",
+          "undone_at"
+        ],
+        "title": "MeetingChangeRead",
+        "description": "One block: some writes to one card that are undone and put back together."
+      },
+      "MeetingLinePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingLineRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "MeetingLinePage",
+        "description": "A page of what was said, in the order it was said."
+      },
+      "MeetingLineRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "heard_ms": {
+            "type": "integer",
+            "title": "Heard Ms",
+            "description": "Where the meeting's clock stood when it was said, in milliseconds."
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "state": {
+            "$ref": "#/components/schemas/LineState",
+            "description": "`checking` until it has been read for things to do; `not_checked` if it could not be, in which case nothing was done about it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "heard_ms",
+          "text",
+          "state"
+        ],
+        "title": "MeetingLineRead",
+        "description": "One stretch of speech, which may hold more than one voice.\n\nThere is no field for who spoke: one microphone cannot tell."
+      },
+      "MeetingPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "MeetingPage",
+        "description": "A page of a project's meetings, newest first."
+      },
+      "MeetingPartRead": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PartKind"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "A `comment`'s words as they are on the card, a `checklist` item's title, or the reason a `status` was given."
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before",
+            "description": "What it said before: a date as `YYYY-MM-DD`, a person's name, or a status. Null where there was nothing, and on a `comment` or `checklist`."
+          },
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After",
+            "description": "What it says now, in the same form."
+          },
+          "waiting_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Waiting On",
+            "description": "For a `status` of `blocked`, who by name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "text",
+          "before",
+          "after",
+          "waiting_on"
+        ],
+        "title": "MeetingPartRead",
+        "description": "One row of a change: what was written, and what was there before."
+      },
+      "MeetingPersonRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "colour": {
+            "type": "string",
+            "title": "Colour"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "colour"
+        ],
+        "title": "MeetingPersonRead",
+        "description": "A person as a meeting shows them: a name and its colour."
+      },
+      "MeetingPhase": {
+        "type": "string",
+        "enum": [
+          "live",
+          "paused",
+          "ended"
+        ],
+        "title": "MeetingPhase",
+        "description": "Where a meeting has got to. One not started yet does not exist."
+      },
+      "MeetingQuestionPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingQuestionRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "MeetingQuestionPage",
+        "description": "A page of what a meeting asked, in the order it was heard."
+      },
+      "MeetingQuestionRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "meeting_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Meeting Id"
+          },
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id"
+          },
+          "heard_ms": {
+            "type": "integer",
+            "title": "Heard Ms"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/QuestionKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/QuestionStatus",
+            "description": "`settled` when something said later in the meeting decided it, so nobody pressed anything: `answered_by` is null, and it can be neither answered nor asked again."
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The question in words: \"Nobody took this one. Add 'Check the staging certificate'?\", 'Which card is this about?', or 'Is this about LAB-3?' if there is only one it could be, and 'Tell the agent: page #ops?'."
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "For `owner`, what the new card would be called."
+          },
+          "due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Due Date",
+            "description": "For `owner`, the date that was heard, if any."
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingPersonRead"
+            },
+            "type": "array",
+            "title": "People",
+            "description": "For `owner`, who is here. Any other member may be picked too."
+          },
+          "cards": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingCardRead"
+            },
+            "type": "array",
+            "title": "Cards",
+            "description": "For `card`, the cards to pick from. For `agent`, the one it is on."
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingPartRead"
+            },
+            "type": "array",
+            "title": "Parts",
+            "description": "For `card`, what would be written to the card that is picked."
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer",
+            "description": "What was picked, in words: a person's name, a card's reference, `Sent`. Null on one that is `settled` by a better question."
+          },
+          "answered_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPersonRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "answered_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Id",
+            "description": "The change that came of the answer, or that settled it, if one did."
+          },
+          "replaced_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replaced By",
+            "description": "For one that is `settled`, the later question asked instead of it, if that is what settled it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "meeting_id",
+          "line_id",
+          "heard_ms",
+          "quote",
+          "kind",
+          "status",
+          "text",
+          "title",
+          "due_date",
+          "people",
+          "cards",
+          "parts",
+          "answer",
+          "answered_by",
+          "answered_at",
+          "change_id",
+          "replaced_by"
+        ],
+        "title": "MeetingQuestionRead",
+        "description": "Something Cylist would not do without asking."
+      },
+      "MeetingRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "project_key": {
+            "type": "string",
+            "title": "Project Key"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "phase": {
+            "$ref": "#/components/schemas/MeetingPhase"
+          },
+          "pause_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PauseReason"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why, while `phase` is `paused`."
+          },
+          "started_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeetingPersonRead"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Who started it: the only person who may pause and resume it, and one of those who may end or delete it. The others are the project's admins."
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/MeetingPersonRead"
+            },
+            "type": "array",
+            "title": "People",
+            "description": "Who is here, as whoever started it said. Not something that was heard."
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone",
+            "description": "The starter's, which days named aloud were read in."
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "listened_ms": {
+            "type": "integer",
+            "title": "Listened Ms",
+            "description": "Time spent listening, in milliseconds, at the moment of this response. While `phase` is `live` a client keeps counting from it; otherwise it stands still."
+          },
+          "change_count": {
+            "type": "integer",
+            "title": "Change Count",
+            "description": "Changes that stand, leaving out undone and refused ones. A new card is one; any other block counts each thing it wrote."
+          },
+          "card_count": {
+            "type": "integer",
+            "title": "Card Count",
+            "description": "How many cards those changes are on."
+          },
+          "open_question_count": {
+            "type": "integer",
+            "title": "Open Question Count"
+          },
+          "transcript_deleted_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transcript Deleted At",
+            "description": "When the lines were deleted for being old. Null while they are kept."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "project_key",
+          "title",
+          "phase",
+          "pause_reason",
+          "started_by",
+          "people",
+          "timezone",
+          "started_at",
+          "ended_at",
+          "listened_ms",
+          "change_count",
+          "card_count",
+          "open_question_count",
+          "transcript_deleted_at"
+        ],
+        "title": "MeetingRead",
+        "description": "One meeting, as a list shows it and as its page heads it."
+      },
+      "MeetingStart": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Title",
+            "description": "What the meeting is called.",
+            "examples": [
+              "Platform sync"
+            ]
+          },
+          "people": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "People",
+            "description": "Who is here: members of the project, as whoever starts it says. Optional. Names heard in the meeting are matched against these people first."
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone",
+            "description": "The starter's IANA time zone, e.g. `Asia/Kolkata`: what a day named aloud is read in. Defaults to UTC."
+          }
+        },
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "MeetingStart",
+        "description": "A meeting that begins being listened to as it is created."
+      },
+      "MeetingStarted": {
+        "properties": {
+          "meeting": {
+            "$ref": "#/components/schemas/MeetingRead"
+          },
+          "voice": {
+            "$ref": "#/components/schemas/MeetingVoice"
+          }
+        },
+        "type": "object",
+        "required": [
+          "meeting",
+          "voice"
+        ],
+        "title": "MeetingStarted",
+        "description": "A meeting that has begun listening, and the voice session it listens through."
+      },
+      "MeetingVoice": {
+        "properties": {
+          "voice_session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Voice Session Id"
+          },
+          "connection": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Connection",
+            "description": "Handed to the voice client as it is. Short-lived, and for this session alone."
+          }
+        },
+        "type": "object",
+        "required": [
+          "voice_session_id",
+          "connection"
+        ],
+        "title": "MeetingVoice",
+        "description": "What a browser needs to put its microphone on the line."
       },
       "MemberRead": {
         "properties": {
@@ -14102,6 +16141,17 @@
         "title": "MembershipUpdate",
         "description": "Replaces a project's membership with exactly these people."
       },
+      "PartKind": {
+        "type": "string",
+        "enum": [
+          "comment",
+          "checklist",
+          "due_date",
+          "assignee",
+          "status"
+        ],
+        "title": "PartKind"
+      },
       "PasswordChange": {
         "properties": {
           "current_password": {
@@ -14123,6 +16173,16 @@
           "new_password"
         ],
         "title": "PasswordChange"
+      },
+      "PauseReason": {
+        "type": "string",
+        "enum": [
+          "pressed",
+          "connection_lost",
+          "time_limit"
+        ],
+        "title": "PauseReason",
+        "description": "Why nothing is being heard, for a page that has to say so."
       },
       "Permission": {
         "type": "string",
@@ -15111,6 +17171,26 @@
         "type": "object",
         "title": "ProjectUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "QuestionKind": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "card",
+          "agent"
+        ],
+        "title": "QuestionKind",
+        "description": "What Cylist is asking."
+      },
+      "QuestionStatus": {
+        "type": "string",
+        "enum": [
+          "open",
+          "answered",
+          "left_out",
+          "settled"
+        ],
+        "title": "QuestionStatus"
       },
       "RealtimeCounts": {
         "properties": {
@@ -18837,6 +20917,102 @@
         "type": "object",
         "title": "VaultTreeUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "VoiceChangeDecided": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/VoiceChangeOutcome",
+            "description": "`confirmed`: it was made. `cancelled`: it was dropped, and nothing was written. `stale`: what was read back had stopped being true, and nothing was written; the voice asks again if there is still something to ask."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "outcome"
+        ],
+        "title": "VoiceChangeDecided",
+        "description": "How a change that was read back ended, which need not be how it was asked to."
+      },
+      "VoiceChangeOutcome": {
+        "type": "string",
+        "enum": [
+          "confirmed",
+          "cancelled",
+          "stale"
+        ],
+        "title": "VoiceChangeOutcome"
+      },
+      "VoiceKind": {
+        "type": "string",
+        "enum": [
+          "board",
+          "meeting"
+        ],
+        "title": "VoiceKind",
+        "description": "What the session is for, which decides which brain answers it."
+      },
+      "VoiceSessionStarted": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "Cylist's id for the session. End it with this."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VoiceKind"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "connect": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Connect",
+            "description": "What Voqalize answered, to hand to its browser client as it is: `webrtc_request_params`, `ice_config` and its own `session_id`. Holds a short-lived token for this session alone; do not store or log it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "started_at",
+          "connect"
+        ],
+        "title": "VoiceSessionStarted"
+      },
+      "VoiceStatus": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether the caller can use voice here: this server has its keys, and the caller is a person rather than the bootstrap session. While false, offer none of it."
+          },
+          "live": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LiveVoiceSession"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Starting board voice ends a live `board` session. A live `meeting` refuses it."
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "live"
+        ],
+        "title": "VoiceStatus"
       },
       "WrapUp": {
         "properties": {

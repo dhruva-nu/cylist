@@ -1,0 +1,105 @@
+.sessions {
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  list-style: none;
+}
+
+.sessions > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.session {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: calc(var(--radius-card) - 1px);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.session:hover {
+  background: var(--paper-2);
+}
+
+.dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentcolor;
+}
+
+.reference {
+  flex: none;
+  width: 84px;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.what {
+  flex: 1;
+  min-width: 0;
+}
+
+.title,
+.detail {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.title {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.detail {
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.state {
+  flex: none;
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+}
+
+.working .dot,
+.working .state {
+  color: var(--agent);
+}
+
+.waiting .dot,
+.waiting .state {
+  color: var(--hold);
+}
+
+@media (max-width: 719px) {
+  .session {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  /* On a line of its own, under the title and in line with it. */
+  .what {
+    flex-basis: calc(100% - 120px);
+  }
+
+  .state {
+    margin-inline-start: 120px;
+  }
+}

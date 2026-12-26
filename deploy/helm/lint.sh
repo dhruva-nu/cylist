@@ -23,10 +23,17 @@ for n in 1 2 3 4 5; do
   releases+=("cylist-dev cylist-$n app values-dev.yaml values-dev-$n.yaml")
 done
 
+# Slot 1 again as its deploy installs it once it has voice keys.
+releases+=("cylist-dev cylist-1 app values-dev.yaml values-dev-1.yaml +voice")
+
 status=0
 for release in "${releases[@]}"; do
   read -r ns name component files <<< "$release"
   args=(--set component="$component" --set image.tag=lint)
+  if [[ "$files" == *" +voice" ]]; then
+    files="${files% +voice}"
+    args+=(--set voice.enabled=true)
+  fi
   for f in $files; do args+=(-f "$CHART/$f"); done
   echo "→ $ns/$name ($component: $files)"
   helm lint --quiet --strict "$CHART" "${args[@]}" || status=1

@@ -95,6 +95,16 @@
   outline-offset: 2px;
 }
 
+/* Being talked about by the voice: see `voice/highlight.css`. One pixel further
+   out than on a row, so that it reads apart from the border an agent or a
+   block already draws, and over the neighbours it reaches between. */
+.task[data-voice-looking] {
+  --voice-ring-gap: 3px;
+  --voice-ring-ground: var(--bg);
+
+  z-index: 3;
+}
+
 /* The overlay's copy: the same card, picked up. Full width of the overlay,
    which dnd-kit has already sized to the card this was lifted from, so it
    neither grows nor shrinks on the way out of the column. */

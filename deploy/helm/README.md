@@ -33,6 +33,16 @@ The chart never creates secrets. `deploy/k3s/secrets.sh prod|staging|dev`
 builds `cylist-app`, `cylist-postgres` and (prod only) `cylist-fcm` from the
 `app.env`, `postgres.env` and `fcm-service-account.json` files in
 `~/cylist-prod`, `~/cylist-staging` and `~/cylist-dev-shared`.
+`secrets.sh dev N` also builds `cylist-slot-N-voice` from `voice-slot-N.env`,
+if there is one.
+
+## Voice
+
+`voice.enabled` adds a second Deployment, `<release>-voice`: the voice worker,
+from the app's image. It also gives the app the keys in `voice.secret`. Only
+`values-dev-1.yaml` names a secret, and rendering fails if voice is enabled
+without one, because two environments must never share a Voqalize agent. The
+deploy enables it when the slot's keys exist. See DEPLOY.md, "Voice".
 
 ## Install
 

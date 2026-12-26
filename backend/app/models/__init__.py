@@ -27,6 +27,19 @@ from app.models.file import Blob, FileItem, Folder, ItemKind, ItemSource
 from app.models.goal import Goal, GoalStatus
 from app.models.hook import DeliveryState, Hook, HookDelivery
 from app.models.image import DescriptionImage
+from app.models.meeting import (
+    ChangeStatus,
+    LineState,
+    Meeting,
+    MeetingChange,
+    MeetingLine,
+    MeetingPerson,
+    MeetingPhase,
+    MeetingQuestion,
+    PauseReason,
+    QuestionKind,
+    QuestionStatus,
+)
 from app.models.permission import (
     EVERYONE_ELSE,
     ProjectPermission,
@@ -51,6 +64,15 @@ from app.models.task import (
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
+from app.models.voice import (
+    VoiceDecider,
+    VoiceEndReason,
+    VoiceKind,
+    VoiceProposal,
+    VoiceProposalKind,
+    VoiceProposalStatus,
+    VoiceSession,
+)
 
 __all__ = [
     "EVERYONE_ELSE",
@@ -68,6 +90,7 @@ __all__ = [
     "Base",
     "Blob",
     "BoardColumn",
+    "ChangeStatus",
     "Channel",
     "ChecklistState",
     "CommentKind",
@@ -86,6 +109,14 @@ __all__ = [
     "HookDelivery",
     "ItemKind",
     "ItemSource",
+    "LineState",
+    "Meeting",
+    "MeetingChange",
+    "MeetingLine",
+    "MeetingPerson",
+    "MeetingPhase",
+    "MeetingQuestion",
+    "PauseReason",
     "Person",
     "PersonKind",
     "Project",
@@ -93,6 +124,8 @@ __all__ = [
     "ProjectPermission",
     "ProjectRole",
     "PushDevice",
+    "QuestionKind",
+    "QuestionStatus",
     "RoleClearance",
     "RoleColumnRule",
     "SessionKey",
@@ -114,4 +147,11 @@ __all__ = [
     "VaultNodeKind",
     "VaultSecret",
     "VaultTree",
+    "VoiceDecider",
+    "VoiceEndReason",
+    "VoiceKind",
+    "VoiceProposal",
+    "VoiceProposalKind",
+    "VoiceProposalStatus",
+    "VoiceSession",
 ]

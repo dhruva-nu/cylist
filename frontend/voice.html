@@ -1,0 +1,25 @@
+<!doctype html>
+<!--
+  Cylist with a voice session that has nobody on the other end, and buttons to
+  put it in any state. For development only: `npm run dev`, then
+  /voice.html?at=/p/ATL/board. The build starts from index.html and never
+  reaches this file or `src/voice/dev`.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="cylist-base-path" content="" />
+    <title>Cylist, voice states</title>
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="overlay"></div>
+    <script type="module" src="/src/voice/dev/voiceStates.ts"></script>
+  </body>
+</html>

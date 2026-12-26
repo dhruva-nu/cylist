@@ -2,6 +2,7 @@
 
 import type { BoardColumn, Task } from '../../api/client'
 import { Avatar, Button, StatusIcon, TypeIcon } from '../../components/ui'
+import { voiceTarget } from '../../voice/targets'
 import styles from './GoalPage.module.css'
 
 /** One card on the goal: a button that opens it, and a × that takes it off. */
@@ -18,7 +19,7 @@ export function GoalCardRow({
   onUnlink: () => void
 }) {
   return (
-    <li className={styles.card}>
+    <li className={styles.card} {...voiceTarget(`card:${task.reference}`)}>
       <button type="button" className={styles.cardOpen} onClick={onOpen}>
         <span className={styles.cardMark} title={task.status}>
           {task.status === 'active' ? (

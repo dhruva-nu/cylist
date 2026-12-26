@@ -2,7 +2,7 @@
  * The left-hand sidebar: the way around a project, and the things you consult
  * while working in it.
  *
- * Every one of a project's areas is at the top — the five the bar carries as
+ * Every one of a project's areas is at the top — the six the bar carries as
  * tabs, and Roles, Files and Vault, which it does not; see `ProjectNav.tsx`.
  * Under them is the other kind of thing — a preference to
  * set, a list to glance at, a report to read off — none of which is worth
@@ -58,6 +58,7 @@ import { ProjectNav } from './ProjectNav'
 import { SegmentedChoice } from './SegmentedChoice'
 import { SidebarSection } from './SidebarSection'
 import { Today, TodayCount, TodayPlanner } from './Today'
+import { closePlanner, openPlanner, usePlannerOpen } from './today/planner'
 import { Button } from './ui'
 import styles from './Sidebar.module.css'
 
@@ -136,8 +137,7 @@ function readFolded(): string[] {
 export function Sidebar() {
   const [open, setOpen] = useState<boolean>(readShowing)
   const [folded, setFolded] = useState<string[]>(readFolded)
-  /** Held here, not in the panel, so the rail's count can open it too. */
-  const [planning, setPlanning] = useState(false)
+  const planning = usePlannerOpen()
 
   /**
    * Show or hide the panel, and remember which.
@@ -193,7 +193,7 @@ export function Sidebar() {
             strip carries, and it is here for exactly the reason a panel that
             can be shut needs it to be — a number nobody can see is a number
             that stops being worth keeping. */}
-        <TodayCount onOpen={() => setPlanning(true)} />
+        <TodayCount onOpen={() => openPlanner()} />
         {/* The project's areas, as marks. Nothing off a project, and nothing
             once the rail is a strip across a phone, where the bar's tabs sit
             just below it. */}
@@ -216,7 +216,7 @@ export function Sidebar() {
             hour, and its count is the thing worth having in the corner of your
             eye; Settings is the one you set once and leave, so it sits at the
             bottom. */}
-        <Today onOpen={() => setPlanning(true)} />
+        <Today onOpen={() => openPlanner()} />
         {/* The day behind you, under the day in front of you. Both are strips
             that open over the page rather than sections that fold: a list you
             consult and a report you ask for are both things you want at a
@@ -233,7 +233,7 @@ export function Sidebar() {
         </SidebarSection>
       </div>
 
-      <TodayPlanner open={planning} onClose={() => setPlanning(false)} />
+      <TodayPlanner open={planning} onClose={() => closePlanner()} />
     </aside>
   )
 }

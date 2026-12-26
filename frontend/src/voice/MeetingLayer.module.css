@@ -1,0 +1,73 @@
+/* Where the mic stands, and dressed as its bubble: see `VoiceDock.module.css`. */
+.bar {
+  position: fixed;
+  right: 16px;
+  bottom: calc(20px + env(safe-area-inset-bottom) + var(--voice-dock-lift, 0px));
+  z-index: var(--layer-voice);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(300px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--voice);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-ui);
+}
+
+.bar[data-trouble] {
+  border-color: var(--blocked);
+}
+
+.head,
+.actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.label {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.title b {
+  font-weight: inherit;
+}
+
+.line {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.back {
+  margin-right: auto;
+  padding: 4px 0;
+  color: var(--link);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+/* Beside a dialog it has a strip 96px tall to stand in, so it keeps to what it
+   is there for: that the room is being listened to, and how to stop that. */
+:global(#overlay:has([data-modal-scrim])) .bar {
+  bottom: calc(12px + env(safe-area-inset-bottom));
+}
+
+:global(#overlay:has([data-modal-scrim])) .bar .line {
+  display: none;
+}

@@ -19,6 +19,7 @@ from app.core.security_headers import DOCS_POLICY, HSTS, spa_policy
 from app.db import Database
 from app.main import create_app
 from tests.conftest import client_for
+from tests.voice import with_voice
 
 ATLAS = {"key": "ATL", "name": "Atlas Billing Migration"}
 INDEX = "<!doctype html><title>Cylist</title><div id=root></div>"
@@ -91,6 +92,23 @@ class TestEveryResponse:
         assert "unsafe-inline" not in policy
         assert "https://fonts.googleapis.com" in policy
         assert "https://fonts.gstatic.com" in policy
+
+    async def test_voice_opens_the_policy_to_one_host_and_only_where_it_is_on(
+        self, settings: Settings, database: Database
+    ) -> None:
+        """AC5: what a real session was seen to need, and nothing wider. With voice
+        off the policy is, to the letter, what it was before there was voice."""
+        async with client_for(settings, database) as client:
+            off = (await client.get("/health")).headers["content-security-policy"]
+        async with client_for(with_voice(settings), database) as client:
+            on = (await client.get("/health")).headers["content-security-policy"]
+
+        assert "voqalize" not in off
+        assert "connect-src 'self' wss: ws:;" in off
+        assert on == off.replace(
+            "connect-src 'self' wss: ws:;",
+            "connect-src 'self' wss: ws: https://signal.voqalize.com;",
+        )
 
     async def test_the_api_docs_get_a_policy_that_lets_them_load(self, site: AsyncClient) -> None:
         response = await site.get("/api/v1/docs")

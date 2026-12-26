@@ -16,6 +16,7 @@ import { ApiError, api, type Task } from './client'
 export const queryKeys = {
   identity: ['me'],
   setup: ['setup'],
+  voice: ['voice'],
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],
@@ -44,6 +45,15 @@ export const queryKeys = {
   agentFeed: (taskId: string) => ['agent-feed', taskId],
   /** Every card's agent feed. */
   allAgentFeeds: ['agent-feed'],
+  /** A project's meetings, newest first. */
+  meetings: (projectKey: string) => ['meetings', projectKey],
+  /**
+   * One meeting. A prefix of everything read under it — its lines, changes and
+   * questions — so invalidating it refreshes all that is showing.
+   */
+  meeting: (meetingId: string) => ['meeting', meetingId],
+  /** Every meeting, whichever project it is on. */
+  allMeetings: ['meeting'],
   /** A day's plan. The project's plans share the two-part prefix `todayPlans`. */
   todayPlan: (projectKey: string, day: string) => ['today', projectKey, day],
   /** Every day of the project's plans. */
@@ -105,6 +115,10 @@ export const queryKeys = {
   /** Every goal's page, whichever project it is on. */
   allGoals: ['goal'],
   goal: (goalRef: string) => ['goal', goalRef],
+  /** What is read under one meeting, each beneath `meeting` so that refreshes it too. */
+  meetingLines: (meetingId: string) => ['meeting', meetingId, 'lines'],
+  meetingChanges: (meetingId: string) => ['meeting', meetingId, 'changes'],
+  meetingQuestions: (meetingId: string) => ['meeting', meetingId, 'questions'],
 } as const satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /**
@@ -173,6 +187,26 @@ export function useIdentity() {
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.isUnauthenticated) && failureCount < 2,
   })
+}
+
+/**
+ * Whether to draw anything of the voice layer.
+ *
+ * Off until the server says otherwise, and off if it cannot be asked: a mic
+ * that is not there is a smaller loss than one that does nothing. Off, too,
+ * for a session with no person behind it, which the server gives no voice.
+ */
+export function useVoiceOn(): boolean {
+  const identity = useIdentity()
+  const somebody = Boolean(identity.data?.person)
+  const voice = useQuery({
+    queryKey: queryKeys.voice,
+    queryFn: ({ signal }) => api.voiceStatus(signal),
+    enabled: somebody,
+    staleTime: SETTLED_MS,
+    retry: false,
+  })
+  return somebody && voice.data?.enabled === true
 }
 
 /** What this deployment is, and whether anybody can sign in to it yet. */

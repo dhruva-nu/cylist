@@ -20,6 +20,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, type TaskDetail, type TaskInput } from '../../api/client'
 import { queryKeys, useIdentity } from '../../api/queries'
+import { TellsVoice } from '../../voice/AskedChange'
 import { DialogActions, Field, Modal, ModalBody } from '../Modal'
 import { Button, ErrorNotice } from '../ui'
 import { Comments } from './Comments'
@@ -230,6 +231,7 @@ export function TaskForm({
       // resizing under the pointer.
       wide
       title={formTitle(task, parentRef)}
+      target={task ? `card:${task.reference}` : undefined}
       // Escape and the backdrop mean "stop editing", which on an existing card
       // is the detail view rather than the board.
       onClose={onCancel}
@@ -258,6 +260,7 @@ export function TaskForm({
       }
     >
       <ModalBody>
+        {task ? <TellsVoice about={task.reference} form /> : null}
         <ErrorNotice error={save.error ?? remove.error} />
 
         <Tabs tabs={tabs} current={tab} onSelect={setTab} />

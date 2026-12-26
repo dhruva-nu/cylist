@@ -2157,6 +2157,285 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_ref}/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's meetings
+         * @description Newest first, a page at a time, each with its length and what came of it.
+         *
+         *     Meetings can be read whether or not voice is set up.
+         */
+        get: operations["list_meetings_api_v1_projects__project_ref__meetings_get"];
+        put?: never;
+        /**
+         * Start a meeting
+         * @description Create a meeting and begin listening to it.
+         *
+         *     Anyone on the project may, and there is no meeting until this is called: ask
+         *     for the microphone first, so that a refused one leaves nothing behind.
+         *     `voice.connection` is what the voice client connects with.
+         */
+        post: operations["start_meeting_api_v1_projects__project_ref__meetings_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a meeting
+         * @description One meeting, with its clock and its counts. A board socket says
+         *     `meeting.changed` with this id when anything in it changes.
+         */
+        get: operations["get_meeting_api_v1_meetings__meeting_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a meeting
+         * @description Delete its transcript, its list of changes and its questions.
+         *
+         *     The cards keep everything that was done to them. Whoever started it may, and
+         *     so may an admin of the project.
+         */
+        delete: operations["delete_meeting_api_v1_meetings__meeting_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop listening for now
+         * @description End the voice session and stop the clock. Only whoever started the meeting
+         *     may. Pausing one already paused changes nothing.
+         */
+        post: operations["pause_meeting_api_v1_meetings__meeting_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Listen again
+         * @description Start a new voice session on a paused meeting: the same transcript, and the
+         *     clock from where it stood. Only whoever started the meeting may.
+         */
+        post: operations["resume_meeting_api_v1_meetings__meeting_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End a meeting
+         * @description End it for good. Whoever started it may, and so may an admin of the project.
+         *
+         *     Its changes can still be undone and its questions answered, with no time
+         *     limit. Ending one already ended changes nothing.
+         */
+        post: operations["end_meeting_api_v1_meetings__meeting_id__end_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what was said
+         * @description In the order it was said, a page at a time. New lines are only ever added
+         *     after the last, so `after` with the last one's id reads just what is new.
+         *
+         *     A line's `text` and `state` can still change after it first appears: a stretch
+         *     of speech that went on is the same line with more in it.
+         */
+        get: operations["list_meeting_lines_api_v1_meetings__meeting_id__lines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what a meeting changed
+         * @description In the order the words behind them were heard, undone and refused ones among them.
+         */
+        get: operations["list_meeting_changes_api_v1_meetings__meeting_id__changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meetings/{meeting_id}/questions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read what a meeting asked
+         * @description In the order the words behind them were heard, answered ones among them.
+         */
+        get: operations["list_meeting_questions_api_v1_meetings__meeting_id__questions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meeting-changes/{change_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a change a meeting made
+         * @description Take back one block, all of it or none of it.
+         *
+         *     A comment or checklist item is removed, a date, assignee or status goes back to
+         *     what it was, and a new card is deleted with this meeting's later changes to it.
+         *     An ordinary write by whoever asks, so it needs the permissions the write would.
+         *     Undoing what is already undone changes nothing.
+         */
+        post: operations["undo_meeting_change_api_v1_meeting_changes__change_id__undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meeting-changes/{change_id}/put-back": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Put back a change that was undone
+         * @description Apply the same block again, all of it or none of it.
+         *
+         *     A new card comes back as a new card with a **new reference**, and with the
+         *     changes that were struck through with it. Putting back what already stands
+         *     changes nothing.
+         */
+        post: operations["put_back_meeting_change_api_v1_meeting_changes__change_id__put_back_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meeting-questions/{question_id}/answer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a meeting's question
+         * @description Do what was asked about, or leave it out. The first answer wins.
+         *
+         *     `change_id` is the change that came of it, which has an Undo like any other.
+         *     Sending an answer to an agent makes none: it cannot be taken back.
+         */
+        post: operations["answer_meeting_question_api_v1_meeting_questions__question_id__answer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/meeting-questions/{question_id}/ask-again": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask a question that was left out again
+         * @description What **Change** does beside "Left out". Asking one still open changes nothing.
+         */
+        post: operations["ask_meeting_question_again_api_v1_meeting_questions__question_id__ask_again_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{project_ref}/goals": {
         parameters: {
             query?: never;
@@ -3075,6 +3354,117 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/voice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Is there voice, and am I in a session?
+         * @description Whether to offer voice at all, and the caller's live session if they have one.
+         */
+        get: operations["read_voice_api_v1_voice_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start board voice
+         * @description Open a session to talk to the board in, ending the caller's last one.
+         *
+         *     Ask for the microphone before calling this: a session that nothing
+         *     connects to within a minute is over.
+         */
+        post: operations["start_board_voice_api_v1_voice_sessions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/sessions/{voice_session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * End a voice session
+         * @description End one of the caller's sessions, from any tab. A change waiting for a yes
+         *     is dropped. Ending a session that is already over is not an error.
+         */
+        delete: operations["end_voice_api_v1_voice_sessions__voice_session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/proposals/{proposal_id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say yes to a change
+         * @description Make the change board voice read back, as the button beside it does.
+         *
+         *     Made once, however many times and in however many ways it is said yes to. The
+         *     answer is how it ended: one already said yes or no to aloud answers with that.
+         *     A refusal is final, and the change is over; after a 5xx it may still be waiting.
+         */
+        post: operations["confirm_change_api_v1_voice_proposals__proposal_id__confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/voice/proposals/{proposal_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say no to a change
+         * @description Drop the change board voice read back.
+         *
+         *     Answers `confirmed` when a yes got there first: the change was made, and this
+         *     did not undo it.
+         */
+        post: operations["cancel_change_api_v1_voice_proposals__proposal_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3593,6 +3983,12 @@ export interface components {
             relevance: number | null;
         };
         /**
+         * AnswerChoice
+         * @description What a question is answered with.
+         * @enum {string}
+         */
+        AnswerChoice: "person" | "card" | "send" | "leave_out";
+        /**
          * Board
          * @description A board's columns, left to right, with the limits that govern them.
          */
@@ -3626,6 +4022,15 @@ export interface components {
              */
             columns: components["schemas"]["ColumnTasks"][];
         };
+        /** BoardVoiceStart */
+        BoardVoiceStart: {
+            /**
+             * Tz
+             * @description The browser's IANA time zone, which "today" and "Tuesday" are read in.
+             * @example Asia/Kolkata
+             */
+            tz: string;
+        };
         /**
          * CardTodos
          * @description One card on the asker's plan, with what they meant to do about it.
@@ -3646,6 +4051,12 @@ export interface components {
             /** Todos */
             todos: components["schemas"]["DayTodo"][];
         };
+        /**
+         * ChangeStatus
+         * @description What became of one block of writes.
+         * @enum {string}
+         */
+        ChangeStatus: "applied" | "undone" | "not_changed";
         /**
          * Channel
          * @description Which door the actor came through.
@@ -5591,6 +6002,12 @@ export interface components {
             added_by?: string | null;
         };
         /**
+         * LineState
+         * @description Whether what was said has been read for things to do.
+         * @enum {string}
+         */
+        LineState: "checking" | "checked" | "not_checked";
+        /**
          * LinkCreate
          * @description A document that lives in SharePoint, Drive or anywhere else.
          */
@@ -5612,6 +6029,43 @@ export interface components {
             /** @description How far this may travel. Omit to take the folder's default, which is how a folder of contracts stays restricted without anybody remembering to say so on each upload. */
             sensitivity?: components["schemas"]["Sensitivity"] | null;
         };
+        /** LiveMeeting */
+        LiveMeeting: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Title
+             * @description Null when the meeting has since been deleted.
+             */
+            title: string | null;
+        };
+        /**
+         * LiveVoiceSession
+         * @description The voice session the caller is in, whichever tab it was started from.
+         */
+        LiveVoiceSession: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["VoiceKind"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Project Id
+             * @description The meeting's project; null for board voice.
+             */
+            project_id: string | null;
+            /** @description Null for board voice. */
+            meeting: components["schemas"]["LiveMeeting"] | null;
+        };
         /**
          * LoginRequest
          * @description An email and a password — or, before anybody has an account, just the
@@ -5631,6 +6085,406 @@ export interface components {
             email?: string | null;
             /** Password */
             password: string;
+        };
+        /**
+         * MeetingAnswer
+         * @description The answer to a question. Which choices it takes depends on its `kind`.
+         */
+        MeetingAnswer: {
+            /** @description `person` (with `person_id`) for an `owner` question, `card` (with `task_id`) for a `card` question, `send` for an `agent` question, and `leave_out` for any. */
+            choice: components["schemas"]["AnswerChoice"];
+            /**
+             * Person Id
+             * @description Any member of the project, here or not. With `person` only.
+             */
+            person_id?: string | null;
+            /**
+             * Task Id
+             * @description One of the question's `cards`. With `card` only.
+             */
+            task_id?: string | null;
+        };
+        /** MeetingCardRead */
+        MeetingCardRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Reference */
+            reference: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * MeetingChangePage
+         * @description A page of what a meeting did, in the order it was heard.
+         */
+        MeetingChangePage: {
+            /** Items */
+            items: components["schemas"]["MeetingChangeRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /**
+         * MeetingChangeRead
+         * @description One block: some writes to one card that are undone and put back together.
+         */
+        MeetingChangeRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Meeting Id
+             * Format: uuid
+             */
+            meeting_id: string;
+            /**
+             * Line Id
+             * @description The line it was heard in. Null once the lines have been deleted.
+             */
+            line_id: string | null;
+            /**
+             * Question Id
+             * @description The question it answered or settled, if it was asked about first.
+             */
+            question_id: string | null;
+            /**
+             * Heard Ms
+             * @description For 'Heard at 2:05', whether or not the line is kept.
+             */
+            heard_ms: number;
+            /**
+             * Quote
+             * @description The words in the line that led to this, exactly as they are in its `text`.
+             */
+            quote: string | null;
+            status: components["schemas"]["ChangeStatus"];
+            /**
+             * Reason
+             * @description Why, for one that is `not_changed`.
+             */
+            reason: string | null;
+            /** Is New Card */
+            is_new_card: boolean;
+            /**
+             * Task Id
+             * @description The card. Null when it has been deleted, or was never made.
+             */
+            task_id: string | null;
+            /** Task Reference */
+            task_reference: string | null;
+            /** Task Title */
+            task_title: string;
+            /** Parts */
+            parts: components["schemas"]["MeetingPartRead"][];
+            /**
+             * Undone With
+             * @description Set when this is undone only because the change that made its card is. Neither Undo nor Put back applies to it: it follows that change.
+             */
+            undone_with: string | null;
+            undone_by: components["schemas"]["MeetingPersonRead"] | null;
+            /** Undone At */
+            undone_at: string | null;
+        };
+        /**
+         * MeetingLinePage
+         * @description A page of what was said, in the order it was said.
+         */
+        MeetingLinePage: {
+            /** Items */
+            items: components["schemas"]["MeetingLineRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /**
+         * MeetingLineRead
+         * @description One stretch of speech, which may hold more than one voice.
+         *
+         *     There is no field for who spoke: one microphone cannot tell.
+         */
+        MeetingLineRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Heard Ms
+             * @description Where the meeting's clock stood when it was said, in milliseconds.
+             */
+            heard_ms: number;
+            /** Text */
+            text: string;
+            /** @description `checking` until it has been read for things to do; `not_checked` if it could not be, in which case nothing was done about it. */
+            state: components["schemas"]["LineState"];
+        };
+        /**
+         * MeetingPage
+         * @description A page of a project's meetings, newest first.
+         */
+        MeetingPage: {
+            /** Items */
+            items: components["schemas"]["MeetingRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /**
+         * MeetingPartRead
+         * @description One row of a change: what was written, and what was there before.
+         */
+        MeetingPartRead: {
+            kind: components["schemas"]["PartKind"];
+            /**
+             * Text
+             * @description A `comment`'s words as they are on the card, a `checklist` item's title, or the reason a `status` was given.
+             */
+            text: string | null;
+            /**
+             * Before
+             * @description What it said before: a date as `YYYY-MM-DD`, a person's name, or a status. Null where there was nothing, and on a `comment` or `checklist`.
+             */
+            before: string | null;
+            /**
+             * After
+             * @description What it says now, in the same form.
+             */
+            after: string | null;
+            /**
+             * Waiting On
+             * @description For a `status` of `blocked`, who by name.
+             */
+            waiting_on: string[];
+        };
+        /**
+         * MeetingPersonRead
+         * @description A person as a meeting shows them: a name and its colour.
+         */
+        MeetingPersonRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Colour */
+            colour: string;
+        };
+        /**
+         * MeetingPhase
+         * @description Where a meeting has got to. One not started yet does not exist.
+         * @enum {string}
+         */
+        MeetingPhase: "live" | "paused" | "ended";
+        /**
+         * MeetingQuestionPage
+         * @description A page of what a meeting asked, in the order it was heard.
+         */
+        MeetingQuestionPage: {
+            /** Items */
+            items: components["schemas"]["MeetingQuestionRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /**
+         * MeetingQuestionRead
+         * @description Something Cylist would not do without asking.
+         */
+        MeetingQuestionRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Meeting Id
+             * Format: uuid
+             */
+            meeting_id: string;
+            /** Line Id */
+            line_id: string | null;
+            /** Heard Ms */
+            heard_ms: number;
+            /** Quote */
+            quote: string | null;
+            kind: components["schemas"]["QuestionKind"];
+            /** @description `settled` when something said later in the meeting decided it, so nobody pressed anything: `answered_by` is null, and it can be neither answered nor asked again. */
+            status: components["schemas"]["QuestionStatus"];
+            /**
+             * Text
+             * @description The question in words: "Nobody took this one. Add 'Check the staging certificate'?", 'Which card is this about?', or 'Is this about LAB-3?' if there is only one it could be, and 'Tell the agent: page #ops?'.
+             */
+            text: string;
+            /**
+             * Title
+             * @description For `owner`, what the new card would be called.
+             */
+            title: string | null;
+            /**
+             * Due Date
+             * @description For `owner`, the date that was heard, if any.
+             */
+            due_date: string | null;
+            /**
+             * People
+             * @description For `owner`, who is here. Any other member may be picked too.
+             */
+            people: components["schemas"]["MeetingPersonRead"][];
+            /**
+             * Cards
+             * @description For `card`, the cards to pick from. For `agent`, the one it is on.
+             */
+            cards: components["schemas"]["MeetingCardRead"][];
+            /**
+             * Parts
+             * @description For `card`, what would be written to the card that is picked.
+             */
+            parts: components["schemas"]["MeetingPartRead"][];
+            /**
+             * Answer
+             * @description What was picked, in words: a person's name, a card's reference, `Sent`. Null on one that is `settled` by a better question.
+             */
+            answer: string | null;
+            answered_by: components["schemas"]["MeetingPersonRead"] | null;
+            /** Answered At */
+            answered_at: string | null;
+            /**
+             * Change Id
+             * @description The change that came of the answer, or that settled it, if one did.
+             */
+            change_id: string | null;
+            /**
+             * Replaced By
+             * @description For one that is `settled`, the later question asked instead of it, if that is what settled it.
+             */
+            replaced_by: string | null;
+        };
+        /**
+         * MeetingRead
+         * @description One meeting, as a list shows it and as its page heads it.
+         */
+        MeetingRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Project Key */
+            project_key: string;
+            /** Title */
+            title: string;
+            phase: components["schemas"]["MeetingPhase"];
+            /** @description Why, while `phase` is `paused`. */
+            pause_reason: components["schemas"]["PauseReason"] | null;
+            /** @description Who started it: the only person who may pause and resume it, and one of those who may end or delete it. The others are the project's admins. */
+            started_by: components["schemas"]["MeetingPersonRead"] | null;
+            /**
+             * People
+             * @description Who is here, as whoever started it said. Not something that was heard.
+             */
+            people: components["schemas"]["MeetingPersonRead"][];
+            /**
+             * Timezone
+             * @description The starter's, which days named aloud were read in.
+             */
+            timezone: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Listened Ms
+             * @description Time spent listening, in milliseconds, at the moment of this response. While `phase` is `live` a client keeps counting from it; otherwise it stands still.
+             */
+            listened_ms: number;
+            /**
+             * Change Count
+             * @description Changes that stand, leaving out undone and refused ones. A new card is one; any other block counts each thing it wrote.
+             */
+            change_count: number;
+            /**
+             * Card Count
+             * @description How many cards those changes are on.
+             */
+            card_count: number;
+            /** Open Question Count */
+            open_question_count: number;
+            /**
+             * Transcript Deleted At
+             * @description When the lines were deleted for being old. Null while they are kept.
+             */
+            transcript_deleted_at: string | null;
+        };
+        /**
+         * MeetingStart
+         * @description A meeting that begins being listened to as it is created.
+         */
+        MeetingStart: {
+            /**
+             * Title
+             * @description What the meeting is called.
+             * @example Platform sync
+             */
+            title: string;
+            /**
+             * People
+             * @description Who is here: members of the project, as whoever starts it says. Optional. Names heard in the meeting are matched against these people first.
+             */
+            people?: string[];
+            /**
+             * Timezone
+             * @description The starter's IANA time zone, e.g. `Asia/Kolkata`: what a day named aloud is read in. Defaults to UTC.
+             */
+            timezone?: string | null;
+        };
+        /**
+         * MeetingStarted
+         * @description A meeting that has begun listening, and the voice session it listens through.
+         */
+        MeetingStarted: {
+            meeting: components["schemas"]["MeetingRead"];
+            voice: components["schemas"]["MeetingVoice"];
+        };
+        /**
+         * MeetingVoice
+         * @description What a browser needs to put its microphone on the line.
+         */
+        MeetingVoice: {
+            /**
+             * Voice Session Id
+             * Format: uuid
+             */
+            voice_session_id: string;
+            /**
+             * Connection
+             * @description Handed to the voice client as it is. Short-lived, and for this session alone.
+             */
+            connection: {
+                [key: string]: unknown;
+            };
         };
         /**
          * MemberRead
@@ -5710,6 +6564,11 @@ export interface components {
              */
             person_ids: string[];
         };
+        /**
+         * PartKind
+         * @enum {string}
+         */
+        PartKind: "comment" | "checklist" | "due_date" | "assignee" | "status";
         /** PasswordChange */
         PasswordChange: {
             /** Current Password */
@@ -5717,6 +6576,12 @@ export interface components {
             /** New Password */
             new_password: string;
         };
+        /**
+         * PauseReason
+         * @description Why nothing is being heard, for a page that has to say so.
+         * @enum {string}
+         */
+        PauseReason: "pressed" | "connection_lost" | "time_limit";
         /**
          * Permission
          * @description One thing a role may allow. The values are stored, so they are stable.
@@ -6213,6 +7078,17 @@ export interface components {
              */
             archived?: boolean | null;
         };
+        /**
+         * QuestionKind
+         * @description What Cylist is asking.
+         * @enum {string}
+         */
+        QuestionKind: "owner" | "card" | "agent";
+        /**
+         * QuestionStatus
+         * @enum {string}
+         */
+        QuestionStatus: "open" | "answered" | "left_out" | "settled";
         /** RealtimeCounts */
         RealtimeCounts: {
             /** Agent Sockets */
@@ -7977,6 +8853,62 @@ export interface components {
             /** Position */
             position?: number | null;
             default_sensitivity?: components["schemas"]["Sensitivity"] | null;
+        };
+        /**
+         * VoiceChangeDecided
+         * @description How a change that was read back ended, which need not be how it was asked to.
+         */
+        VoiceChangeDecided: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** @description `confirmed`: it was made. `cancelled`: it was dropped, and nothing was written. `stale`: what was read back had stopped being true, and nothing was written; the voice asks again if there is still something to ask. */
+            outcome: components["schemas"]["VoiceChangeOutcome"];
+        };
+        /**
+         * VoiceChangeOutcome
+         * @enum {string}
+         */
+        VoiceChangeOutcome: "confirmed" | "cancelled" | "stale";
+        /**
+         * VoiceKind
+         * @description What the session is for, which decides which brain answers it.
+         * @enum {string}
+         */
+        VoiceKind: "board" | "meeting";
+        /** VoiceSessionStarted */
+        VoiceSessionStarted: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Cylist's id for the session. End it with this.
+             */
+            id: string;
+            kind: components["schemas"]["VoiceKind"];
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Connect
+             * @description What Voqalize answered, to hand to its browser client as it is: `webrtc_request_params`, `ice_config` and its own `session_id`. Holds a short-lived token for this session alone; do not store or log it.
+             */
+            connect: {
+                [key: string]: unknown;
+            };
+        };
+        /** VoiceStatus */
+        VoiceStatus: {
+            /**
+             * Enabled
+             * @description Whether the caller can use voice here: this server has its keys, and the caller is a person rather than the bootstrap session. While false, offer none of it.
+             */
+            enabled: boolean;
+            /** @description Starting board voice ends a live `board` session. A live `meeting` refuses it. */
+            live: components["schemas"]["LiveVoiceSession"] | null;
         };
         /** WrapUp */
         WrapUp: {
@@ -11946,6 +12878,582 @@ export interface operations {
             };
         };
     };
+    list_meetings_api_v1_projects__project_ref__meetings_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_meeting_api_v1_projects__project_ref__meetings_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingStarted"];
+                };
+            };
+            /** @description The caller is already being listened to in a meeting. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Voice is not set up here (`voice_off`), or cannot be reached. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_meeting_api_v1_meetings__meeting_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_meeting_api_v1_meetings__meeting_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description The caller neither started this meeting nor administers the project. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_meeting_api_v1_meetings__meeting_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingRead"];
+                };
+            };
+            /** @description The caller did not start this meeting. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_meeting_api_v1_meetings__meeting_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingStarted"];
+                };
+            };
+            /** @description The caller did not start this meeting. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller is already being listened to in a meeting. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Voice is not set up here (`voice_off`), or cannot be reached. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    end_meeting_api_v1_meetings__meeting_id__end_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingRead"];
+                };
+            };
+            /** @description The caller neither started this meeting nor administers the project. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meeting_lines_api_v1_meetings__meeting_id__lines_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingLinePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meeting_changes_api_v1_meetings__meeting_id__changes_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingChangePage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_meeting_questions_api_v1_meetings__meeting_id__questions_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                meeting_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingQuestionPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    undo_meeting_change_api_v1_meeting_changes__change_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingChangeRead"];
+                };
+            };
+            /** @description The caller's role does not allow making this change by hand. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing was undone: somebody has changed the same thing since (`changed_since`), a later change in this meeting has to be undone first (`later_change_first`), or whoever the card was assigned to before is no longer on the project (`assignee_gone`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_back_meeting_change_api_v1_meeting_changes__change_id__put_back_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingChangeRead"];
+                };
+            };
+            /** @description The caller's role does not allow making this change by hand. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Nothing was put back: the card has gone or its own change is undone (`card_gone`), or whoever this gave a card to is no longer on the project (`assignee_gone`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    answer_meeting_question_api_v1_meeting_questions__question_id__answer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingAnswer"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingQuestionRead"];
+                };
+            };
+            /** @description The caller's role does not allow making this change by hand. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Somebody has answered it already, or something said later has settled it (`question_answered`), or the agent has stopped waiting (`prompt_closed`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_meeting_question_again_api_v1_meeting_questions__question_id__ask_again_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                question_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingQuestionRead"];
+                };
+            };
+            /** @description The caller's role does not allow making this change by hand. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description It was answered or settled, not left out (`question_answered`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_goals_api_v1_projects__project_ref__goals_get: {
         parameters: {
             query?: {
@@ -13758,6 +15266,206 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    read_voice_api_v1_voice_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceStatus"];
+                };
+            };
+        };
+    };
+    start_board_voice_api_v1_voice_sessions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BoardVoiceStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceSessionStarted"];
+                };
+            };
+            /** @description The bootstrap session is nobody to talk to. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `meeting_live`: the caller is in a meeting, named in `details`. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description `voice_off`: this server has no voice. `voice_unavailable`: it has, and Voqalize did not open a session; try again in a minute. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    end_voice_api_v1_voice_sessions__voice_session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                voice_session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description No such session of yours. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_change_api_v1_voice_proposals__proposal_id__confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceChangeDecided"];
+                };
+            };
+            /** @description The caller may not make this change any more. It is dropped. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No such change of yours, or what it was about is gone. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused as making it by hand would be. It is dropped. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Refused as making it by hand would be. It is dropped. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    cancel_change_api_v1_voice_proposals__proposal_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VoiceChangeDecided"];
+                };
+            };
+            /** @description No such change of yours. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

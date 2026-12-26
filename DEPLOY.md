@@ -185,7 +185,8 @@ Push notifications (CYLIST-107) need a Firebase service-account key for the
 `cylist-mobile` project, kept as `~/cylist-prod/fcm-service-account.json`
 (`chmod 600`). `secrets.sh` refuses to deploy production without it. It becomes
 the `cylist-fcm` Secret, which `values-prod.yaml` names as `app.fcmSecret`; the
-chart mounts it and points `CYLIST_FCM_SERVICE_ACCOUNT_FILE` at it. Staging and
+chart mounts it in the app and in the voice worker, which pushes for what is
+changed by voice, and points `CYLIST_FCM_SERVICE_ACCOUNT_FILE` at it. Staging and
 dev have no `fcmSecret`, so pushes are off there.
 
 The log's start-up lines say `Push notifications are on` with the Firebase
@@ -724,6 +725,7 @@ Around that it:
 ~/cylist-dev-shared/
   app.env        CYLIST_DATABASE_URL, CYLIST_PASSWORD_HASH, CYLIST_VAULT_KEY
   postgres.env   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
+  voice-slot-1.env   optional: slot 1's voice keys; see "Voice"
   backups/k3s/   the dumps slot deploys leave behind
 ```
 
@@ -736,6 +738,42 @@ The password hash is for opening the first account (`make hash-password`).
 
 Serving is the `devN.cylist.in` and `dev.cylist.in` ingress rules in the
 tunnel config — see *Serving it* — and nothing per deploy.
+
+### Voice
+
+Voice (`docs/specs/voice-layer.md`) is on in a slot that has keys of its own,
+and only slot 1 is set up to be given any. Put them in
+`~/cylist-dev-shared/voice-slot-1.env`, `chmod 600`. `secrets.sh` refuses the
+file if a key is missing, a value has quotes, or the relay is not `ws(s)://`:
+
+```
+CYLIST_VOQALIZE_API_KEY=     the agent's sk_ key
+CYLIST_VOQALIZE_AGENT_ID=
+CYLIST_VOQALIZE_CORTEX_URL=  wss://…/agent
+CYLIST_GEMINI_API_KEY=
+CYLIST_VOICE_MODEL=          optional; talks to people, so a fast one
+CYLIST_VOICE_MEETING_MODEL=  optional; reads what is said in meetings
+```
+
+The next deploy of slot 1 makes the Secret `cylist-slot-1-voice` from it and
+adds a second Deployment, `cylist-1-voice`, the worker that answers the calls.
+Delete the file and deploy again to switch voice off. After changing a key,
+restart both: `kubectl -n cylist-dev rollout restart deploy/cylist-1
+deploy/cylist-1-voice`. A deploy that fails puts the slot's old keys back, or
+takes away the new ones if it had none.
+
+- **Never put these in an `app.env`.** All five slots read dev's, and an agent
+  at Voqalize has one brain, so slots sharing one would answer each other's
+  calls. `secrets.sh` refuses to deploy if it finds them in any environment's.
+  To give another environment voice, make it an agent of its own first.
+- **Restarting the worker during a meeting** can take 45 seconds: it writes
+  down what the meeting had already heard before it goes.
+- **`deploy/cylist-1-voice` keeps restarting**: `kubectl -n cylist-dev logs
+  deploy/cylist-1-voice`. "The voice relay closed for good" means Voqalize
+  turned the key away. A deploy in that state fails and rolls back.
+- **Its memory limit, 320 MiB, is what `cylist-dev`'s quota has left** beside
+  five full slots. Raise the quota (`deploy/k3s/platform/20-quotas.yaml`,
+  applied by hand) before raising the limit.
 
 ### One database for every slot
 

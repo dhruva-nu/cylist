@@ -6,6 +6,7 @@ import { formatDue, formatDueLong, localToday } from '../dates'
 import { SegmentedChoice } from '../SegmentedChoice'
 import { openCardGroups } from '../today'
 import { Button, ErrorNotice } from '../ui'
+import { voiceTarget } from '../../voice/targets'
 import styles from '../Today.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { useBoardCards, useRefreshPlans } from './hooks'
@@ -170,6 +171,7 @@ function CardRow({
 
   return (
     <button
+      {...voiceTarget(`card:${task.reference}`)}
       type="button"
       className={picked ? `${styles.pick} ${styles.picked}` : styles.pick}
       aria-pressed={picked}
