@@ -4,10 +4,13 @@ import { BASE_PATH } from '../../api/basePath'
 import { api, type TokenIssued } from '../../api/client'
 import { invalidates, useSetup } from '../../api/queries'
 import { Button, ErrorBanner, ErrorNotice, cardStyles } from '../../components/ui'
+import { suggested } from '../../voice/unsaved'
 import styles from './Agents.module.css'
 import { Section } from './AgentsSection'
 import { MCP_NAME, agentScopes, connectLine } from './connectLine'
 import { handlesOwnErrors } from '../../api/mutationErrors'
+
+const SUGGESTED_NAME = 'Claude Code'
 
 /**
  * The line that connects Claude Code on another machine to this deployment.
@@ -25,7 +28,7 @@ import { handlesOwnErrors } from '../../api/mutationErrors'
  * shows it again.
  */
 export function Connect({ announce }: { announce: (message: string) => void }) {
-  const [name, setName] = useState('Claude Code')
+  const [name, setName] = useState(SUGGESTED_NAME)
   const [issued, setIssued] = useState<TokenIssued | null>(null)
   const [clipboardProblem, setClipboardProblem] = useState<string | null>(null)
   const [copied, setCopied] = useState(false)
@@ -105,6 +108,7 @@ export function Connect({ announce }: { announce: (message: string) => void }) {
           </label>
           <input
             id="connect-name"
+            {...suggested(SUGGESTED_NAME)}
             value={name}
             maxLength={120}
             placeholder="Which machine, e.g. Claude Code on the Windows laptop"

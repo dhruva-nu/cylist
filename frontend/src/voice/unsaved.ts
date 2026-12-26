@@ -3,10 +3,15 @@ const TEXT_BOXES = ['textarea', 'input:not([type])']
   .concat(['text', 'password', 'email', 'url'].map((type) => `input[type="${type}"]`))
   .join(', ')
 
+/** Spread on a text box that starts with something in it that nobody typed. */
+export function suggested(value: string) {
+  return { 'data-suggested': value }
+}
+
 /** Whether a text box in `within` has something in it. */
 export function holdsText(within: ParentNode): boolean {
   return [...within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(TEXT_BOXES)].some(
-    (box) => box.value.trim() !== '',
+    (box) => box.value.trim() !== '' && box.value !== box.dataset.suggested,
   )
 }
 
