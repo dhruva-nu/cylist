@@ -153,7 +153,7 @@ describe('what goes wrong', () => {
     refuse(...no)
     session.start()
     await vi.waitFor(() => expect(failure()).toEqual({ reason: 'unavailable' }))
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
     expect(asked).toEqual(['POST /voice/sessions'])
   })
 
@@ -163,14 +163,14 @@ describe('what goes wrong', () => {
     await vi.waitFor(() =>
       expect(failure()).toEqual({ reason: 'meeting-live', title: 'Platform sync' }),
     )
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
   })
 
   it('is unavailable when the call cannot be joined, and ends the session it had', async () => {
     line.answer = () => Promise.reject(new Error('unreachable'))
     session.start()
     await vi.waitFor(() => expect(failure()).toEqual({ reason: 'unavailable' }))
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
     expect(asked).toEqual(['POST /voice/sessions', 'DELETE /voice/sessions/v1'])
   })
 
@@ -178,7 +178,7 @@ describe('what goes wrong', () => {
     await live()
     line.fatal()
     expect(failure()).toEqual({ reason: 'unavailable' })
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
   })
 
   it('has lost its connection when the line drops in the middle of a session', async () => {
@@ -186,7 +186,7 @@ describe('what goes wrong', () => {
     vi.spyOn(performance, 'now').mockReturnValue(performance.now() + 60_000)
     line.drop()
     expect(failure()).toEqual({ reason: 'connection-lost' })
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
   })
 
   it('passes over an error that is not the end of it', async () => {
@@ -225,7 +225,7 @@ describe('stopping', () => {
     await live()
     session.stop()
     expect(session.snapshot()).toEqual({ phase: 'idle', heard: '', failure: null })
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
     expect(line.hungUp).toBe(1)
     expect(asked).toEqual(['POST /voice/sessions', 'DELETE /voice/sessions/v1'])
     expect(line.outputs).toEqual([])
@@ -240,6 +240,7 @@ describe('stopping', () => {
     prompt.settle('live')
     await settled()
     expect(phase()).toBe('idle')
+    expect(line.micOpen).toBe(false)
     expect(asked).toEqual([])
   })
 
@@ -258,7 +259,7 @@ describe('stopping', () => {
     await live()
     window.dispatchEvent(new Event('pagehide'))
     expect(phase()).toBe('idle')
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
   })
 
   it('hears nothing of a run that is over, during the next one either', async () => {
@@ -411,6 +412,6 @@ describe('a meeting', () => {
     open.mockRejectedValue(new Error('No.'))
     session.start()
     await vi.waitFor(() => expect(failure()).toEqual({ reason: 'unavailable' }))
-    expect(line.micOpen).toBe(false)
+    await vi.waitFor(() => expect(line.micOpen).toBe(false))
   })
 })

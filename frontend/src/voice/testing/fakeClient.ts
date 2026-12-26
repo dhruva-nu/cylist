@@ -21,6 +21,8 @@ class Line {
     return Promise.resolve()
   }
   micOpen = false
+  /** The browser being asked, while it is. What lets the microphone go waits for that. */
+  asking: Promise<void> = Promise.resolve()
   up = false
   hungUp = 0
   connectedWith: unknown = null
@@ -85,9 +87,13 @@ export const fakePipecat = {
       this.#line.callbacks = callbacks
     }
     setLogLevel() {}
-    async initDevices() {
+    initDevices() {
       // As the real one: being refused resolves, and leaves no track.
-      this.#line.micOpen = (await this.#line.microphone()) === 'live'
+      const asking = this.#line.microphone().then((answer) => {
+        this.#line.micOpen = answer === 'live'
+      })
+      this.#line.asking = asking.catch(() => undefined)
+      return asking
     }
     tracks() {
       return { local: this.#line.micOpen ? { audio: { readyState: 'live' } } : {} }
@@ -122,9 +128,9 @@ export const fakeVoqalize = {
       this.#line.outputs.push(element)
       return () => void this.#line.outputs.splice(this.#line.outputs.indexOf(element), 1)
     }
-    disconnect() {
+    async disconnect() {
+      await this.#line.asking
       this.#line.micOpen = false
-      return Promise.resolve()
     }
   },
 }
