@@ -50,6 +50,12 @@ const CONNECT_PATIENCE_MS = 20_000
  */
 const SETTLED_MS = 10_000
 
+/**
+ * How long the voice may be quiet and still be speaking. An answer is said in
+ * stretches, one for each card it is about, with a breath between them.
+ */
+const BREATH_MS = 500
+
 /** Why the brain says it is ending, as the shell tells it. Null for what the person did. */
 const ENDINGS: Readonly<Record<string, VoiceFailure | null>> = {
   user: null,
@@ -70,6 +76,8 @@ interface Run {
   readyAt: number | null
   /** Whether an answer is being worked out. */
   working: boolean
+  /** Waiting to see whether the voice has finished, or only drawn breath. */
+  breath: ReturnType<typeof setTimeout> | undefined
 }
 
 export function liveSession({ open, silent = false }: LiveSessionOptions): VoiceSession {
@@ -94,6 +102,7 @@ export function liveSession({ open, silent = false }: LiveSessionOptions): Voice
   function finish(run: Run, failure: VoiceFailure | null) {
     if (run !== current) return
     current = null
+    clearTimeout(run.breath)
     window.removeEventListener('pagehide', stop)
     void run.call?.close()
     run.end?.()
@@ -139,9 +148,14 @@ export function liveSession({ open, silent = false }: LiveSessionOptions): Voice
       }),
       onVoiceSpeaking: live((speaking) => {
         if (silent) return
+        clearTimeout(run.breath)
         // Whoever talks over the voice has the floor, whatever is still to be played.
         if (speaking && snapshot.phase !== 'hearing') become({ phase: 'speaking' })
-        else if (!speaking && snapshot.phase === 'speaking') become({ phase: quiet(run) })
+        else if (!speaking) {
+          run.breath = setTimeout(() => {
+            if (snapshot.phase === 'speaking') become({ phase: quiet(run) })
+          }, BREATH_MS)
+        }
       }),
       onWorking: live((working) => {
         run.working = working
@@ -202,7 +216,13 @@ export function liveSession({ open, silent = false }: LiveSessionOptions): Voice
   return {
     start() {
       if (current) return
-      const run: Run = { call: null, end: undefined, readyAt: null, working: false }
+      const run: Run = {
+        call: null,
+        end: undefined,
+        readyAt: null,
+        working: false,
+        breath: undefined,
+      }
       current = run
       // A page that is closed or navigated away from says so while it still can.
       window.addEventListener('pagehide', stop)

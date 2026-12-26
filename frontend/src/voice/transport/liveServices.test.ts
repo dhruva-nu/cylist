@@ -286,7 +286,11 @@ describe('a conversation', () => {
     expect(session.snapshot()).toMatchObject({ phase: 'thinking', heard: 'What is blocked?' })
     line.tell('onBotStartedSpeaking')
     line.working(false)
+    // A breath, between what it says of one card and of the next.
     line.tell('onBotStoppedSpeaking')
+    line.tell('onBotStartedSpeaking')
+    line.tell('onBotStoppedSpeaking')
+    await vi.waitFor(() => expect(phase()).toBe('listening'))
     expect(phases).toEqual([
       'connecting',
       'listening',
@@ -320,7 +324,7 @@ describe('a conversation', () => {
     line.asked('What is blocked?')
     line.tell('onBotStartedSpeaking')
     line.tell('onBotStoppedSpeaking')
-    expect(phase()).toBe('thinking')
+    await vi.waitFor(() => expect(phase()).toBe('thinking'))
     line.working(false)
     expect(phase()).toBe('listening')
   })
