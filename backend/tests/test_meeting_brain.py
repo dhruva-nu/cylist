@@ -173,8 +173,8 @@ class TestACardThatIsThere:
             item("due_date", "it's due Friday", ingress, when="Friday"),
         )
         await table.speak(
-            "Finance said yes to the certificate.",
-            item("unblock", "Finance said yes to the certificate.", certificate),
+            "Finance said yes, so the certificate can go on.",
+            item("unblock", "the certificate can go on", certificate),
         )
 
         [first, second], questions = await table.everything()
@@ -841,6 +841,27 @@ class TestPauseAndResume:
         said = await table.lines()
         assert [line["text"] for line in said] == ["Before the break.", "And that is all."]
         assert [line["state"] for line in said] == ["checked", "checked"]
+
+    async def test_a_yes_after_the_break_is_not_to_what_was_asked_before_it(
+        self, seated: Table
+    ) -> None:
+        """The meeting's clock has stood still, so by it no time has gone."""
+        table = seated
+        async with table.on_the_line():
+            await table.speak("Rahul, can you take the load test?")
+            await table.starter.post(f"/meetings/{table.meeting_id}/pause")
+            await table.calls.look(now())
+            await table.calls.finished()
+        table.calls = calls_module.Calls(table.database)
+        resumed = await table.starter.post(f"/meetings/{table.meeting_id}/resume")
+        table.connection = resumed.json()["voice"]
+        async with table.on_the_line():
+            table.model.on("Yes.", [item("new_task", "Yes.", text="Load test", who="Rahul")])
+            await table.utter("Yes.")
+            await asyncio.sleep(0.3)
+
+        assert await table.cards() == []
+        assert [question["kind"] for question in await table.questions()] == ["owner"]
 
     async def test_a_line_still_being_read_when_it_resumes_is_done_once(self, table: Table) -> None:
         table.model.on(LOAD_TEST, [load_test()])

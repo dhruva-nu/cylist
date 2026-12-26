@@ -62,16 +62,36 @@ def telling(text: str) -> frozenset[str]:
 
 
 def _stem(word: str) -> str:
-    """Enough for "tests", "testing" and "tested" to be the test on the card."""
-    for ending, least in (("ing", 4), ("ed", 4), ("es", 4), ("s", 3), ("e", 4)):
+    """Enough for "tests", "testing" and "tested" to be the test on the card, and for
+    "renewal" to be the one that says "renew"."""
+    for ending, least in (("ing", 4), ("al", 5), ("ed", 4), ("es", 4), ("s", 3), ("e", 4)):
         if word.endswith(ending) and len(word) - len(ending) >= least and not word.endswith("ss"):
             return word[: -len(ending)]
     return word
 
 
-DOING: Final = telling("take taking handle own owning run running start carry perform sort")
-"""Words for doing a piece of work, whatever the work is: "run the load test" is the
-load test."""
+DOING: Final = frozenset(
+    {"take", "take on", "take over", "take care of", "own", "handle", "do", "run", "start"}
+    | {"finish", "lead", "pick up", "carry out", "look after", "sort out", "perform"}
+)
+"""Doing a piece of work, whatever the work is: "run the load test" is the load test."""
+_DOES: Final = telling("take taking own owning handle run start finish pick carry sort perform")
+_WHAT_IS_DONE: Final = frozenset(
+    {"add", "change", "check", "fix", "get", "look", "make", "put", "set", "update", "write"}
+)
+"""Little words that are most of what a piece of work is, when it is called by them."""
+
+
+def work_in(title: str) -> frozenset[str]:
+    """What a piece of work is: what is done and what to, unless it is only being done.
+    Checking the docs is not updating them, and running the load test is the load test."""
+    done = frozenset(tokens(title)) & _WHAT_IS_DONE
+    return (nouns_in(title) | done) or telling(title)
+
+
+def nouns_in(title: str) -> frozenset[str]:
+    """What a piece of work is done to, as far as that can be told."""
+    return telling(title) - _DOES
 
 
 def numbers(said: Iterable[str]) -> frozenset[int]:

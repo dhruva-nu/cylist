@@ -8,7 +8,7 @@ whatever card was last pointed at.
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Final
@@ -16,7 +16,7 @@ from uuid import UUID
 
 from app.services.commands.meetings import MAX_CARD_CHOICES
 from app.services.meetings.surroundings import OpenCard
-from app.voice.meeting.words import DOING, fold, numbers, telling, tokens
+from app.voice.meeting.words import fold, nouns_in, numbers, telling, tokens, work_in
 
 _BY_NUMBER: Final = 100
 """How well a card's own number says which it is, beside any words of its title."""
@@ -24,6 +24,10 @@ _BY_NUMBER: Final = 100
 _CALLED: Final = frozenset({"card", "ticket", "number", "task"})
 _BETWEEN: Final = frozenset({"of", "the", "those", "these", "two", "three", "our"})
 _THEM: Final = frozenset({"them", "cards", "tickets", "tasks"})
+_IT: Final = frozenset({"it", "this", "that", "them", "they", "these", "those", "both"})
+_ROUND_A_NAME: Final = (
+    _IT | _CALLED | _THEM | _BETWEEN | {"a", "an", "all", "and", ",", "pr", "pull", "request"}
+)
 _PULL: Final = re.compile(r"(?:#|\bpr\s*#?|\bpull request\s*#?)(\d+)")
 
 
@@ -137,12 +141,45 @@ class Talk:
         return False
 
 
+def is_it(words: Sequence[str]) -> bool:
+    """Whether these stand for a card and do not say which: "it", "that card"."""
+    return set(words) <= _ROUND_A_NAME and bool(set(words) & (_IT | _CALLED | _THEM))
+
+
+def called(titles: Sequence[str], talk: Talk) -> Callable[[Sequence[str]], bool]:
+    """Whether some words are what one or more of these titles say, and nothing else."""
+    known = {word for title in titles for word in tokens(title)}
+    about = frozenset[str]().union(*(telling(title) for title in titles))
+    round_it = _ROUND_A_NAME | {fold(talk.key)}
+
+    def is_called(words: Sequence[str]) -> bool:
+        left = [word for word in words if word not in round_it]
+        if not all(word in known or (telling(word) and telling(word) <= about) for word in left):
+            return False
+        return bool(telling(" ".join(left))) or (bool(left) and set(left) == known)
+
+    return is_called
+
+
+def is_numbered(words: Sequence[str], card: OpenCard) -> bool:
+    """Whether these are its number, or one of its pull requests', and say nothing
+    else. The project may be said with it, more or less: "Atlas one ninety five"."""
+    said = " ".join(words)
+    if {int(number) for number in _PULL.findall(said)} & card.pull_requests:
+        return set(tokens(_PULL.sub(" ", said))) <= _ROUND_A_NAME
+    left = [word for word in words if word not in _ROUND_A_NAME]
+    return any(numbers(left[at:]) == {card.number} for at in range(min(2, len(left)))) and all(
+        word in ("hundred", "and") or numbers([word]) for word in left[1:]
+    )
+
+
 def which(
     named: Sequence[str],
     cards: Sequence[OpenCard],
     talk: Talk,
     *,
     besides: Collection[UUID] = (),
+    back: int | None = None,
 ) -> Which:
     """The card among ``cards`` these references mean.
 
@@ -151,6 +188,7 @@ def which(
             it was shown is nothing.
         besides: Cards the same line says the same of, by :meth:`Talk.points_at_each`,
             which are therefore not rivals for this one.
+        back: How many lines back one may have been named, for "it". None is any.
     """
     by_reference = {fold(card.reference): card for card in cards}
     wanted = [by_reference[fold(ref)] for ref in named if fold(ref) in by_reference]
@@ -169,7 +207,8 @@ def which(
 
     [card] = wanted
     rivals = _rivals(card, [one for one in cards if one.id not in besides], points)
-    pointed_at = any(points[card.id])
+    mine = points[card.id]
+    pointed_at = any(mine if back is None else mine[-back - 1 :])
     return Which([card, *rivals][:MAX_CARD_CHOICES], sure=pointed_at and not rivals)
 
 
@@ -190,7 +229,7 @@ def _rivals(
         as_well = theirs[last] >= mine[last]
         since = max(theirs[last + 1 :], default=0)
         # A word in passing is not a change of subject. Half of a title is.
-        if as_well or (since and since * 2 >= max(2, len(work_in(other.title)))):
+        if as_well or (since and since * 2 >= max(2, len(nouns_in(other.title)))):
             found.append((max(theirs[last], since), other))
     return [other for _, other in sorted(found, key=lambda pair: -pair[0])]
 
@@ -201,15 +240,17 @@ def same_work(one: str, other: str) -> bool:
     return bool(about) and about == work_in(other)
 
 
+def may_be_same_work(one: str, other: str) -> bool:
+    """Whether they are but for a verb only one of them has: "the login bug", with
+    "Fix the login bug" on the board."""
+    a, b = work_in(one), work_in(other)
+    return bool(nouns_in(one)) and nouns_in(one) == nouns_in(other) and (a < b or b < a)
+
+
 def like_work(one: str, other: str) -> bool:
     """Whether one title has all of the other in it, and may be more of the same."""
-    a, b = work_in(one), work_in(other)
+    a, b = nouns_in(one), nouns_in(other)
     return bool(a and b) and (a <= b or b <= a)
-
-
-def work_in(title: str) -> frozenset[str]:
-    """What a piece of work is, less the words for doing it, unless it has no others."""
-    return telling(title) - DOING or telling(title)
 
 
 def _leading(words: list[str]) -> frozenset[int]:

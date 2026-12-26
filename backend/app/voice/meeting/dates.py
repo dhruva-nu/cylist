@@ -72,8 +72,24 @@ def is_a_day(word: str) -> bool:
     )
 
 
+def names(words: Sequence[str]) -> frozenset[str]:
+    """What says which day in some words that are all of a day, "by" and "on" and the
+    hour aside. Empty if they are not."""
+    said = _AT_A_TIME.sub(" ", " ".join(words)).removeprefix(", ")
+    if not re.fullmatch(r"(?:by |on |before )?(?:the )?day after tomorrow", said):
+        left = re.sub(r"^to | from (?:now|today)$", " ", said).split()
+        if not all(is_a_day(word) for word in left):
+            return frozenset()
+    return frozenset(said.split()) - _FILLER - {"to"}
+
+
+def cardinal(text: str) -> str:
+    """ "The 28" for "the 28th", so that it is a number and not a number and a word."""
+    return _WRITTEN_ORDINAL.sub("", text)
+
+
 def _words(text: str) -> list[str]:
-    return tokens(_WRITTEN_ORDINAL.sub("", text))
+    return tokens(cardinal(text))
 
 
 def resolve(when: str, today: date) -> date | None:

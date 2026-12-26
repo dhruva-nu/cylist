@@ -35,8 +35,9 @@ Kinds of item
 - new_task: a piece of work somebody will do that no card is about yet. "text" is a short title
   for the work itself, in the words said, with every word that tells it from other work: "Rahul
   will take the load test" is "Load test", and "someone should order the spare disks for the
-  backup server" is "Order the spare disks for the backup server". If the line says "it", the
-  words are in what came before. "who" is the name of the person who will do it. If nobody was
+  backup server" is "Order the spare disks for the backup server". Keep the verb, "Check the docs"
+  and not "Docs", unless it is only take, do, run or own. If the line says "it", the words are
+  in what came before. "who" is the name of the person who will do it. If nobody was
   named ("someone should", "we need to", "I'll take it"), still give the item, with "who" empty.
 - assign: a card that is listed is now somebody's. "who" is the name.
 - due_date: a listed card has a new date. "when" is the words for the day.
