@@ -56,7 +56,7 @@ from app.services.readmodels.meetings import (
 from app.voice.meeting import cards, dates, people
 from app.voice.meeting.cards import Talk, Which, like_work, same_work
 from app.voice.meeting.clauses import around, clauses, is_agreed, negated
-from app.voice.meeting.reading import Item, Kind, Reading, agent_handle, question_handle
+from app.voice.meeting.reading import Item, Kind, Reading, agent_handle, handle_in, question_handle
 from app.voice.meeting.words import fold, numbers, telling, tokens
 
 _SOMEBODY_SAID: Final = (
@@ -111,6 +111,7 @@ class Scene:
         return Talk(
             key=self.around.key,
             lines=self.said,
+            names=frozenset(telling(" ".join(person.name for person in self.around.people))),
             dealt_with=[
                 {c.task_id for c in self.before if c.line_id == line.id and c.task_id is not None}
                 for line in self.earlier
@@ -502,15 +503,18 @@ class _Decision:
     def _agent(self, item: Item, quote: str) -> None:
         """An answer for an agent. It is always asked about first."""
         agents = self._scene.around.agents
+        named = handle_in(item.question)
         agent = next(
-            (one for index, one in enumerate(agents) if agent_handle(index) == item.question),
-            None,
+            (one for index, one in enumerate(agents) if agent_handle(index) == named),
+            agents[0] if len(agents) == 1 else None,  # there is only one it could be for
         )
-        if agent is None or not item.text.strip():
+        if agent is None:
             return
         text = _sentence(item.text)
-        if negated(text) != negated(self._sentences(quote)) or not self._was_said(
-            text, self._scene.said
+        if (
+            not text
+            or negated(text) != negated(self._sentences(quote))
+            or not self._was_said(text, self._scene.said)
         ):
             text = self._sentences(quote)
         asked = self._already_offered(agent)
@@ -542,7 +546,7 @@ class _Decision:
             (
                 asked
                 for index, asked in enumerate(self._scene.questions)
-                if question_handle(index) == item.question and asked.kind.value == kind
+                if question_handle(index) == handle_in(item.question) and asked.kind.value == kind
             ),
             None,
         )

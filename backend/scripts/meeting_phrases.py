@@ -129,7 +129,10 @@ SCENES = (
     ),
     Scene(("Rahul will take the alert review. No, Aditi will.",), "one card, for Aditi"),
     Scene(
-        ("Rahul will take the smoke run.", "He'll run the smoke run on staging by Tuesday."),
+        (
+            "Rahul will take the traffic replay.",
+            "He'll run the traffic replay on staging by Tuesday.",
+        ),
         "one card, and then its date",
     ),
 )

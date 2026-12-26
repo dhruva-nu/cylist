@@ -223,6 +223,12 @@ class TestRivals:
             ("change", PRODUCTION.id, "due_date"),
         ]
 
+    def test_a_name_in_a_title_points_at_nothing(self) -> None:
+        said = "Rahul will take the load test on the ingress."
+        cards = [INGRESS, card(8, "Assign everything to Rahul")]
+        out = settled_by(said, about("assign", INGRESS, who="Rahul"), cards=cards)
+        assert shown(out) == [("change", INGRESS.id, "assignee")]
+
     def test_two_cards_of_the_same_title_are_asked_about(self) -> None:
         cards = [card(5, "Load test"), card(6, "The load test")]
         out = settled_by("Rahul will take the load test.", task(who="Rahul"), cards=cards)
@@ -361,15 +367,27 @@ class TestSayingItAgain:
         )
         wants = AgentQuestion(task_id=AGENT.task_id, prompt_id=AGENT.prompt_id, text="Page ops")
 
-        for text in ("Do not page ops", "Page ops"):  # and a model that lost the "not"
+        # As it should be, by a model that lost the "not", and by one that lost its way.
+        for text, named in (("Do not page ops", "A1"), ("Page ops", "A1"), ("", "A1_or_Q1")):
             [out] = settled_by(
                 [before, "No wait, do not page ops."],
-                {"kind": "answer_agent", "text": text, "question": "A1"},
+                {"kind": "answer_agent", "text": text, "question": named},
                 cards=[SCRAPE],
                 asked=[(offered, wants)],
             )
             assert out.settles == offered.id
             assert "not page ops" in out.model_dump()["text"]
+
+
+class TestAnAnswerForAnAgent:
+    @pytest.mark.parametrize("item", [{"question": "A1_not_an_id"}, {"question": "A1", "text": ""}])
+    def test_a_model_did_not_finish_writing_is_offered_as_it_was_said(
+        self, item: dict[str, str]
+    ) -> None:
+        """As Gemini once answered: the kind and the words, and neither id nor text."""
+        said = "For the agent on the scrape interval, tell it to use blue."
+        out = settled_by(said, {"kind": "answer_agent", **item}, cards=[SCRAPE])
+        assert shown(out) == [("tell?", said)]
 
 
 class TestOnePieceOfWork:

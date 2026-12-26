@@ -8,6 +8,7 @@ away rather than picked over.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Annotated, Any, Final, Protocol
@@ -94,6 +95,13 @@ def question_handle(index: int) -> str:
 def agent_handle(index: int) -> str:
     """What an agent's question is called there."""
     return f"A{index + 1}"
+
+
+def handle_in(answered: str) -> str:
+    """The id in what a model gave for one, which it sometimes goes on writing after:
+    "A1_or_Q1_not_in_json"."""
+    found = re.match(r"[AQ]\d+", answered.strip())
+    return found.group() if found else ""
 
 
 class Reader(Protocol):
