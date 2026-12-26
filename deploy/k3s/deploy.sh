@@ -171,7 +171,10 @@ if [[ -n "$SLOT" ]]; then
   # migrations that are on main; a branch with migrations of its own runs on
   # a copy, cylist_slot_N, made afresh from the dump above.
   step "Choosing slot $SLOT's database"
-  if ! unmerged="$(_dev_unmerged_migrations)"; then
+  joint="$(dev_slot_joint_db "$SECRETS_DIR" "$SLOT")"
+  if [[ -n "$joint" ]]; then
+    unmerged=""
+  elif ! unmerged="$(_dev_unmerged_migrations)"; then
     warn "could not find origin/$DEV_MAIN_BRANCH to compare migrations with, so slot $SLOT gets a database of its own rather than risk migrating the shared one"
     unmerged="(unknown)"
   fi
@@ -180,7 +183,32 @@ if [[ -n "$SLOT" ]]; then
   # it has no secret, i.e. runs on the shared database.
   prev_db_url="$(kubectl -n "$NS" get secret "$db_secret" --ignore-not-found \
     -o jsonpath='{.data.CYLIST_DATABASE_URL}' | base64 -d)"
-  if [[ -z "$unmerged" ]]; then
+  # The shared URL as secrets.sh wrote it, with another database's name.
+  point_slot_at() {
+    local url base tail query=""
+    url="$(kubectl -n "$NS" get secret cylist-app -o jsonpath='{.data.CYLIST_DATABASE_URL}' | base64 -d)"
+    base="${url%/*}" tail="${url##*/}"
+    [[ "$tail" == *\?* ]] && query="?${tail#*\?}"
+    kubectl -n "$NS" create secret generic "$db_secret" \
+      --from-env-file=<(printf 'CYLIST_DATABASE_URL=%s/%s%s\n' "$base" "$1" "$query") \
+      --dry-run=client -o yaml | kubectl -n "$NS" apply -f - > /dev/null
+  }
+  if [[ -n "$joint" ]]; then
+    DB_MODE="$joint"
+    echo "   $joint, as $SECRETS_DIR/slot-databases says"
+    # The dump above is of the shared database; this one is about to be
+    # migrated too. Fails here if the database does not exist.
+    joint_dump="$BACKUPS/$joint-$(date -u +%Y%m%dT%H%M%SZ).dump"
+    # shellcheck disable=SC2016  # expanded in the pod
+    if ! pg sh -c 'pg_dump --format=custom --no-owner -U "$POSTGRES_USER" "$1"' sh "$joint" > "$joint_dump"; then
+      rm -f "$joint_dump"
+      echo "   could not dump $joint; nothing has been changed" >&2
+      exit 1
+    fi
+    # shellcheck disable=SC2012  # names are ours
+    ls -1t "$BACKUPS/$joint"-*.dump | tail -n "+$((KEEP_BACKUPS + 1))" | xargs -r rm --
+    point_slot_at "$joint"
+  elif [[ -z "$unmerged" ]]; then
     echo "   no migrations that $DEV_MAIN_BRANCH does not have: the shared database"
     kubectl -n "$NS" delete secret "$db_secret" --ignore-not-found > /dev/null
   else
@@ -194,13 +222,7 @@ if [[ -n "$SLOT" ]]; then
       # shellcheck disable=SC2016  # expanded in the pod
       pg sh -c 'pg_restore --no-owner --exit-on-error -U "$POSTGRES_USER" -d "$1"' sh "$name" < "$DUMP"
     fi
-    # The shared URL as secrets.sh wrote it, with this database's name.
-    url="$(kubectl -n "$NS" get secret cylist-app -o jsonpath='{.data.CYLIST_DATABASE_URL}' | base64 -d)"
-    base="${url%/*}" tail="${url##*/}" query=""
-    [[ "$tail" == *\?* ]] && query="?${tail#*\?}"
-    kubectl -n "$NS" create secret generic "$db_secret" \
-      --from-env-file=<(printf 'CYLIST_DATABASE_URL=%s/%s%s\n' "$base" "$name" "$query") \
-      --dry-run=client -o yaml | kubectl -n "$NS" apply -f - > /dev/null
+    point_slot_at "$name"
   fi
   EXTRA=(-f "$CHART/values-dev-$SLOT.yaml")
   # Voice is on in a slot exactly when it was given keys of its own, just now.

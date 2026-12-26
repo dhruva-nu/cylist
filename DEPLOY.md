@@ -800,6 +800,25 @@ share, so **the shared database only ever takes migrations that are already on
   is deleted and, once the slot is up on the shared database, `cylist_slot_N`
   is dropped.
 
+**Slots on one database by hand.** Branches that build on each other can be put
+on one database although `main` has none of their migrations: create it, and
+give each slot a line in `~/cylist-dev-shared/slot-databases`:
+
+```
+# slot  database
+1 cylist_joint
+2 cylist_joint
+```
+
+That wins over the rules above. The database is dumped and migrated on each of
+those slots' deploys and never made afresh or dropped, so what is done in one
+slot shows in the others and stays. It only works while every branch's
+migrations are also in the branch furthest ahead, with the same numbers. Two
+different migrations with one number look like the same one to Alembic, and the
+second is never applied. Its name may not start with `cylist_slot_`. A deploy
+from a branch without this rule takes the slot back to a database of its own.
+Remove a slot's line to do the same.
+
 `scripts/dev-slot.sh` fetches `main` to compare against (set
 `CYLIST_DEV_MAIN_BRANCH` to compare against another branch); if it cannot find
 it at all, the slot gets a database of its own rather than risk the shared one.

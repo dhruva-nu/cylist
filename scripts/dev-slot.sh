@@ -37,6 +37,29 @@ dev_index_url() { printf 'https://dev.%s/' "$DEV_DOMAIN"; }
 # database.
 dev_slot_db_name() { printf 'cylist_slot_%s' "$1"; }
 
+# Slots put together on one named database, by hand, for branches whose
+# migrations are one line: each branch's are all in the branch furthest ahead.
+# "SLOT DATABASE" lines in ~/cylist-dev-shared/slot-databases; `#` starts a
+# comment. Kept there rather than in the repository because it is about what is
+# in the slots now, whichever branches those are. A slot with a line keeps its
+# database between deploys: it is migrated, never made afresh or dropped.
+#
+# Prints slot N's database, or nothing when it has no line.
+dev_slot_joint_db() {
+  local file="$1/slot-databases" slot name rest
+  [[ -f "$file" ]] || return 0
+  while read -r slot name rest || [[ -n "$slot" ]]; do
+    [[ "$slot" == "$2" ]] || continue
+    # Not a slot's own (cylist_slot_N), which that slot's deploy drops.
+    if [[ -n "$rest" || ! "$name" =~ ^cylist_[a-z0-9_]+$ || "$name" == cylist_slot_* ]]; then
+      echo "$file: slot $slot needs one database named cylist_..., and not cylist_slot_..." >&2
+      return 1
+    fi
+    printf '%s' "$name"
+    return 0
+  done < <(sed 's/#.*//' "$file")
+}
+
 # --- The database ---------------------------------------------------------------
 
 # Five branches share one database, and a migration is not something they can
@@ -90,7 +113,11 @@ dev_index_row() {
     return 0
   fi
   # A slot deployed before slots could have their own was on the shared one.
-  if [[ "$database" == own ]]; then database="its own"; else database=shared; fi
+  case "$database" in
+    own) database="its own" ;;
+    cylist_*) database="<code>$(_html "$database")</code>" ;;
+    *) database=shared ;;
+  esac
   if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
     commit="<a href=\"$(_html "$DEV_REPO_URL")/commit/$sha\"><code>${sha:0:12}</code></a>"
   else
