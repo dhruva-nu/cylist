@@ -360,7 +360,8 @@ class TestSayingItAgain:
         first = "The scrape interval holds at twice the traffic."
         assert self._again(first, "The scrape interval holds, twice the traffic.") == []
 
-    def test_an_answer_taken_back_replaces_the_one_that_was_offered(self) -> None:
+    @staticmethod
+    def _offered() -> tuple[MeetingLineRead, MeetingQuestionRead, AgentQuestion]:
         before = line_of("Tell it to page ops.")
         offered = MeetingQuestionRead.model_construct(
             id=uuid4(),
@@ -368,13 +369,35 @@ class TestSayingItAgain:
             kind=QuestionKind.AGENT,
             status=QuestionStatus.OPEN,
             text="Tell the agent: Page ops?",
+            quote="Tell it to page ops.",
             title=None,
             due_date=None,
             cards=[],
             replaced_by=None,
         )
         wants = AgentQuestion(task_id=AGENT.task_id, prompt_id=AGENT.prompt_id, text="Page ops")
+        return before, offered, wants
 
+    @pytest.mark.parametrize(
+        ("said", "replaced"),
+        [
+            ("No wait, do not page ops.", True),
+            ("Actually, don't page ops.", True),
+            ("The ops rota is not on that page.", False),
+            ("We page ops.", False),
+        ],
+    )
+    def test_an_answer_taken_back_is_not_left_on_offer_if_the_model_says_nothing(
+        self, said: str, replaced: bool
+    ) -> None:
+        """As Gemini once did not. Send would tell the agent to do it."""
+        before, offered, wants = self._offered()
+        out = settled_by([before, said], cards=[SCRAPE], asked=[(offered, wants)])
+        assert shown(out) == ([("tell?", said)] if replaced else [])
+        assert all(one.settles == offered.id for one in out)
+
+    def test_an_answer_taken_back_replaces_the_one_that_was_offered(self) -> None:
+        before, offered, wants = self._offered()
         # As it should be, by a model that lost the "not", and by one that lost its way.
         for text, named in (("Do not page ops", "A1"), ("Page ops", "A1"), ("", "A1_or_Q1")):
             [out] = settled_by(

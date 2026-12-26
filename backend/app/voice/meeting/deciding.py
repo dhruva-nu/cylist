@@ -175,6 +175,7 @@ class _Decision:
         }
         for item, quote in self._items:
             does.get(item.kind, self._to_a_card)(item, quote)
+        self._take_back()
         return self._out
 
     # --- A piece of work ---
@@ -530,6 +531,27 @@ class _Decision:
                 settles=asked.id if asked else None,
             )
         )
+
+    def _take_back(self) -> None:
+        """Offer no answer that has just been taken back, whether or not the model
+        noticed. "Tell the agent: page ops?" is a press away from doing it."""
+        for asked in self._scene.questions:
+            offered = self._scene.lately.asked.get(asked.id)
+            if not isinstance(offered, AgentQuestion) or negated(offered.text):
+                continue
+            about = telling(offered.text) | telling(asked.quote or "")
+            for clause in self._clauses:
+                if clause.is_negated and clause.telling and clause.telling <= about:
+                    self._add(
+                        AgentQuestion(
+                            task_id=offered.task_id,
+                            prompt_id=offered.prompt_id,
+                            text=self._sentences(clause.text),
+                            quote=clause.text,
+                            settles=asked.id,
+                        )
+                    )
+                    break
 
     def _already_offered(self, agent: AgentWaiting) -> MeetingQuestionRead | None:
         for asked in self._scene.questions:
