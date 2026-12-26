@@ -9,6 +9,9 @@ from typing import Final
 
 _TOKEN: Final = re.compile(r"#?\d+|[^\W\d_]+(?:'[^\W\d_]+)?")
 
+_SHORTENED: Final = re.compile(r"'(ll|ve|m|re|d)\b")
+_WHOLE: Final = {"ll": " will", "ve": " have", "m": " am", "re": " are", "d": " would"}
+
 _UNITS: Final = (
     "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen "
     "fifteen sixteen seventeen eighteen nineteen"
@@ -41,8 +44,10 @@ def fold(text: str) -> str:
 
 
 def tokens(text: str) -> list[str]:
-    """Every word and number, folded. A possessive is the word itself."""
-    return [match.group().removesuffix("'s") for match in _TOKEN.finditer(fold(text))]
+    """Every word and number, folded. A possessive is the word itself, and "I'll" is
+    the two it stands for."""
+    whole = _SHORTENED.sub(lambda cut: _WHOLE[cut[1]], fold(text))
+    return [match.group().removesuffix("'s") for match in _TOKEN.finditer(whole)]
 
 
 def telling(text: str) -> frozenset[str]:
@@ -50,7 +55,9 @@ def telling(text: str) -> frozenset[str]:
     return frozenset(
         _stem(token)
         for token in tokens(text)
-        if token not in SAYS_NOTHING and (len(token) > 1 or token.isdecimal())
+        if token not in SAYS_NOTHING
+        and not token.endswith("n't")
+        and (len(token) > 1 or token.isdecimal())
     )
 
 
@@ -60,6 +67,11 @@ def _stem(word: str) -> str:
         if word.endswith(ending) and len(word) - len(ending) >= least and not word.endswith("ss"):
             return word[: -len(ending)]
     return word
+
+
+DOING: Final = telling("take taking handle own owning run running start carry perform sort")
+"""Words for doing a piece of work, whatever the work is: "run the load test" is the
+load test."""
 
 
 def numbers(said: Iterable[str]) -> frozenset[int]:

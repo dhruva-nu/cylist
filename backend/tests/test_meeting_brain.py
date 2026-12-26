@@ -17,11 +17,12 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, literal, select, update
 from voqalize.conformance.driver import VoqalizeDriver
 
 from app.api.meeting_deps import meeting_voice
 from app.core.clock import now, today
+from app.core.errors import NotFoundError
 from app.db import Database
 from app.models import Activity, Task
 from app.models.agent_session import AgentPrompt, AgentPromptKind
@@ -31,6 +32,7 @@ from app.models.voice import VoiceSession
 from app.services.meetings import hearing
 from app.voice import calls as calls_module
 from app.voice.meeting import dates, listener, reading, showing
+from app.voice.meeting.listener import MeetingListener
 from app.voice.meeting.reading import ReaderBusyError, ReaderFailedError
 from tests.conftest import put_members
 from tests.meetings import Room
@@ -252,7 +254,7 @@ class TestWhatACommentSays:
         ("text", "written"),
         [
             ("Rahul said that the ingress is good.", "the ingress is good."),
-            ("Someone mentioned: it needs docs.", "it needs docs."),
+            ("Someone mentioned: it is good.", "it is good."),
             ("From the meeting 'Other': It is good.", "It is good."),
             ("The ingress is good.", "The ingress is good."),
             # Written under the starter's name, "I" would be them.
@@ -360,9 +362,23 @@ class TestADecisionOverSeveralLines:
         assert question["status"] == "settled"
         assert len(await table.cards()) == 1
 
-    async def test_i_will_does_not(self, table: Table) -> None:
-        """Asked about already, so it is not asked about twice either."""
+    @pytest.mark.parametrize("reply", ["Sure.", "Sure, I'll do it."])
+    async def test_so_does_agreeing_to_it_when_asked_by_name(
+        self, table: Table, reply: str
+    ) -> None:
         said = "Rahul, can you check the certificate?"
+        await table.speak(said, item("new_task", said, text="Check the certificate"))
+        assert [question["status"] for question in await table.questions()] == ["open"]
+
+        await table.speak(reply, item("new_task", reply, who="Rahul", question="Q1"))
+
+        [card] = await table.cards()
+        assert (card["title"], card["assignee"]["name"]) == ("Check the certificate", "Rahul")
+        assert [question["status"] for question in await table.questions()] == ["settled"]
+
+    async def test_i_will_alone_does_not(self, table: Table) -> None:
+        """Nobody was asked, so nobody knows who. And it is not asked about twice."""
+        said = "Someone should check the certificate."
         await table.speak(said, item("new_task", said, text="Check the certificate"))
         await table.speak(
             "Sure, I'll do it.",
@@ -840,6 +856,99 @@ class TestPauseAndResume:
 
         assert [line["state"] for line in await table.lines()] == ["checked"]
         assert len(await table.cards()) == 1
+
+    async def test_words_that_arrive_after_a_quick_resume_are_kept(self, table: Table) -> None:
+        """The meeting is heard through another session by then. They were said to this
+        one, before it was paused."""
+        said = "And Rahul will take the load test."
+        table.model.on(said, [item("new_task", said, text="Load test", who="Rahul")])
+        await table.speak("Before the break.")
+        await table.starter.post(f"/meetings/{table.meeting_id}/pause")
+        resumed = await table.starter.post(f"/meetings/{table.meeting_id}/resume")
+        assert resumed.status_code == 200, resumed.text
+        [ears] = table.listeners
+        ears.heard(2, said)
+        await table.calls.look(now())
+        await table.calls.finished()
+
+        assert [line["text"] for line in await table.lines()] == ["Before the break.", said]
+        assert len(await table.cards()) == 1
+
+
+class TestAListenerThatCannotWrite:
+    async def _tasks(self, table: Table) -> list[str]:
+        return [
+            task.get_name()
+            for task in asyncio.all_tasks()
+            if task.get_name().startswith("cylist-meeting-")
+        ]
+
+    async def test_ends_the_call_even_if_that_takes_a_few_tries(
+        self, table: Table, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Refused, and then the database away as the call is ended."""
+        monkeypatch.setattr(listener, "WRITE_AGAIN_SECONDS", 0.02)
+        real, failures = table.calls.end, [OSError("away"), OSError("away")]
+
+        async def refuse(*_: Any, **__: Any) -> None:
+            raise NotFoundError("No meeting with that id.")
+
+        async def end(*args: Any) -> None:
+            if failures:
+                raise failures.pop()
+            await real(*args)
+
+        monkeypatch.setattr(hearing, "record_line", refuse)
+        monkeypatch.setattr(table.calls, "end", end)
+        [ears] = table.listeners
+        ears.heard(1, "One.")
+        await asyncio.sleep(0.3)
+        await table.calls.finished()
+
+        assert len(table.calls) == 0
+        assert await self._tasks(table) == []
+
+    async def test_leaves_nothing_running_whatever_it_died_of(
+        self, table: Table, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def dies(*_: Any) -> None:
+            raise RuntimeError("a bug")
+
+        monkeypatch.setattr(MeetingListener, "_write_down", dies)
+        [ears] = table.listeners
+        ears.heard(1, "One.")
+        await asyncio.sleep(0.2)
+        await table.calls.finished()
+
+        assert len(table.calls) == 0
+        assert await self._tasks(table) == []
+
+    async def test_passes_over_a_line_the_database_will_never_take(
+        self, table: Table, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(listener, "WRITE_AGAIN_SECONDS", 0.02)
+        real = hearing.record_line
+
+        async def picky(session: Any, *args: Any, text: str, **more: Any) -> Any:
+            if "poison" in text:
+                await session.execute(select(func.length(literal("\x00" + text))))
+            return await real(session, *args, text=text, **more)
+
+        monkeypatch.setattr(hearing, "record_line", picky)
+        [ears] = table.listeners
+        ears.heard(1, "Something poison.")
+        ears.heard(2, "What about this?")
+        await asyncio.sleep(0.4)
+
+        assert [line["text"] for line in await table.lines()] == ["What about this?"]
+        assert "poison" not in caplog.text
+
+    async def test_and_a_nul_is_not_such_a_line(self, table: Table) -> None:
+        [ears] = table.listeners
+        ears.heard(1, "bad \x00text")
+        await table.quiet()
+
+        assert [line["text"] for line in await table.lines()] == ["bad text"]
 
 
 class TestSilence:

@@ -56,15 +56,20 @@ Rules
 - "cards" are refs from the "cards" list. A card is often not named by number: match its title,
   or "it" from the earlier lines. If two or more fit equally well, list them all and let a person
   choose. Never list a card that nothing said points at.
-- "who" is a name as it was said. "I", "me", "he" or "someone" is not a name. Never guess who is
-  speaking. A question to somebody ("Rahul, can you...?") decides nothing until it is accepted, and
-  "yes, I'll do it" names nobody.
+- "who" is a name as it was said, of the person who will do it, and not of one who is only spoken
+  to, helps or is mentioned: "Rahul, I'll take it" and "I'll do it with Rahul" name nobody. "I",
+  "me", "he" or "someone" is not a name either. Never guess who is speaking.
+- A question to somebody ("Rahul, can you take the load test?") is a new_task or assign with "who"
+  empty. If the next line agrees to it ("Sure", "Yes, I'll do it"), give it again with "who" the
+  name that was asked.
 - "when" is the words as said ("Tuesday", "the fifth", "tomorrow"). Never work out a date. One new
   task with a day is one item: put the day in its "when", not in a due_date item.
 - A sentence can go on over several lines. If this line completes an earlier one ("The load test."
   then "Rahul will do that by Friday."), give the whole decision here. If the earlier line has it
   under "already_done", give only what this line adds: after a new card for the load test, "By
   Tuesday." is a due_date on that card.
+- If somebody takes back an answer for an agent ("no, do not page ops"), give answer_agent with
+  what they say now: "Do not page ops".
 - A correction changes what was done: "Actually, make it Wednesday" is a due_date on the same card.
 - If this line answers something in "open_questions", put its id in "question". For one of kind
   "owner", "Rahul will" is a new_task with that id and "who".

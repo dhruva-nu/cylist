@@ -6,6 +6,11 @@ a question; a day is worked out and not taken on trust; a new card has somebody'
 name on it; an agent is never told anything, only asked about. A quote is words of
 the line, or the thing it was for did not come from this line and is not done.
 
+**A write needs evidence.** Words in the line for its card, its person and its value,
+in a clause that states it: see :mod:`app.voice.meeting.clauses`. With less than that
+it becomes the question that fits, since a question nobody needed costs a tap and a
+guess costs trust. Nothing at all is only for what is clearly nothing.
+
 **Nothing is done twice.** A sentence that goes on after a breath is a line of its
 own, so a line is read beside the few before it, and a model that has just read
 "Rahul will take the load test" may say so again. What an earlier line did is left
@@ -24,6 +29,7 @@ from uuid import UUID
 
 from app.models.meeting import TITLE_MAX_LENGTH, ChangeStatus, QuestionStatus
 from app.services.commands.meetings import (
+    MAX_CARD_CHOICES,
     AgentQuestion,
     AssigneePart,
     BlockedPart,
@@ -43,27 +49,22 @@ from app.services.meetings.surroundings import AgentWaiting, OpenCard, Somebody,
 from app.services.readmodels.meetings import (
     MeetingChangeRead,
     MeetingLineRead,
+    MeetingPartRead,
     MeetingQuestionRead,
     PartKind,
 )
 from app.voice.meeting import cards, dates, people
-from app.voice.meeting.cards import Talk, Which, same_work
+from app.voice.meeting.cards import Talk, Which, like_work, same_work
+from app.voice.meeting.clauses import around, clauses, is_agreed, negated
 from app.voice.meeting.reading import Item, Kind, Reading, agent_handle, question_handle
-from app.voice.meeting.words import fold, telling, tokens
+from app.voice.meeting.words import fold, numbers, telling, tokens
 
 _SOMEBODY_SAID: Final = (
     r"(?:said|says|say|thinks|think|mentioned|mentions|noted|notes|reported|reports|"
     r"confirmed|confirms|suggested|suggests|added|adds|asked|asks|reviewed it and said)"
 )
 _IN_THE_FIRST_PERSON: Final = re.compile(r"\b(i|i'm|i'll|i've|i'd|me|my|mine|myself)\b")
-
-_NOT_FOR_A_MEETING: Final = re.compile(
-    r"\b(?:delete|remove|cancel|archive|close|finish|complete|move|mark)\b\s+"
-    r"(?:it|this|that|them|these|those|the card|the ticket|the task|card|ticket|[a-z]+[- ]?\d+|\d+)"
-    r"(?!\s+(?:from|to) the\b)"
-)
-"""Moving, finishing, cancelling and deleting a card, which a meeting does not do and
-does not write down on the card as something it was told either."""
+_PREFIX: Final = re.compile(r"^from the meeting\b[^:]*:\s*", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -151,6 +152,14 @@ class _Decision:
             for item in reading.items
             if (quote := exactly(scene.line.text, item.quote)) is not None
         ]
+        self._clauses = clauses(scene.line.text)
+        titles = [scene.talk.about(card) for card in scene.cards]
+        self._orders = {one.start for one in self._clauses if one.is_order(titles)}
+        """The clauses that order what a meeting does not do."""
+        came_of = {one.line_id for one in scene.before}
+        came_of |= {one.line_id for one in scene.lately.questions}
+        self._open_lines = [line.text for line in scene.earlier if line.id not in came_of]
+        """Earlier lines nothing has come of yet, which this one may be finishing."""
         self._out: list[Outcome] = []
 
     def outcomes(self) -> list[Outcome]:
@@ -172,38 +181,106 @@ class _Decision:
             asked = None  # it is another piece of work, whatever question it was tied to
         asked = asked or self._same_question(item.text)
         title = _title(asked.title if asked and asked.title else item.text)
-        if not title or (asked is None and not self._was_said(title)):
+        if not title or (asked is None and not self._was_said(title, scene.said)):
             return
-        person = self._person(item, quote)
-        due = self._day(item)
-
-        card = next((card for card in scene.cards if same_work(card.title, title)), None)
-        if card is not None and asked is None:
-            # It is on the board already, very likely because an earlier line put it there.
-            parts: list[Part] = []
-            if person is not None:
-                parts.append(AssigneePart(person_id=person.id))
-            if due is not None:
-                parts.append(DueDatePart(due_date=due))
-            self._change(card, parts, item, quote, None)
-        elif person is not None:
-            if asked is None and self._undone(title) and not self._says(title):
+        person = self._person(item)
+        if person is not None and not self._takes(item, title, answers=asked is not None):
+            person = None
+        due, is_firm = self._day(item)
+        due = due if is_firm else None
+        if person is None and due is None and self._orders:
+            named = any(like_work(card.title, title) for card in scene.cards)
+            if named or self._is_order(quote):
                 return
-            self._add(
-                NewCard(
-                    title=title,
-                    assignee_id=person.id,
-                    due_date=due or (asked.due_date if asked else None),
-                    quote=quote,
-                    settles=asked.id if asked else None,
+
+        if asked is None:
+            there = self._on_the_board(title)
+            if there:
+                parts: list[Part] = []
+                if person is not None:
+                    parts.append(AssigneePart(person_id=person.id))
+                if due is not None:
+                    parts.append(DueDatePart(due_date=due))
+                self._write(Which(there, sure=len(there) == 1), parts, item, quote, None)
+                return
+            if self._may_be_more_of_the_same(title):
+                person = None
+        self._work(
+            title,
+            person,
+            due or (asked.due_date if asked else None),
+            quote,
+            asked,
+            names_somebody=bool(item.who),
+        )
+
+    def _work(
+        self,
+        title: str,
+        person: Somebody | None,
+        due: date | None,
+        quote: str,
+        asked: MeetingQuestionRead | None,
+        *,
+        names_somebody: bool,
+    ) -> None:
+        """A card, or who is to have it."""
+        for index, one in enumerate(self._out):
+            if isinstance(one, NewCard | OwnerQuestion) and same_work(one.title, title):
+                # The same work twice in one line. "Rahul will. No, Aditi will.": whoever
+                # was named last, or what is known already if nobody was.
+                whose = person.id if person else None
+                if whose is None and not names_somebody and isinstance(one, NewCard):
+                    whose = one.assignee_id
+                self._out[index] = _piece_of_work(
+                    one.title,
+                    whose,
+                    due or one.due_date,
+                    self._span(one.quote, quote),
+                    one.settles or (asked.id if asked else None),
                 )
-            )
-        elif asked is not None:
-            # Still nobody's. Worth asking again only if there is more to ask.
-            if due is not None and due != asked.due_date:
-                self._add(OwnerQuestion(title=title, due_date=due, quote=quote, settles=asked.id))
-        elif not self._was_asked(title):
-            self._add(OwnerQuestion(title=title, due_date=due, quote=quote))
+                return
+        settles = asked.id if asked else None
+        if person is None:
+            if asked is not None:
+                # Still nobody's. Worth asking again only if there is more to ask.
+                if due is None or due == asked.due_date:
+                    return
+            elif self._was_asked(title):
+                return
+        elif asked is None and self._undone(title) and not self._says(title):
+            return
+        self._add(_piece_of_work(title, person.id if person else None, due, quote, settles))
+
+    def _on_the_board(self, title: str) -> list[OpenCard]:
+        """The cards that are this work already, very likely because an earlier line
+        put one there: "He'll run the load test on staging" is more of the same."""
+        same = [card for card in self._scene.cards if same_work(card.title, title)]
+        if same:
+            made = [card for card in same if card.id in self._made]
+            return (made if len(made) == 1 else same)[:MAX_CARD_CHOICES]
+        if self._names_nobody:
+            like = [card for card in self._scene.cards if like_work(card.title, title)]
+            return [card for card in like if card.id in self._made][:MAX_CARD_CHOICES]
+        return []
+
+    def _may_be_more_of_the_same(self, title: str) -> bool:
+        """Whether this could be a card just made, told more about, or another beside
+        it: "Rahul will take the load test." "Aditi will write the load test docs."."""
+        return any(
+            card.id in self._made and like_work(card.title, title) for card in self._scene.cards
+        )
+
+    @cached_property
+    def _made(self) -> set[UUID]:
+        """The cards the lines before this one made."""
+        before = self._scene.before
+        return {one.task_id for one in before if one.is_new_card and one.task_id is not None}
+
+    @cached_property
+    def _names_nobody(self) -> bool:
+        names = {word for one in self._scene.around.people for word in tokens(one.name)}
+        return not names & set(tokens(self._scene.line.text))
 
     def _undone(self, title: str) -> bool:
         return any(
@@ -233,72 +310,107 @@ class _Decision:
     # --- A card there is ---
 
     def _to_a_card(self, item: Item, quote: str) -> None:
-        if _NOT_FOR_A_MEETING.search(fold(quote)) and item.kind in (
-            Kind.COMMENT,
-            Kind.CHECKLIST_ITEM,
-            Kind.BLOCK,
-            Kind.UNBLOCK,
-        ):
-            return
-        part = self._part(item, quote)
-        if part is None:
-            return
         which = self._which(item)
-        asked = self._asked(item, "card")
+        if not which.cards:
+            return
+        found = self._part(item, quote, which.cards[0])
+        if found is None:
+            return
+        part, is_firm = found
+        if item.kind is Kind.COMMENT and not which.sure and len(which.cards) == 1:
+            return  # a remark a model has hung on a card nobody mentioned
+        self._write(
+            Which(which.cards, which.sure and is_firm),
+            [part],
+            item,
+            quote,
+            self._asked(item, "card"),
+        )
+
+    def _part(self, item: Item, quote: str, card: OpenCard) -> tuple[Part, bool] | None:
+        """What to write, and whether it was said so that it can be."""
+        here = around(self._scene.line.text, quote)
+        match item.kind:
+            case Kind.DUE_DATE:
+                day, is_firm = self._day(item)
+                return (DueDatePart(due_date=day), is_firm) if day else None
+            case Kind.ASSIGN:
+                person = self._person(item)
+                if person is None:
+                    return None
+                return AssigneePart(person_id=person.id), self._takes(item, card.title)
+            case Kind.UNBLOCK:
+                if self._is_order(quote) or (self._orders and not self._adds(quote, card)):
+                    return None
+                return UnblockedPart(), any(clause.says_so for clause in here)
+            case Kind.BLOCK:
+                return self._blocked(item, quote, card)
+            case Kind.COMMENT:
+                text = self._stated(item.text)
+                if self._is_order(quote) or not text or not self._adds(text, card):
+                    return None
+                return CommentPart(text=self._comment(text, quote)), True
+            case Kind.CHECKLIST_ITEM:
+                title = _title(item.text)
+                if not title or self._is_order(quote) or not self._adds(title, card):
+                    return None
+                return ChecklistPart(title=title), True
+            case _:
+                return None
+
+    def _blocked(self, item: Item, quote: str, card: OpenCard) -> tuple[Part, bool] | None:
+        if self._is_order(quote):
+            return None
+        reason, was_said = _sentence(item.text), self._adds(item.text, card)
+        if not was_said:
+            if self._orders:
+                return None
+            # In a model's words and not the room's. The room's will do, if they are at
+            # least about the same thing.
+            reason = self._sentences(quote)
+            was_said = bool(telling(item.text) & telling(reason) - self._scene.talk.about(card))
+        here = around(self._scene.line.text, quote)
+        denied = any(c.is_question or (c.is_negated and "blocked" in c.words) for c in here)
+        person = self._person(item)
+        waiting = person is not None and people.waited_on(item.who, self._scene.line.text)
+        return (
+            BlockedPart(reason=reason, waiting_on=[person.id] if person and waiting else []),
+            was_said and not denied,
+        )
+
+    def _write(
+        self,
+        which: Which,
+        parts: Sequence[Part],
+        item: Item,
+        quote: str,
+        asked: MeetingQuestionRead | None,
+    ) -> None:
+        """Write these to the card, or to each, or ask which it is."""
         if which.sure:
-            self._change(which.cards[0], [part], item, quote, asked)
+            for card in which.cards:
+                self._change(card, parts, item, quote, asked)
             return
-        if not which.cards or (item.kind is Kind.COMMENT and len(which.cards) == 1):
-            # No card at all, or a remark a model has hung on one nobody mentioned.
-            return
-        if self._is_being_asked([part]):
+        new = [part for part in parts if not self._is_done(which.cards[0], part, item)]
+        if not new or self._is_being_asked(new):
             return
         question = CardQuestion(
             candidates=[card.id for card in which.cards],
-            parts=[part],
+            parts=new,
             quote=quote,
             settles=asked.id if asked else None,
         )
         # Two things said of a card nobody can place are one question about it.
-        same = next(
-            (
-                one
-                for one in self._out
-                if isinstance(one, CardQuestion) and set(one.candidates) == set(question.candidates)
-            ),
-            None,
-        )
-        if same is None:
-            self._add(question)
-        elif merged := _together(same.parts, [part]):
-            self._out[self._out.index(same)] = same.model_copy(
-                update={"parts": merged, "quote": self._span(same.quote, quote)}
-            )
-
-    def _part(self, item: Item, quote: str) -> Part | None:
-        match item.kind:
-            case Kind.COMMENT:
-                text = self._comment(item.text, quote)
-                return CommentPart(text=text) if text else None
-            case Kind.CHECKLIST_ITEM:
-                title = _title(item.text)
-                return ChecklistPart(title=title) if title else None
-            case Kind.DUE_DATE:
-                day = self._day(item)
-                return DueDatePart(due_date=day) if day else None
-            case Kind.ASSIGN:
-                person = self._person(item, quote)
-                return AssigneePart(person_id=person.id) if person else None
-            case Kind.BLOCK:
-                person = self._person(item, quote)
-                return BlockedPart(
-                    reason=_sentence(item.text) or quote,
-                    waiting_on=[person.id] if person else [],
+        for index, one in enumerate(self._out):
+            if isinstance(one, CardQuestion) and set(one.candidates) == set(question.candidates):
+                self._out[index] = one.model_copy(
+                    update={
+                        "parts": _together(one.parts, new),
+                        "quote": self._span(one.quote, quote),
+                    }
                 )
-            case Kind.UNBLOCK:
-                return UnblockedPart()
-            case _:
-                return None
+                return
+        self._add(question)
 
     def _change(
         self,
@@ -343,14 +455,10 @@ class _Decision:
         ]
         match part:
             case CommentPart():
-                return any(
-                    row.kind is PartKind.COMMENT and row.text and _alike(row.text, part.text)
-                    for row in done
-                )
+                return _is_repeat(part.text, [row for row in done if row.kind is PartKind.COMMENT])
             case ChecklistPart():
-                return any(
-                    row.kind is PartKind.CHECKLIST and row.text and same_work(row.text, part.title)
-                    for row in done
+                return _is_repeat(
+                    part.title, [row for row in done if row.kind is PartKind.CHECKLIST]
                 )
             case DueDatePart():
                 return not self._says(item.when) and any(
@@ -391,11 +499,16 @@ class _Decision:
             (one for index, one in enumerate(agents) if agent_handle(index) == item.question),
             None,
         )
-        text = _sentence(item.text)
-        if agent is None or not text:
+        if agent is None or not item.text.strip():
             return
+        text = _sentence(item.text)
+        if negated(text) != negated(self._sentences(quote)) or not self._was_said(
+            text, self._scene.said
+        ):
+            text = self._sentences(quote)
         asked = self._already_offered(agent)
-        if asked is not None and _alike(asked.text, text):
+        offered = self._scene.lately.asked.get(asked.id) if asked else None
+        if isinstance(offered, AgentQuestion) and not _adds_to(offered.text, text):
             return
         self._add(
             AgentQuestion(
@@ -427,22 +540,44 @@ class _Decision:
             None,
         )
 
-    def _person(self, item: Item, quote: str) -> Somebody | None:
-        if not item.who or people.speaker_takes_it(self._scene.line.text, quote, item.who):
-            return None
+    def _person(self, item: Item) -> Somebody | None:
+        """The one member a model says was named, if one was. Whether anything is
+        theirs is :meth:`_takes`."""
         return people.meant(item.who, self._scene.around.people, self._scene.said)
 
-    def _day(self, item: Item) -> date | None:
-        return dates.meant(item.when, self._scene.today, self._scene.said) if item.when else None
+    def _takes(self, item: Item, title: str, *, answers: bool = False) -> bool:
+        line, work = self._scene.line.text, telling(title)
+        if people.takes(item.who, line, work, just_named=answers):
+            return True
+        named = set(tokens(item.who)) & {word for one in self._scene.said for word in tokens(one)}
+        before = self._scene.earlier[-1].text if self._scene.earlier else ""
+        if is_agreed(line, before, named, work):
+            return True
+        return any(
+            work & telling(earlier) and people.takes(item.who, earlier, work)
+            for earlier in self._open_lines
+        )
+
+    def _day(self, item: Item) -> tuple[date | None, bool]:
+        """The day some words name, and whether it was agreed on: not only asked
+        about, and not the one it is not."""
+        lines = [*self._open_lines, self._scene.line.text]
+        day = dates.meant(item.when, self._scene.today, lines) if item.when else None
+        if day is None:
+            return None, False
+        words = telling(item.when) or frozenset(tokens(item.when))
+        return day, any(
+            clause.says_so and words & (clause.telling | set(clause.words))
+            for line in lines
+            for clause in clauses(line)
+        )
 
     def _which(self, item: Item) -> Which:
-        besides: set[UUID] = set()
-        if {"both", "all", "and"} & set(tokens(self._scene.line.text)):
-            refs = {
-                fold(ref) for one, _ in self._items if one.kind is item.kind for ref in one.cards
-            }
-            besides = {card.id for card in self._scene.cards if fold(card.reference) in refs}
-        return cards.which(item.cards, self._scene.cards, self._scene.talk, besides=besides)
+        scene = self._scene
+        refs = {fold(ref) for one, _ in self._items if one.kind is item.kind for ref in one.cards}
+        together = [card for card in scene.cards if fold(card.reference) in refs]
+        besides = {card.id for card in together} if scene.talk.points_at_each(together) else set()
+        return cards.which(item.cards, scene.cards, scene.talk, besides=besides)
 
     def _is_being_asked(self, parts: Sequence[Part]) -> bool:
         """Whether an earlier line has asked which card this very thing is about."""
@@ -457,33 +592,64 @@ class _Decision:
         return False
 
     def _comment(self, text: str, quote: str) -> str:
-        """What was said, as a statement of nobody's in particular.
+        """How it is written down.
 
         It is written under the name of whoever started the meeting, so "I reviewed
-        it" would have them say so. Those are kept as the words that were heard.
+        it" would have them say so. Those are kept as the words that were heard, and
+        so is one a model has turned round: "safe", of what is "not safe".
         """
-        text = re.sub(r"^from the meeting\b[^:]*:\s*", "", text.strip(), flags=re.IGNORECASE)
+        heard = self._sentences(quote)
+        if _IN_THE_FIRST_PERSON.search(fold(text)) or negated(text) != negated(heard):
+            return f"“{_untagged(heard)}”"
+        return _sentence(text)
+
+    def _stated(self, text: str) -> str:
+        """What was said, without who a model thinks said it."""
         names = {
             name
             for person in self._scene.around.people
             for name in (person.name, person.name.split()[0])
         }
         whoever = "|".join(re.escape(name) for name in sorted(names, key=len, reverse=True))
-        text = re.sub(
+        return re.sub(
             rf"^(?:{whoever}|someone|somebody|they|he|she|we|i|the (?:speaker|team|group))\s+"
             rf"{_SOMEBODY_SAID}\s*(?:that\b|,|:)?\s*",
             "",
-            text,
+            _PREFIX.sub("", text.strip()),
             flags=re.IGNORECASE,
         )
-        if _IN_THE_FIRST_PERSON.search(fold(text)):
-            return f"“{quote.strip()}”"
-        return _sentence(text)
 
-    def _was_said(self, title: str) -> bool:
-        """Whether any of a title is out of somebody's mouth."""
-        about = telling(title)
-        return any(about & telling(line) for line in self._scene.said)
+    def _sentences(self, quote: str) -> str:
+        """The whole of the sentences some words are in."""
+        line = self._scene.line.text
+        within = {clause.sentence for clause in around(line, quote)}
+        ours = [clause for clause in self._clauses if clause.sentence in within]
+        if not ours:
+            return _untagged(quote)
+        later = [one.start for one in self._clauses if one.sentence > ours[-1].sentence]
+        return _untagged(line[ours[0].start : later[0] if later else len(line)].strip())
+
+    def _is_order(self, quote: str) -> bool:
+        """Whether these words are of an order to do what a meeting does not."""
+        here = around(self._scene.line.text, quote)
+        return bool(here) and any(clause.start in self._orders for clause in here)
+
+    def _adds(self, text: str, card: OpenCard) -> bool:
+        """Whether this says something of a card, beyond its name, that was said.
+        What was only ordered was not said of it."""
+        said = [one.text for one in self._clauses if one.start not in self._orders]
+        beyond = telling(text) - self._scene.talk.about(card)
+        if not beyond:
+            # "It is good", "both can go on": nothing to compare, so nothing to doubt,
+            # unless the only thing said was an order.
+            return bool(tokens(text)) and bool(said) and not self._orders
+        return self._was_said(" ".join(beyond), [*said, *(one.text for one in self._scene.earlier)])
+
+    def _was_said(self, text: str, lines: Sequence[str]) -> bool:
+        """Whether at least half of what a model wrote is out of somebody's mouth."""
+        about = telling(text)
+        heard = frozenset[str]().union(*(telling(line) for line in lines))
+        return len(about & heard) * 2 >= len(about)
 
     def _says(self, words: str) -> bool:
         """Whether this very line says these, and not only the ones before it."""
@@ -546,16 +712,42 @@ def _replaces(new: Part, old: Part) -> bool:
     return new.kind == old.kind and new.kind in ("due_date", "assignee")
 
 
-def _alike(one: str, other: str) -> bool:
-    """Whether one of two remarks has nearly everything the other says."""
-    a, b = telling(one), telling(other)
-    return bool(a and b) and len(a & b) * 5 >= min(len(a), len(b)) * 4
+def _is_repeat(text: str, done: Sequence[MeetingPartRead]) -> bool:
+    """Whether the last thing like this that was written says all of it already."""
+    for row in reversed(done):
+        said = _PREFIX.sub("", row.text or "")
+        if telling(text) <= telling(said):
+            return not _adds_to(said, text)
+    return False
+
+
+def _adds_to(said: str, text: str) -> bool:
+    """Whether ``text`` has a word, a number or a "not" that ``said`` had not."""
+    return (
+        not telling(text) <= telling(said)
+        or not numbers(tokens(text)) <= numbers(tokens(said))
+        or negated(text) != negated(said)
+    )
+
+
+def _piece_of_work(
+    title: str, whose: UUID | None, due: date | None, quote: str, settles: UUID | None
+) -> NewCard | OwnerQuestion:
+    if whose is None:
+        return OwnerQuestion(title=title, due_date=due, quote=quote, settles=settles)
+    return NewCard(title=title, assignee_id=whose, due_date=due, quote=quote, settles=settles)
+
+
+def _untagged(text: str) -> str:
+    """Without tags. "@Claude go ahead" in a comment is news to an agent, and an
+    agent is told nothing until somebody presses Send."""
+    return re.sub(r"(?<!\w)@+", "", text)
 
 
 def _title(text: str) -> str:
-    text = " ".join(text.split()).strip(" .\"'“”\u2018\u2019")
+    text = " ".join(_untagged(text).split()).strip(" .\"'“”\u2018\u2019")
     return (text[:1].upper() + text[1:])[:TITLE_MAX_LENGTH].strip()
 
 
 def _sentence(text: str) -> str:
-    return " ".join(text.split()).strip(' "“”')
+    return " ".join(_untagged(text).split()).strip(' "“”')

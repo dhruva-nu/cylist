@@ -46,6 +46,7 @@ _FILLER: Final = frozenset(_ROUND_A_DAY.split())
 the next Tuesday, as "Tuesday" is."""
 
 _ISO: Final = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+_AT_A_TIME: Final = re.compile(r"\bat (?:\d+|[a-z]+)\b", re.IGNORECASE)
 _WRITTEN_ORDINAL: Final = re.compile(r"(?<=\d)(st|nd|rd|th)\b", re.IGNORECASE)
 
 
@@ -58,6 +59,19 @@ def meant(when: str, today: date, said: Sequence[str]) -> date | None:
     return resolve(when, today)
 
 
+def is_a_day(word: str) -> bool:
+    """Whether a word is one that days are named with."""
+    named = {"today", "tonight", "tomorrow", "week", "weeks", "month", "day", "days"}
+    return bool(
+        word in named
+        or word in _WEEKDAYS
+        or word in _MONTHS
+        or word in _ORDINALS
+        or word in _FILLER
+        or numbers([word])
+    )
+
+
 def _words(text: str) -> list[str]:
     return tokens(_WRITTEN_ORDINAL.sub("", text))
 
@@ -65,11 +79,17 @@ def _words(text: str) -> list[str]:
 def resolve(when: str, today: date) -> date | None:
     """:func:`meant`, of words that were said. Never a day that has passed."""
     iso = _ISO.search(when)
-    day = _day(int(iso[1]), int(iso[2]), int(iso[3])) if iso else _from_words(_words(when), today)
+    if iso:
+        day = _day(int(iso[1]), int(iso[2]), int(iso[3]))
+    else:
+        when = _AT_A_TIME.sub(" ", when)
+        # "The 5th" is a day. "By five" is as likely to be a time.
+        numbered = bool(_WRITTEN_ORDINAL.search(when)) or bool(_ORDINALS.keys() & set(tokens(when)))
+        day = _from_words(_words(when), today, numbered=numbered)
     return day if day is not None and day >= today else None
 
 
-def _from_words(words: list[str], today: date) -> date | None:
+def _from_words(words: list[str], today: date, *, numbered: bool = True) -> date | None:
     said = " ".join(words)
     if re.search(r"\bday after tomorrow\b", said):
         return today + timedelta(days=2)
@@ -111,6 +131,8 @@ def _from_words(words: list[str], today: date) -> date | None:
         return None
     if not rest:
         return _next(weekdays[0], today) if weekdays else None
+    if not numbered and not any(word in _MONTHS for word in rest):
+        return None
     day = _calendar_day(rest, today)
     if day is not None and weekdays and day.weekday() != weekdays[0]:
         return None
@@ -141,8 +163,9 @@ def _in(count: str, unit: str, today: date) -> date | None:
 def _end_of(unit: str, today: date, *, following: bool) -> date:
     """The Friday of a week, and the last day of a month."""
     if unit == "week":
-        friday = today + timedelta(days=(4 - today.weekday()) % 7)
-        return friday + timedelta(days=7) if following else friday
+        if following:
+            return today + timedelta(days=4 - today.weekday() + 7)
+        return today + timedelta(days=(4 - today.weekday()) % 7)
     month = today.replace(day=1)
     if following:
         month = (month + timedelta(days=31)).replace(day=1)

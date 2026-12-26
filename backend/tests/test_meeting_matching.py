@@ -65,6 +65,9 @@ class TestWhichDay:
             ("end of the month", "2026-12-31"),
             ("the end of next month", "2027-01-31"),
             ("the 5th", "2027-01-05"),
+            ("end of next week", "2027-01-01"),  # the week that starts on Monday
+            ("Friday at 5", "2027-01-01"),
+            ("January 2", "2027-01-02"),
             ("the twenty eighth", "2026-12-28"),
             ("5 January", "2027-01-05"),
             ("January fifth", "2027-01-05"),
@@ -89,6 +92,9 @@ class TestWhichDay:
             "3 March 2020",
             "in a couple of weeks",
             "Q1",
+            "by five",
+            "by 5",
+            "at 10",
             "",
         ],
     )
@@ -138,21 +144,6 @@ class TestWhoWasNamed:
         team = _people("Rahul Menon", "Rahul Shah")
         assert self._named("Rahul Shah", team, "Rahul will take it.") is None
         assert self._named("Rahul", team[:1], "Someone will take it.") is None
-
-    @pytest.mark.parametrize(
-        ("line", "who", "takes"),
-        [
-            ("I'll take the load test.", "Rahul", True),
-            ("Rahul, I'll take it.", "Rahul", True),
-            ("I\u2019ll do that, thanks Rahul.", "Rahul", True),
-            ("I'll do it, Rahul.", "Rahul", True),
-            ("Rahul will take it.", "Rahul", False),
-            ("Rahul will take the tests and I'll do the docs.", "Rahul", False),
-            ("I think Rahul will take it, I'll check.", "Rahul", False),
-        ],
-    )
-    def test_whoever_i_is_is_not_known(self, line: str, who: str, takes: bool) -> None:
-        assert people.speaker_takes_it(line, line, who) is takes
 
 
 def _card(number: int, title: str, *pulls: int) -> OpenCard:

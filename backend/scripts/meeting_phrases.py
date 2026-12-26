@@ -98,6 +98,40 @@ SCENES = (
         ),
         "nothing",
     ),
+    # Lines that code has to be careful with, whatever the model makes of them.
+    Scene(("The pager card is due Friday and it matters.",), "asks which of the two"),
+    Scene(("I'll take the disk audit with Rahul.",), "asks who"),
+    Scene(("I'll do the login review and Rahul can watch.",), "asks who"),
+    Scene(("Rahul, I'll take the key rotation.",), "asks who"),
+    Scene(("Rahul, I've got the cache cleanup.",), "asks who"),
+    Scene(("Rahul, can you take the failover drill?", "Sure."), "a card for Rahul"),
+    Scene(("Rahul, can you take the restore drill?", "Sure, I'll do it."), "a card for Rahul"),
+    Scene(("Mark CYLIST-195 as blocked, the disk is full.",), "blocks CYLIST-195"),
+    Scene(("The scrape interval.", "Mark it as unblocked."), "unblocks CYLIST-195"),
+    Scene(
+        ("The scrape interval.", "We can't finish it until Rahul fixes the firewall."),
+        "blocks CYLIST-195, waiting on Rahul",
+    ),
+    Scene(
+        ("The scrape interval.", "We can't close this until the vendor replies."),
+        "blocks CYLIST-195",
+    ),
+    Scene(
+        (
+            "The index rebuild is safe to deploy.",
+            "Sorry, the index rebuild is not safe to deploy.",
+        ),
+        "two comments on CYLIST-197",
+    ),
+    Scene(
+        ("Tell the index rebuild agent to use blue.", "No wait, do not use blue."),
+        "asks to tell the agent, then asks again with the not",
+    ),
+    Scene(("Rahul will take the alert review. No, Aditi will.",), "one card, for Aditi"),
+    Scene(
+        ("Rahul will take the smoke run.", "He'll run the smoke run on staging by Tuesday."),
+        "one card, and then its date",
+    ),
 )
 
 
