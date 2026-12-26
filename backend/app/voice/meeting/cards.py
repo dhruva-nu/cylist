@@ -72,6 +72,10 @@ class Talk:
     dealt_with: Sequence[Collection[UUID]] = field(default=())
     """The cards each of those lines already led to something on."""
 
+    names: frozenset[str] = frozenset()
+    """The people's, which a title can have in it. "Rahul will take it" is not about
+    the card called "Interview Rahul"."""
+
     @cached_property
     def _said(self) -> list[_Said]:
         return [_Said.of(line, self.key) for line in self.lines]
@@ -83,7 +87,7 @@ class Talk:
     def about(self, card: OpenCard) -> frozenset[str]:
         """The telling words of a card's title."""
         if card.title not in self._titles:
-            self._titles[card.title] = telling(card.title)
+            self._titles[card.title] = telling(card.title) - self.names
         return self._titles[card.title]
 
     def points_at(self, card: OpenCard, *, bare: bool = False) -> list[int]:

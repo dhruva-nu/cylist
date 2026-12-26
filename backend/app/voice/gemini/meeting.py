@@ -8,9 +8,10 @@ trust; see :mod:`app.voice.meeting.deciding`.
 
 from __future__ import annotations
 
+import copy
 import json
 import re
-from typing import Final
+from typing import Any, Final
 
 import httpx
 from google import genai
@@ -67,7 +68,8 @@ Rules
 - A sentence can go on over several lines. If this line completes an earlier one ("The load test."
   then "Rahul will do that by Friday."), give the whole decision here. If the earlier line has it
   under "already_done", give only what this line adds: after a new card for the load test, "By
-  Tuesday." is a due_date on that card.
+  Tuesday." is a due_date on that card. A day said for a listed card is always a due_date item,
+  whatever else the line says of it.
 - If somebody takes back an answer for an agent ("no, do not page ops"), give answer_agent with
   what they say now: "Do not page ops".
 - A correction changes what was done: "Actually, make it Wednesday" is a due_date on the same card.
@@ -93,13 +95,15 @@ class GeminiReader:
     def __init__(self, client: genai.Client, model: str) -> None:
         self._client = client
         self._model = model
-        self._config = types.GenerateContentConfig(
+
+    def _config(self, page: Page) -> types.GenerateContentConfig:
+        return types.GenerateContentConfig(
             system_instruction=INSTRUCTIONS,
             response_mime_type="application/json",
-            response_json_schema=_SCHEMA,
+            response_json_schema=_schema_for(page),
             temperature=0.0,
             max_output_tokens=2048,
-            thinking_config=least_thinking(model),
+            thinking_config=least_thinking(self._model),
         )
 
     async def read(self, page: Page) -> Reading:
@@ -107,7 +111,7 @@ class GeminiReader:
             response = await self._client.aio.models.generate_content(
                 model=self._model,
                 contents=json.dumps(page.shown, ensure_ascii=False),
-                config=self._config,
+                config=self._config(page),
             )
         # Each is named and never quoted: a message of Google's can repeat the request,
         # and the request is what somebody said. `from None` for the same reason.
@@ -122,6 +126,21 @@ class GeminiReader:
             return Reading.model_validate_json(response.text or "", strict=True)
         except ValidationError:
             raise ReaderBusyError("not an answer") from None
+
+
+def _schema_for(page: Page) -> dict[str, Any]:
+    """The schema of an answer about this page.
+
+    Every field has to be written, if only as empty: one that may be left out is, now
+    and then, when it is the one that matters. And a question can only be one that
+    is there, where a model otherwise writes what it thinks about which it is.
+    """
+    schema = copy.deepcopy(_SCHEMA)
+    item = schema["$defs"]["Item"]
+    item["required"] = list(item["properties"])
+    asked = [*page.shown.get("agent_questions", []), *page.shown.get("open_questions", [])]
+    item["properties"]["question"]["enum"] = ["", *(one["id"] for one in asked)]
+    return schema
 
 
 def _asked_to_wait(error: errors.APIError) -> float | None:

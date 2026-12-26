@@ -56,6 +56,23 @@ async def test_an_answer_is_read_and_what_was_said_is_kept_apart_from_the_orders
     assert "tools" not in sent
 
 
+async def test_it_can_only_name_a_question_there_is_and_leaves_nothing_out() -> None:
+    asked: list[dict[str, Any]] = []
+    page = Page(
+        {"line": "Yes.", "agent_questions": [{"id": "A1"}], "open_questions": [{"id": "Q1"}]}
+    )
+
+    for one in (PAGE, page):
+        await _reader(200, _answer('{"items": []}'), asked).read(one)
+
+    allowed = []
+    for sent in asked:
+        schema = sent["generationConfig"]["responseJsonSchema"]["$defs"]["Item"]
+        assert set(schema["required"]) == set(schema["properties"])
+        allowed.append(schema["properties"]["question"]["enum"])
+    assert allowed == [[""], ["", "A1", "Q1"]]
+
+
 @pytest.mark.parametrize(
     "text",
     [

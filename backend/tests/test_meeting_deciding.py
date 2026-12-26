@@ -177,6 +177,14 @@ class TestWhoTakesIt:
         lines = ["Rahul, can you take the load test?", said]
         assert shown(settled_by(lines, task(who="Rahul"))) == [("card", "Load test", "Rahul", None)]
 
+    @pytest.mark.parametrize("said", ["Sure.", "Sure, I'll do it."])
+    def test_even_if_the_model_does_not_say_who(self, said: str) -> None:
+        """As Gemini once did not. Whose the yes is, is a rule and not a reading."""
+        lines = ["Rahul, can you take the load test?", said]
+        assert shown(settled_by(lines, task())) == [("card", "Load test", "Rahul", None)]
+        lines = ["Rahul or Aditi, can you take the load test?", said]
+        assert shown(settled_by(lines, task())) == [("who?", "Load test", None)]
+
     @pytest.mark.parametrize(
         "said",
         ["Sure, but not this week.", "Sure, Aditi has time.", "I'll do it.", "OK, who's next?"],
@@ -222,6 +230,12 @@ class TestRivals:
             ("change", STAGING.id, "due_date"),
             ("change", PRODUCTION.id, "due_date"),
         ]
+
+    def test_a_name_in_a_title_points_at_nothing(self) -> None:
+        said = "Rahul will take the load test on the ingress."
+        cards = [INGRESS, card(8, "Assign everything to Rahul")]
+        out = settled_by(said, about("assign", INGRESS, who="Rahul"), cards=cards)
+        assert shown(out) == [("change", INGRESS.id, "assignee")]
 
     def test_two_cards_of_the_same_title_are_asked_about(self) -> None:
         cards = [card(5, "Load test"), card(6, "The load test")]
@@ -346,7 +360,8 @@ class TestSayingItAgain:
         first = "The scrape interval holds at twice the traffic."
         assert self._again(first, "The scrape interval holds, twice the traffic.") == []
 
-    def test_an_answer_taken_back_replaces_the_one_that_was_offered(self) -> None:
+    @staticmethod
+    def _offered() -> tuple[MeetingLineRead, MeetingQuestionRead, AgentQuestion]:
         before = line_of("Tell it to page ops.")
         offered = MeetingQuestionRead.model_construct(
             id=uuid4(),
@@ -354,22 +369,56 @@ class TestSayingItAgain:
             kind=QuestionKind.AGENT,
             status=QuestionStatus.OPEN,
             text="Tell the agent: Page ops?",
+            quote="Tell it to page ops.",
             title=None,
             due_date=None,
             cards=[],
             replaced_by=None,
         )
         wants = AgentQuestion(task_id=AGENT.task_id, prompt_id=AGENT.prompt_id, text="Page ops")
+        return before, offered, wants
 
-        for text in ("Do not page ops", "Page ops"):  # and a model that lost the "not"
+    @pytest.mark.parametrize(
+        ("said", "replaced"),
+        [
+            ("No wait, do not page ops.", True),
+            ("Actually, don't page ops.", True),
+            ("The ops rota is not on that page.", False),
+            ("We page ops.", False),
+        ],
+    )
+    def test_an_answer_taken_back_is_not_left_on_offer_if_the_model_says_nothing(
+        self, said: str, replaced: bool
+    ) -> None:
+        """As Gemini once did not. Send would tell the agent to do it."""
+        before, offered, wants = self._offered()
+        out = settled_by([before, said], cards=[SCRAPE], asked=[(offered, wants)])
+        assert shown(out) == ([("tell?", said)] if replaced else [])
+        assert all(one.settles == offered.id for one in out)
+
+    def test_an_answer_taken_back_replaces_the_one_that_was_offered(self) -> None:
+        before, offered, wants = self._offered()
+        # As it should be, by a model that lost the "not", and by one that lost its way.
+        for text, named in (("Do not page ops", "A1"), ("Page ops", "A1"), ("", "A1_or_Q1")):
             [out] = settled_by(
                 [before, "No wait, do not page ops."],
-                {"kind": "answer_agent", "text": text, "question": "A1"},
+                {"kind": "answer_agent", "text": text, "question": named},
                 cards=[SCRAPE],
                 asked=[(offered, wants)],
             )
             assert out.settles == offered.id
             assert "not page ops" in out.model_dump()["text"]
+
+
+class TestAnAnswerForAnAgent:
+    @pytest.mark.parametrize("item", [{"question": "A1_not_an_id"}, {"question": "A1", "text": ""}])
+    def test_a_model_did_not_finish_writing_is_offered_as_it_was_said(
+        self, item: dict[str, str]
+    ) -> None:
+        """As Gemini once answered: the kind and the words, and neither id nor text."""
+        said = "For the agent on the scrape interval, tell it to use blue."
+        out = settled_by(said, {"kind": "answer_agent", **item}, cards=[SCRAPE])
+        assert shown(out) == [("tell?", said)]
 
 
 class TestOnePieceOfWork:

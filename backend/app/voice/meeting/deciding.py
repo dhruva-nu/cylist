@@ -56,7 +56,7 @@ from app.services.readmodels.meetings import (
 from app.voice.meeting import cards, dates, people
 from app.voice.meeting.cards import Talk, Which, like_work, same_work
 from app.voice.meeting.clauses import around, clauses, is_agreed, negated
-from app.voice.meeting.reading import Item, Kind, Reading, agent_handle, question_handle
+from app.voice.meeting.reading import Item, Kind, Reading, agent_handle, handle_in, question_handle
 from app.voice.meeting.words import fold, numbers, telling, tokens
 
 _SOMEBODY_SAID: Final = (
@@ -111,6 +111,7 @@ class Scene:
         return Talk(
             key=self.around.key,
             lines=self.said,
+            names=frozenset(telling(" ".join(person.name for person in self.around.people))),
             dealt_with=[
                 {c.task_id for c in self.before if c.line_id == line.id and c.task_id is not None}
                 for line in self.earlier
@@ -174,6 +175,7 @@ class _Decision:
         }
         for item, quote in self._items:
             does.get(item.kind, self._to_a_card)(item, quote)
+        self._take_back()
         return self._out
 
     # --- A piece of work ---
@@ -187,8 +189,8 @@ class _Decision:
         title = _title(asked.title if asked and asked.title else item.text)
         if not title or (asked is None and not self._was_said(title, scene.said)):
             return
-        person = self._person(item)
-        if person is not None and not self._takes(item, title, answers=asked is not None):
+        person = self._person(item) if item.who else self._who_agreed(title)
+        if item.who and not self._takes(item, title, answers=asked is not None):
             person = None
         due, is_firm = self._day(item)
         due = due if is_firm else None
@@ -502,15 +504,18 @@ class _Decision:
     def _agent(self, item: Item, quote: str) -> None:
         """An answer for an agent. It is always asked about first."""
         agents = self._scene.around.agents
+        named = handle_in(item.question)
         agent = next(
-            (one for index, one in enumerate(agents) if agent_handle(index) == item.question),
-            None,
+            (one for index, one in enumerate(agents) if agent_handle(index) == named),
+            agents[0] if len(agents) == 1 else None,  # there is only one it could be for
         )
-        if agent is None or not item.text.strip():
+        if agent is None:
             return
         text = _sentence(item.text)
-        if negated(text) != negated(self._sentences(quote)) or not self._was_said(
-            text, self._scene.said
+        if (
+            not text
+            or negated(text) != negated(self._sentences(quote))
+            or not self._was_said(text, self._scene.said)
         ):
             text = self._sentences(quote)
         asked = self._already_offered(agent)
@@ -527,6 +532,27 @@ class _Decision:
             )
         )
 
+    def _take_back(self) -> None:
+        """Offer no answer that has just been taken back, whether or not the model
+        noticed. "Tell the agent: page ops?" is a press away from doing it."""
+        for asked in self._scene.questions:
+            offered = self._scene.lately.asked.get(asked.id)
+            if not isinstance(offered, AgentQuestion) or negated(offered.text):
+                continue
+            about = telling(offered.text) | telling(asked.quote or "")
+            for clause in self._clauses:
+                if clause.is_negated and clause.telling and clause.telling <= about:
+                    self._add(
+                        AgentQuestion(
+                            task_id=offered.task_id,
+                            prompt_id=offered.prompt_id,
+                            text=self._sentences(clause.text),
+                            quote=clause.text,
+                            settles=asked.id,
+                        )
+                    )
+                    break
+
     def _already_offered(self, agent: AgentWaiting) -> MeetingQuestionRead | None:
         for asked in self._scene.questions:
             wants = self._scene.lately.asked.get(asked.id)
@@ -542,7 +568,7 @@ class _Decision:
             (
                 asked
                 for index, asked in enumerate(self._scene.questions)
-                if question_handle(index) == item.question and asked.kind.value == kind
+                if question_handle(index) == handle_in(item.question) and asked.kind.value == kind
             ),
             None,
         )
@@ -557,13 +583,26 @@ class _Decision:
         if people.takes(item.who, line, work, just_named=answers):
             return True
         named = set(tokens(item.who)) & {word for one in self._scene.said for word in tokens(one)}
-        before = self._scene.earlier[-1].text if self._scene.earlier else ""
-        if is_agreed(line, before, named, work):
+        if is_agreed(line, self._before, named, work):
             return True
         return any(
             work & telling(earlier) and people.takes(item.who, earlier, work)
             for earlier in self._open_lines
         )
+
+    def _who_agreed(self, title: str) -> Somebody | None:
+        """Whoever was asked by name to do this, if this line is a plain yes to it."""
+        line, before = self._scene.line.text, self._before
+        asked: set[str] = set()
+        for person in self._scene.around.people:
+            named = set(tokens(person.name)) & set(tokens(f"{before} {line}"))
+            if named and is_agreed(line, before, named, telling(title)):
+                asked |= named
+        return people.meant(" ".join(asked), self._scene.around.people, [before, line])
+
+    @property
+    def _before(self) -> str:
+        return self._scene.earlier[-1].text if self._scene.earlier else ""
 
     def _day(self, item: Item) -> tuple[date | None, bool]:
         """The day some words name, and whether it was agreed on: not only asked
