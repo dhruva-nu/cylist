@@ -11,11 +11,13 @@ import re
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
+from itertools import pairwise
 from typing import Final
 from uuid import UUID
 
 from app.services.commands.meetings import MAX_CARD_CHOICES
 from app.services.meetings.surroundings import OpenCard
+from app.voice.meeting import dates
 from app.voice.meeting.words import fold, nouns_in, numbers, telling, tokens, work_in
 
 _BY_NUMBER: Final = 100
@@ -148,17 +150,34 @@ def is_it(words: Sequence[str]) -> bool:
 
 def called(titles: Sequence[str], talk: Talk) -> Callable[[Sequence[str]], bool]:
     """Whether some words are what one or more of these titles say, and nothing else."""
-    known = {word for title in titles for word in tokens(title)}
+    known = {dates.count(word) for title in titles for word in tokens(dates.cardinal(title))}
     about = frozenset[str]().union(*(telling(title) for title in titles))
     round_it = _ROUND_A_NAME | {fold(talk.key)}
 
     def is_called(words: Sequence[str]) -> bool:
-        left = [word for word in words if word not in round_it]
+        left = [dates.count(word) for word in words if word not in round_it]
         if not all(word in known or (telling(word) and telling(word) <= about) for word in left):
             return False
         return bool(telling(" ".join(left))) or (bool(left) and set(left) == known)
 
     return is_called
+
+
+def outside(words: Sequence[str], titles: Sequence[str]) -> set[str]:
+    """The words that are not part of a name: the "when" of "when to deploy" is not one,
+    if there is a card called that."""
+    pairs = {pair for title in titles for pair in pairwise(tokens(title))}
+    return {
+        word
+        for at, word in enumerate(words)
+        if tuple(words[at : at + 2]) not in pairs
+        and (at == 0 or (words[at - 1], word) not in pairs)
+    }
+
+
+def stands_round(word: str) -> bool:
+    """Whether a word goes with a name and is no part of it: "the", "it", "card"."""
+    return word in _ROUND_A_NAME
 
 
 def is_numbered(words: Sequence[str], card: OpenCard) -> bool:

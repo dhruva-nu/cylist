@@ -83,9 +83,17 @@ def names(words: Sequence[str]) -> frozenset[str]:
     return frozenset(said.split()) - _FILLER - {"to"}
 
 
+_COUNTS: Final = {word: str(number) for word, number in _ORDINALS.items()}
+
+
 def cardinal(text: str) -> str:
     """ "The 28" for "the 28th", so that it is a number and not a number and a word."""
     return _WRITTEN_ORDINAL.sub("", text)
+
+
+def count(word: str) -> str:
+    """ "2" for "second", so that it is the one number however it was put."""
+    return _COUNTS.get(word, word)
 
 
 def _words(text: str) -> list[str]:

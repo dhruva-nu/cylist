@@ -10,6 +10,7 @@ import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from itertools import pairwise
 from typing import Final
 
 from app.services.meetings.surroundings import OpenCard, Somebody
@@ -69,7 +70,7 @@ class Evidence:
     ) -> list[Found]:
         """Where the line says this of that work, with this person and this day."""
         fits = self._fits(work, person, when)
-        return list(forms.find(kind, line or self.line, fits, self._anyone))
+        return list(forms.find(kind, line or self.line, fits, self._anyone, work.titles))
 
     def gives(self, work: Work, person: Somebody, *, answers: bool) -> bool:
         """Whether it was said, in a form that says so, that this is theirs.
@@ -140,12 +141,25 @@ class Evidence:
             not (clause.is_question or clause.is_negated) for clause in self._ending_in(when)
         )
 
-    def is_no_due_day(self, when: str) -> bool:
+    def starts(self, clause: str) -> bool:
+        """Whether a clause is of starting something, or of its starting some day. The
+        verb, that is: not the start page, nor the getting started guide."""
+        words = forms.words_of(clause)
+        return any(
+            word in _STARTS and (cards.stands_round(after) or dates.names(words[at:]))
+            for at, (word, after) in enumerate(pairwise(words), start=1)
+        )
+
+    def is_no_due_day(self, work: Work, when: str) -> bool:
         """Whether that day is only the one it starts on, or was put right: "Friday. No,
         Monday."."""
         ending = self._ending_in(when)
-        if ending and all(_STARTS & set(clause.words) for clause in ending):
-            return True
+        if any(_STARTS & set(clause.words) for clause in ending):
+            found = self.due(work, when)
+            if found and all(one.get("VERB") in (("start",), ("begin",)) for one in found):
+                return True
+            if not found and all(self.starts(clause.text) for clause in ending):
+                return True
         wanted = dates.names(forms.words_of(when))
         fits = {**self._anyone, "THING": cards.is_it, "WORK": cards.is_it}
         return any(
@@ -187,7 +201,9 @@ class Evidence:
         with ``any_verb`` tell somebody to do anything at all to it."""
 
         def verb(words: Words) -> bool:
-            return " ".join(words) in _ORDERS or (any_verb and len(words) == 1)
+            return " ".join(words) in _ORDERS or (
+                any_verb and len(words) == 1 and not cards.stands_round(words[0])
+            )
 
         fits = {**self._fits(work), "ORDER": verb}
         said = {clause.start: forms.words_of(clause.text) for clause in clauses(self.line)}

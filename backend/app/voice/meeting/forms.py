@@ -31,6 +31,7 @@ from enum import StrEnum, auto
 from functools import cache
 from typing import Final
 
+from app.voice.meeting.cards import outside
 from app.voice.meeting.clauses import Clause, clauses
 from app.voice.meeting.dates import cardinal
 from app.voice.meeting.words import fold, telling, tokens
@@ -208,7 +209,9 @@ def is_one(kind: Says, words: Words, fits: Fits) -> bool:
     return any(True for _ in matches(kind, words, fits))
 
 
-def find(kind: Says, line: str, fits: Fits, anyone: Fits) -> Iterator[Found]:
+def find(
+    kind: Says, line: str, fits: Fits, anyone: Fits, titles: Sequence[str] = ()
+) -> Iterator[Found]:
     """Every place in a line that is one of the forms of this kind.
 
     A form is whole clauses: one, or a few that run on. Those on either side of it can
@@ -217,14 +220,17 @@ def find(kind: Says, line: str, fits: Fits, anyone: Fits) -> Iterator[Found]:
 
     Args:
         anyone: Slots for anybody's work, to know such a neighbour by.
+        titles: What the work is called, in which an "if" is not one.
     """
     said = clauses(line)
     for sentence in {clause.sentence for clause in said}:
         run = [clause for clause in said if clause.sentence == sentence]
         unsaid = _CONDITIONS - ({"until"} if kind is Says.BLOCKED else frozenset())
-        if any(clause.is_question or unsaid & set(clause.words) for clause in run) and (
-            kind is not Says.REQUEST
-        ):
+        if any(
+            clause.is_question
+            or (unsaid & set(clause.words) and unsaid & outside(clause.words, titles))
+            for clause in run
+        ) and (kind is not Says.REQUEST):
             continue
         if _is_denied([clause for clause in said if clause.sentence == sentence + 1], anyone):
             continue
