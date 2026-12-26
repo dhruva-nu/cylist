@@ -234,6 +234,7 @@ class TestRivals:
         "said",
         [
             "Both certificates are due Friday.",
+            "The staging certificate and the production certificate are both due Friday.",
             "All the certificates are due Friday.",
             "Staging and production certificates are due Friday.",
             ["The certificates.", "Both of them are due Friday."],
@@ -817,6 +818,8 @@ class TestAYes:
         "Rahul will take the load test off the list.",
         "Rahul will start with the load test.",
         "Rahul will never take the load test.",
+        "Rahul will take the load test. No he won't.",
+        "Rahul will take the load test. Not really.",
         "Rahul is doing fine with the load test.",
         "I hope Aditi writes the docs and Rahul will take the load test.",
     ],

@@ -86,7 +86,7 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
         Form("YES i will|can VERB THING", "Yes, I'll take the load test"),
     ),
     Says.DUE: (
-        Form("THING is [now] due DAY", "The load test is due on Friday"),
+        Form("THING is [now|both] due DAY", "The load test is due on Friday"),
         Form("we need THING [done|finished|ready] DAY", "We need the load test done by Friday"),
         Form("[let us] finish|complete THING DAY", "Let's finish the load test by Friday"),
         Form("[let us] move|push|make|set THING DAY", "Move the load test to Friday"),
@@ -211,6 +211,8 @@ def find(kind: Says, line: str, fits: Fits, anyone: Fits) -> Iterator[Found]:
             kind is not Says.REQUEST
         ):
             continue
+        if _is_denied([clause for clause in said if clause.sentence == sentence + 1], anyone):
+            continue
         for first, opening in enumerate(run):
             for last in range(first, len(run)):
                 words = words_of(line[opening.start : run[last].end])
@@ -223,6 +225,12 @@ def find(kind: Says, line: str, fits: Fits, anyone: Fits) -> Iterator[Found]:
                 if last < len(run) - 1 and _is_followed(run[last + 1], fits, anyone):
                     continue
                 yield from matches(kind, words, fits)
+
+
+def _is_denied(after: Sequence[Clause], anyone: Fits) -> bool:
+    """Whether the next sentence only says no: "No, he won't."."""
+    own = [word for one in after for word in one.words if telling(word)]
+    return any(one.is_negated for one in after) and all(anyone["NAME"]((word,)) for word in own)
 
 
 def _is_led(before: Clause, joined_by: str, fits: Fits, anyone: Fits) -> bool:
