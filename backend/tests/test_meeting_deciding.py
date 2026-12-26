@@ -17,7 +17,13 @@ import pytest
 
 from app.models.meeting import ChangeStatus, LineState, QuestionKind, QuestionStatus
 from app.models.task import TaskStatus
-from app.services.commands.meetings import AgentQuestion, Outcome, OwnerQuestion
+from app.services.commands.meetings import (
+    AgentQuestion,
+    CardChange,
+    DueDatePart,
+    Outcome,
+    OwnerQuestion,
+)
 from app.services.meetings.hearing import Lately
 from app.services.meetings.surroundings import AgentWaiting, OpenCard, Somebody, Surroundings
 from app.services.readmodels.meetings import (
@@ -738,6 +744,12 @@ class TestTheForms:
             case Says.CARD:
                 slots = {"THING": lambda words: words[-2:] == ("load", "test")}
                 assert forms.is_one(kind, forms.words_of(example), slots)
+            case Says.LEFT:
+                item = about("due_date", load_test, when="Friday")
+                assert settled_by(["The load test.", example], item, cards=[load_test]) == []
+                said = ["The load test.", f"{example}, it's due on Friday."]
+                out = settled_by(said, item, cards=[load_test])
+                assert shown(out) == [("change", load_test.id, "due_date")]
             case Says.REMARK:
                 item = about("comment", load_test, text=example)
                 assert shown(settled_by(example, item, cards=[load_test])) == [
@@ -1023,6 +1035,65 @@ class TestSayingWhichCard:
         self, first: str, item: dict[str, Any], then: str
     ) -> None:
         assert self._then(first, item, then) == []
+
+
+class TestADayThatSlips:
+    """Said as a fact, it is the new due date. Said as a worry, it is asked about."""
+
+    MONDAY = date(2026, 12, 28)
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            ["The scrape interval is nearly there.", "Two panels left, it'll slip to Monday."],
+            "The scrape interval has two panels left, it'll slip to Monday.",
+            "The scrape interval will slip to Monday.",
+            "The scrape interval has slipped to Monday.",
+            "The scrape interval's slipped to Monday.",
+            "The scrape interval is moving to Monday.",
+            "The scrape interval is now due Monday.",
+        ],
+    )
+    def test_is_its_due_date(self, said: str | list[str]) -> None:
+        item = about("due_date", SCRAPE, when="Monday")
+        [out] = settled_by(said, item, cards=[SCRAPE, STAGING])
+        assert shown([out]) == [("change", SCRAPE.id, "due_date")]
+        assert isinstance(out, CardChange)
+        assert out.parts == [DueDatePart(due_date=self.MONDAY)]
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            "The scrape interval might slip to Monday.",
+            "The scrape interval could slip to Monday.",
+            "The scrape interval will probably slip to Monday.",
+            "The scrape interval won't slip to Monday.",
+            "The scrape interval hasn't slipped to Monday.",
+            "The scrape interval isn't moving to Monday.",
+            "If the scrape interval slips to Monday, we tell the vendor.",
+            "If the disk is late, the scrape interval will slip to Monday.",
+            "The scrape interval will slip to Monday if the disk is late.",
+            "Will the scrape interval slip to Monday?",
+            "The scrape interval is moving to Monday?",
+            "The scrape interval is moving on Monday.",
+            "The scrape interval will slip by Monday.",
+            "I hope the scrape interval is moving to Monday.",
+            "I hope two panels left, it'll slip to Monday.",
+            "Two panels left, I think, it'll slip to Monday.",
+            ["The scrape interval.", "It might slip to Monday."],
+            ["The scrape interval.", "If it slips to Monday, we tell the vendor."],
+        ],
+    )
+    def test_is_not_if_it_only_may(self, said: str | list[str]) -> None:
+        item = about("due_date", SCRAPE, when="Monday")
+        for out in shown(settled_by(said, item, cards=[SCRAPE, STAGING])):
+            assert out[0] == "which?"
+
+    def test_is_not_of_a_card_nobody_named(self) -> None:
+        said = ["Good morning.", "Two panels left, it'll slip to Monday."]
+        item = about("due_date", SCRAPE, when="Monday")
+        for out in shown(settled_by(said, item, cards=[SCRAPE, STAGING])):
+            assert out[0] == "which?"
 
 
 class TestATitleWithSuchWordsInIt:

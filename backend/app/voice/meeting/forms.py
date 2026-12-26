@@ -17,6 +17,7 @@ out. A capital is a slot, and what may fill it depends on what was proposed:
   since "Sorry, Rahul." is no answer.
 - ``YES``: words of plain assent, and nothing else.
 - ``ORDER``: a word for finishing, moving, cancelling or deleting a card.
+- ``COUNT``: a number.
 - ``WORD`` is any one word, ``ANY`` any few, and ``REASON`` enough of them to be one.
 
 "'s" and "are" are "is", as in "it's due", and a comma is a word.
@@ -34,7 +35,7 @@ from typing import Final
 from app.voice.meeting.cards import outside
 from app.voice.meeting.clauses import Clause, clauses
 from app.voice.meeting.dates import cardinal
-from app.voice.meeting.words import fold, telling, tokens
+from app.voice.meeting.words import fold, numbers, telling, tokens
 
 
 class Says(StrEnum):
@@ -54,6 +55,8 @@ class Says(StrEnum):
     """A short comment. A longer one is judged by what it says: see ``deciding``."""
     ORDER = auto()
     """What a meeting does not do. Nothing comes of it."""
+    LEFT = auto()
+    """How much is still to do. It writes nothing, and what is said beside it stands."""
 
 
 @dataclass(frozen=True)
@@ -94,6 +97,9 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
     ),
     Says.DUE: (
         Form("THING is [now|both] due DAY", "The load test is due on Friday"),
+        Form("THING will slip to DAY", "Two panels left, it'll slip to Friday"),
+        Form("THING has|is slipped to DAY", "The load test has slipped to Friday"),
+        Form("THING is moving to DAY", "The load test is moving to Friday"),
         Form("we need THING [done|finished|ready] DAY", "We need the load test done by Friday"),
         Form("[let us] finish|complete THING DAY", "Let's finish the load test by Friday"),
         Form("[let us] move|push|make|set THING DAY", "Move the load test to Friday"),
@@ -140,6 +146,10 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
         Form("can|could you [please] ORDER THING [AWAY]", "Can you delete the load test"),
         Form("we should|can ORDER THING [AWAY]", "We can close the load test now"),
     ),
+    Says.LEFT: (
+        Form("[there is] [only] COUNT WORD [WORD] left", "Two panels left"),
+        Form("THING has [only] COUNT WORD [WORD] left", "The load test has two runs left"),
+    ),
 }
 
 _OPENERS: Final = frozenset(
@@ -175,6 +185,7 @@ _YES: Final = frozenset(
 _ANYTHING: Final[Fits] = {
     "SO": lambda words: set(words) <= _OPENERS,
     "YES": lambda words: set(words) <= _YES | {","} and words[0] in _YES,
+    "COUNT": lambda words: len(words) == 1 and bool(numbers(words)),
     "WORD": lambda words: len(words) == 1 and words != (",",),
     "ANY": lambda _: True,
     "REASON": lambda words: len(telling(" ".join(words))) > 1,
@@ -277,7 +288,9 @@ def _stands_alone(clause: Clause, fits: Fits, anyone: Fits) -> bool:
     if any(slot in fits and fits[slot](words) for slot in ("THING", "DAY")):
         return True
     statements = (Says.OWNER, Says.DUE, Says.BLOCKED, Says.UNBLOCKED)
-    return any(is_one(kind, words, anyone) for kind in statements)
+    return any(is_one(kind, words, anyone) for kind in statements) or is_one(
+        Says.LEFT, words, {**anyone, **fits}
+    )
 
 
 @cache
