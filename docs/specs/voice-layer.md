@@ -115,7 +115,10 @@ change list; the cards keep what was done.
 
 **Matching.** People are matched against the project's members, preferring "who is
 here"; cards against the project's open cards. No match, or more than one, is a
-question, never a guess. Dates are read in the starter's time zone; "Tuesday" is
+question, never a guess. Only a short list of plain sentences changes the board
+("Rahul will take the load test", "it is due Friday"); the list is
+`backend/app/voice/meeting/forms.py`. Anything else that sounds like work is a
+question. Dates are read in the starter's time zone; "Tuesday" is
 the next Tuesday after today. A new card goes in the first column, like any other.
 
 **Questions** share one block, in line and repeated on the Changes view. The
@@ -125,6 +128,7 @@ the next Tuesday after today. A new card goes in the first column, like any othe
 |---|---|
 | "Nobody took this one. Add 'Check the staging certificate'?" (with the date, if one was heard) | Each person here, **Someone else…**, **Not a task** |
 | "Which card is this about?" | Up to four cards, **None of these** |
+| "Is this about LAB-3?" (one card, but the rest was not said clearly enough to write) | That card, **None of these** |
 | "Tell the agent: page #ops?" | **Send**, **Not now** |
 
 A refusal leaves "Left out" with **Change**, which asks again. The first answer
@@ -168,7 +172,7 @@ history.
 | Voice not configured | No mic and no Meetings entry. Starting is refused with 503 `voice_off`. Existing meetings can still be read |
 | Microphone denied or missing | No session starts, no meeting is created, nothing glows: "Cylist can't use the microphone. Allow it in your browser's site settings, then try again." |
 | Connecting | "Connecting" shows; the glow waits until the mic is live |
-| Network drop | Board voice ends and any waiting change is dropped: "Voice lost its connection. Nothing was changed." If a yes had already been given, it instead says whether the change was made. A meeting becomes Paused: "Connection lost. Nothing is being heard." with **Resume** |
+| Network drop | Board voice ends and any waiting change is dropped: "Voice lost its connection. Nothing was changed." If a yes had already been given, it instead says whether the change was made; if that cannot be read either, it says which card to open to see. A meeting becomes Paused: "Connection lost. Nothing is being heard." with **Resume** |
 | Voqalize or our brain unreachable, busy or out of credit | "Voice isn't available right now. Try again in a minute." |
 | Gemini fails | Board voice says it could not do that and stays on. A meeting keeps the line and marks it "Not checked" |
 | One-hour limit | At 55 minutes: "Voice stops in 5 minutes." At the hour board voice ends, and a meeting becomes Paused with **Resume** |
