@@ -21,7 +21,6 @@ from app.voice.board.assent import Reply, pressed_the_button, reply
         "Yes yes yes",
         "That's right.",
         "That\N{RIGHT SINGLE QUOTATION MARK}s right",
-        "Do it now.",
         "Yes, move it.",
         "Confirm.",
     ],
@@ -75,6 +74,14 @@ def test_nothing_to_go_on(said: str) -> None:
         "Do it tomorrow",
         "Yes to the other one",
         "I pressed the button.",
+        "Yeah, no.",
+        "Yeah, right.",
+        "Is that a yes?",
+        "Sure, whatever, what's blocked?",
+        "Okay, so where were we?",
+        "Yes, tomorrow.",
+        "I'd say yes",
+        "Do it now.",
     ],
 )
 def test_neither(said: str) -> None:

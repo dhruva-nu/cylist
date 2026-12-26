@@ -26,7 +26,10 @@ from app.models.activity import Activity
 from app.models.agent_session import SessionKey
 from app.models.person import Person
 from app.models.voice import VoiceProposal, VoiceProposalStatus
+from app.realtime.bus import Bus
+from app.realtime.hub import Hub
 from app.services import agent_prompts, tasks
+from app.services.push.delivery import Pusher
 from app.services.voice import changes
 from app.voice.board.answers import INFORMATION
 from app.voice.board.assent import PRESSED
@@ -34,6 +37,8 @@ from app.voice.board.changing import DROPPED, NOT_MADE, NOT_WAITING, NOTHING_CHA
 from app.voice.board.prompt import COULD_NOT
 from app.voice.board.wanting import NOT_BY_VOICE
 from app.voice.voqalize.board import ASKS, ONE_AT_A_TIME
+from app.voice.worker import _publisher
+from tests.test_push import FakeSender, _phone
 from tests.test_voice_board import Board, OnBoard, OnTheCall
 from tests.test_voice_changes import Asked, with_four_columns
 from tests.voice_model import Call
@@ -227,6 +232,21 @@ class TestAYes:
             assert pressed == "confirmed"
         assert await cards.said_on() == ["Waiting on the certificate."]
 
+    async def test_reaches_the_phones_as_it_would_from_the_board(
+        self, cards: Asked, board: Board, worker: OnBoard, database: Database
+    ) -> None:
+        await cards.asks()
+        await _phone(board.client)
+        pusher = Pusher()
+        database.publish_to(_publisher(Bus(Hub()), pusher))
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Tell it to page ops", [ANSWER])
+            assert pusher.pending() == 0
+            await flat(voice, "Yes")
+        sender = FakeSender()
+        await pusher.drain(database, sender)
+        assert [state for state, _ in sender.states()] == ["working"]
+
 
 class TestWhatIsNotAYes:
     """AC13."""
@@ -274,6 +294,58 @@ class TestWhatIsNotAYes:
             await flat(voice, "Move four on", [MOVE], finalize=False)
             assert await flat(voice, "Yes") == MOVE_ASKED
         assert await where(cards) == "To do"
+
+    async def test_one_long_after_the_question(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        worker.yes_within = 0.5
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            await asyncio.sleep(0.6)
+            assert await flat(voice, "Yes") == MOVE_ASKED
+            assert await where(cards) == "To do"
+            assert await proposals(cards.database) == [VoiceProposalStatus.WAITING]
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            "Yeah, no.",
+            "Is that a yes?",
+            "Sure, whatever, what's blocked?",
+            "Okay, so where were we?",
+        ],
+    )
+    async def test_what_only_has_one_in_it(
+        self, cards: Asked, board: Board, worker: OnBoard, said: str
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await flat(voice, "Move four on", [MOVE])
+            await flat(voice, said, ["Right."])
+            await flat(voice, "Yes", ["To what?"])
+        assert await where(cards) == "To do"
+
+    @pytest.mark.parametrize(
+        "card", ["the deployment one", "the one", "the two cards", "one of my cards", "OPS-4"]
+    )
+    @pytest.mark.parametrize("call", [MOVE, COMMENT, ANSWER])
+    async def test_a_card_nobody_named(
+        self, cards: Asked, board: Board, worker: OnBoard, call: Call, card: str
+    ) -> None:
+        """A number word is not a card, so there is nothing to say yes to."""
+        async with worker.on(board.me) as voice:
+            asked = await flat(voice, "Do that", [Call(call.tool, {**call.args, "card": card})])
+            assert asked.endswith("?")
+            assert voice.told("propose") == []
+        assert await proposals(cards.database) == []
+
+    async def test_a_close_title_is_said_back(
+        self, cards: Asked, board: Board, worker: OnBoard
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            near = Call("move_card", {"card": "the pager rotor one", "to": "In progress"})
+            assert "“Pager rota”, C Y L 3," in await flat(voice, "Move it on", [near])
+            [shown] = voice.told("propose")
+            assert shown["card_ref"] == "CYL-3"
 
     async def test_yes_but(self, cards: Asked, board: Board, worker: OnBoard) -> None:
         async with worker.on(board.me) as voice:
@@ -484,7 +556,7 @@ class TestWhatIsRefused:
             (
                 Call("move_card", {"card": "pager", "to": "Done"}),
                 "More than one card fits. "
-                "Do you mean C Y L 3, Pager rota or C Y L 4, Pager wiring?",
+                "Do you mean C Y L 3, “Pager rota” or C Y L 4, “Pager wiring”?",
             ),
             (
                 Call("create_card", {"title": "X", "owner": "Rahul"}),

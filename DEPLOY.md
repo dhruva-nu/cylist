@@ -185,7 +185,8 @@ Push notifications (CYLIST-107) need a Firebase service-account key for the
 `cylist-mobile` project, kept as `~/cylist-prod/fcm-service-account.json`
 (`chmod 600`). `secrets.sh` refuses to deploy production without it. It becomes
 the `cylist-fcm` Secret, which `values-prod.yaml` names as `app.fcmSecret`; the
-chart mounts it and points `CYLIST_FCM_SERVICE_ACCOUNT_FILE` at it. Staging and
+chart mounts it in the app and in the voice worker, which pushes for what is
+changed by voice, and points `CYLIST_FCM_SERVICE_ACCOUNT_FILE` at it. Staging and
 dev have no `fcmSecret`, so pushes are off there.
 
 The log's start-up lines say `Push notifications are on` with the Firebase

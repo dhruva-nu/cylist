@@ -6,9 +6,10 @@ write and the account of it are all code. :meth:`Changing.heard` is asked about
 every sentence before the model is, and answers the ones that are about the
 change itself.
 
-**A yes counts only if the question was heard**, all of it, and in an earlier
-turn. Voqalize reports what was played of each thing said, so a yes spoken over
-the question, or before it, has it read out again instead.
+**A yes counts only if the question was heard**, all of it, just before, in an
+earlier turn. Voqalize reports what was played of each thing said, so a yes
+spoken before the question, over it or long after it has it read out again
+instead.
 
 **The work outlives the turn that asked for it.** Speaking over the voice
 cancels a turn wherever it stands, and a write cut off there would be one nobody
@@ -48,6 +49,10 @@ NOT_MADE: Final = f"I couldn't make that change. {NOTHING_CHANGED}"
 UNSURE: Final = "I can't tell whether that was changed. Have a look at the card."
 NOT_WAITING: Final = f"That isn't waiting any more. {NOTHING_CHANGED}"
 
+YES_WITHIN: Final = 30.0
+"""Seconds after the question that a yes is still to it. Said later, it may well
+be to somebody in the room, so the question is read out again instead."""
+
 ASKING_PATIENCE: Final = 5.0
 """Seconds to work a change out in. Nothing is written by then, so giving up is safe."""
 
@@ -85,7 +90,9 @@ class _Held:
     id: UUID
     planned: Planned
     line: str
-    was_heard: bool = False
+    heard_at: float | None = None
+    """When the last of the question had been played to them, by the event loop."""
+
     agreed: bool = False
     """They have said yes, and it is being made. Too late to be dropped."""
 
@@ -98,7 +105,15 @@ type Answer = Callable[[], Awaitable[Said]]
 
 
 class Changing:
-    def __init__(self, call: Caller, screen: Screen, note: Callable[[str], None]) -> None:
+    def __init__(
+        self,
+        call: Caller,
+        screen: Screen,
+        note: Callable[[str], None],
+        *,
+        yes_within: float,
+    ) -> None:
+        self._yes_within = yes_within
         self._call = call
         self._screen = screen
         self._note = note
@@ -126,7 +141,7 @@ class Changing:
         if held is None:
             return None
         match reply(said, held.planned.change.kind):
-            case Reply.YES if held.was_heard and not held.agreed:
+            case Reply.YES if self._just_heard(held) and not held.agreed:
                 held.agreed = True
                 return lambda: self._do(self._yes(held, turn))
             case Reply.YES | Reply.AGAIN:
@@ -141,10 +156,14 @@ class Changing:
                     self._start(self._drop(held, by=None))
                 return None
 
+    def _just_heard(self, held: _Held) -> bool:
+        now = asyncio.get_running_loop().time()
+        return held.heard_at is not None and now - held.heard_at <= self._yes_within
+
     def question_heard(self, proposal_id: UUID) -> None:
         """The whole of a question has been played to them."""
         if self._held is not None and self._held.id == proposal_id:
-            self._held.was_heard = True
+            self._held.heard_at = asyncio.get_running_loop().time()
 
     async def ask(self, change: Change) -> Said:
         """Read a change back, to be said yes to in a later turn."""
@@ -211,6 +230,7 @@ class Changing:
         status, _ = await self._stands(held)
         if status is not VoiceProposalStatus.WAITING:
             return await self._over(held, status, turn)
+        held.heard_at = None
         return Said(held.line, held.card, asks=held.id)
 
     async def _yes(self, held: _Held, turn: int) -> Said:

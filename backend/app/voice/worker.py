@@ -37,6 +37,8 @@ from app.realtime.bus import Bus
 from app.realtime.events import Event, HooksQueued, PushQueued
 from app.realtime.hub import Hub
 from app.services import consequences
+from app.services.push.delivery import Pusher
+from app.services.push.fcm import sender_for
 from app.voice.calls import Calls
 from app.voice.gemini.client import client_for
 from app.voice.gemini.meeting import GeminiReader
@@ -78,7 +80,9 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
     """
     database = Database.configured(settings)
     bus = Bus(Hub())
-    database.publish_to(_publisher(bus))
+    pusher = Pusher()
+    push_sender = sender_for(settings.fcm_service_account_file)
+    database.publish_to(_publisher(bus, pusher))
     consequences.subscribe_all()
     calls = Calls(database)
     brains = brains_for(settings)
@@ -95,6 +99,7 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
     stopping = asyncio.create_task(stop.wait(), name="cylist-voice-stop")
     background = [
         asyncio.create_task(bus.run(settings.database_url), name="cylist-bus"),
+        asyncio.create_task(pusher.run(database, push_sender), name="cylist-pusher"),
         asyncio.create_task(calls.watch(), name="cylist-voice-watch"),
         asyncio.create_task(_beat(), name="cylist-voice-heartbeat"),
     ]
@@ -117,22 +122,25 @@ async def run(settings: Settings, stop: asyncio.Event) -> int:
         # which writes to the database, so the pool goes last.
         await asyncio.gather(relay, stopping, *background, return_exceptions=True)
         await calls.finished()
+        await push_sender.aclose()
         await database.dispose()
         HEARTBEAT_FILE.unlink(missing_ok=True)
         logger.info("Voice worker stopped")
 
 
-def _publisher(bus: Bus) -> Callable[[Event], None]:
-    """Where this process's commits are told: to the boards, through the app.
+def _publisher(bus: Bus, pusher: Pusher) -> Callable[[Event], None]:
+    """Where this process's commits are told, so that a change made by voice has the
+    consequences it would have had by hand: to the boards, through the app, and
+    to the phones, from here, because a push is sent once, by whoever made it news.
 
-    Hook deliveries and pushes are each sent by a loop the app runs and this
-    process does not. A delivery is a row, which the app's courier finds on
-    its next look, seconds later. A push is not: it is let go here, and the
-    agent's next report sends one that is up to date.
+    Hook deliveries need no telling. Each is a row, which the app's courier finds
+    on its next look, seconds later.
     """
 
     def publish(event: Event) -> None:
-        if not isinstance(event, HooksQueued | PushQueued):
+        if isinstance(event, PushQueued):
+            pusher.notify(event)
+        elif not isinstance(event, HooksQueued):
             bus.publish(event)
 
     return publish

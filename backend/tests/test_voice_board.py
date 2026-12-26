@@ -139,6 +139,7 @@ class OnBoard(Worker):
         self.model.thinks_for = 0.15
         self.patience = 1.0
         self.model_patience = 2.0
+        self.yes_within = 30.0
         self.brains = {
             VoiceKind.BOARD: lambda call: BoardBrain(
                 call,
@@ -146,6 +147,7 @@ class OnBoard(Worker):
                 model="gemini-2.5-flash",
                 patience=self.patience,
                 model_patience=self.model_patience,
+                yes_within=self.yes_within,
             )
         }
 

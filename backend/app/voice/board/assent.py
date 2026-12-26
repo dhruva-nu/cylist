@@ -44,20 +44,25 @@ _NOTHING: Final = _phrases(
 """Said on the way to something. "Okay" is among them: people say it to show
 they are listening, which is not agreeing."""
 
-_YES: Final = _phrases(
-    *("yes", "yeah", "yep", "yup", "yea", "sure", "of course", "absolutely", "definitely"),
-    *("go ahead", "go for it", "do it", "do that", "do so", "confirm", "confirmed", "confirm it"),
-    *("correct", "that's right", "that's correct", "that is right", "that is correct"),
-    *("sounds good", "make the change"),
+_ROUND_A_YES: Final = _phrases(
+    *("um", "uh", "oh", "ok", "okay", "alright", "please", "thanks", "thank you"),
 )
+"""The few of those that leave a yes a yes. "Yeah, right" is not one."""
+
+_YES: Final = _phrases(
+    *("yes", "yeah", "yep", "yup", "sure", "confirm", "correct", "that's right"),
+    *("go ahead", "do it"),
+)
+"""Every way of agreeing there is. Something missing here costs a sentence, and
+something wrong here writes to the board, so it is short and stays short."""
 
 _YES_TO: Final = {
-    "move": _phrases("move it", "move the card"),
-    "comment": _phrases("add it", "post it", "comment", "add the comment", "post the comment"),
-    "create_card": _phrases("create it", "add it", "make it", "create the card", "make the card"),
-    "answer_agent": _phrases("send it", "tell it", "send the answer", "answer it"),
+    "move": _phrases("move it"),
+    "comment": _phrases("add it", "post it"),
+    "create_card": _phrases("create it", "add it"),
+    "answer_agent": _phrases("send it"),
 }
-"""And the ways of agreeing to one kind of change, which say what it is."""
+"""And of agreeing to one kind of change, by saying what it is."""
 
 _NO: Final = _phrases(
     *("no", "nope", "nah", "no way", "not now", "don't", "do not", "don't do it", "do not do it"),
@@ -81,7 +86,7 @@ def reply(said: str, kind: str) -> Reply:
         return Reply.AGAIN
     if not _left(words, _NO, _NOTHING):
         return Reply.NO
-    if not _left(words, _YES, _YES_TO.get(kind, ()), _NOTHING):
+    if not _left(words, _YES, _YES_TO.get(kind, ()), _ROUND_A_YES):
         # "Yes?" is somebody asking whether they were spoken to.
         return Reply.AGAIN if "?" in said else Reply.YES
     if not _left(words, _AGAIN, _NOTHING):

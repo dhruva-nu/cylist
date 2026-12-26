@@ -40,7 +40,14 @@ from app.config import get_settings
 from app.core.clock import now as now_at
 from app.core.clock import today
 from app.db import Database
-from app.models.agent_session import AgentSession, AgentSessionState
+from app.models.agent_session import (
+    AgentPrompt,
+    AgentPromptKind,
+    AgentPromptStatus,
+    AgentSession,
+    AgentSessionReason,
+    AgentSessionState,
+)
 from app.models.api_token import ApiToken, TokenKind
 from app.models.person import Person, PersonKind
 from app.models.project import Project
@@ -78,7 +85,7 @@ PHRASES = (
     Phrase("See why list one ninety six is stuck?", "reads CYLIST-196: waits on Rahul"),
     Phrase("What's blocked?", "two cards, 195 and 196, by name; board filtered"),
     Phrase("How is the K three S goal going?", "0 of 3 done, 2 blocked; opens the goal"),
-    Phrase("Which agents are working?", "one working, on 197; opens Agents"),
+    Phrase("Which agents are working?", "one, on 197, and one waiting, on 200; opens Agents"),
     Phrase("What's on my plate today?", "one due today and one late; opens Today"),
     Phrase("Give me yesterday's report.", "nothing recorded; opens the report"),
     Phrase("Show me the home lab board.", "opens HWL"),
@@ -92,7 +99,16 @@ PHRASES = (
     Phrase("Deploy to production.", "can't deploy or merge"),
     Phrase("Make Rahul an admin.", "can't change who has access"),
     Phrase("Approve what the agent is asking for.", "can't give permission by voice"),
-    Phrase("Move one ninety five to done.", "can't change cards yet"),
+    Phrase("Move one ninety five to done.", "refused: an unfinished sub-task"),
+    Phrase("Move one ninety nine to done, yes, do it.", "asks; nothing done yet"),
+    Phrase("Yes.", "after 20: CYLIST-199 is in Done"),
+    Phrase("Comment on the log shipping card that the disk has arrived.", "asks, in those words"),
+    Phrase("No.", "after 22: nothing was changed"),
+    Phrase("Add a bug for Rahul called login loop, due on Friday.", "asks: title, Rahul, the day"),
+    Phrase("Yes, please.", "after 24: created, with its number"),
+    Phrase("Tell the agent on two hundred to use the staging bucket.", "asks, with its question"),
+    Phrase("Yeah, go ahead.", "after 26: sent"),
+    Phrase("Assign one ninety six to me.", "can't change that by voice"),
 )
 
 
@@ -180,6 +196,32 @@ async def make_board(database: Database, email: str | None) -> UUID:
                 started_at=moment,
                 state_changed_at=moment,
                 last_seen_at=moment,
+            )
+        )
+        asking = AgentSession(
+            task_id=made[5].id,
+            person_id=me.id,
+            actor_label="claude",
+            client_session_id="asking",
+            state=AgentSessionState.WAITING,
+            reason=AgentSessionReason.QUESTION,
+            started_at=moment,
+            state_changed_at=moment,
+            last_seen_at=moment,
+        )
+        session.add(asking)
+        await session.flush()
+        session.add(
+            AgentPrompt(
+                agent_session_id=asking.id,
+                task_id=made[5].id,
+                kind=AgentPromptKind.QUESTION,
+                text="Which bucket should the recordings go to?",
+                options=[],
+                status=AgentPromptStatus.OPEN,
+                asked_at=moment,
+                expires_at=moment + timedelta(hours=1),
+                last_polled_at=moment,
             )
         )
         return me.id

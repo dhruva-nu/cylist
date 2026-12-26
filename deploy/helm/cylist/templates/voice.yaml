@@ -61,6 +61,12 @@ spec:
               value: ""
             - name: CYLIST_VAULT_KEYS
               value: "{}"
+            # Answering an agent by voice tells the phones it was waiting on, as
+            # answering it on the board does, and this is the process that did it.
+            {{- if .Values.app.fcmSecret }}
+            - name: CYLIST_FCM_SERVICE_ACCOUNT_FILE
+              value: /run/secrets/fcm/fcm-service-account.json
+            {{- end }}
           # The worker touches this file every ten seconds from the event loop
           # its calls run on. Being cut off from the relay does not fail it:
           # it re-dials by itself, and a restart would do no more.
@@ -80,7 +86,17 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.app.fcmSecret }}
+            - name: fcm
+              mountPath: /run/secrets/fcm
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- if .Values.app.fcmSecret }}
+        - name: fcm
+          secret:
+            secretName: {{ .Values.app.fcmSecret }}
+        {{- end }}
 {{- end }}

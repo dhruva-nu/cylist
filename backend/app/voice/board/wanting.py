@@ -21,12 +21,11 @@ from app.models.project import ProjectMember
 from app.models.task import TaskType
 from app.services import columns, projects, tasks
 from app.services.agent_prompts.reading import options_of
-from app.services.meetings.surroundings import Somebody
 from app.services.voice import changes
 from app.services.voice.changes import AddComment, AnswerAgent, CreateCard, MoveCard
 from app.voice.board import hearing
 from app.voice.board.desk import Desk, NeedsAskingError
-from app.voice.meeting import dates, people
+from app.voice.meeting import dates
 
 NO_DESCRIPTION: Final = "Created by voice."
 """A card has to say something, and nothing is made up for somebody who said
@@ -92,7 +91,7 @@ async def creating(
             .join(ProjectMember, ProjectMember.person_id == Person.id)
             .where(ProjectMember.project_id == on.id)
         )
-        members = [Somebody(person_id, name, here=False) for person_id, name in rows]
+        members = rows.tuples().all()
     return CreateCard(
         project_id=on.id,
         title=title.strip(),
@@ -103,13 +102,13 @@ async def creating(
     )
 
 
-def _owner(who: str | None, members: Sequence[Somebody]) -> UUID | None:
+def _owner(who: str | None, members: Sequence[tuple[UUID, str]]) -> UUID | None:
     if who is None or not who.strip() or hearing.compact(who) in _ME:
         return None
-    found = people.meant(who, members, [who])
-    if found is None:
+    found = hearing.titled(who, members)
+    if len(found) != 1:
         raise NeedsAskingError("I'm not sure who on this project you mean. Who is it for?")
-    return found.id
+    return found[0]
 
 
 async def answering(desk: Desk, card: str, answer: str) -> AnswerAgent:
