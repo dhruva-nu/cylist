@@ -19,6 +19,7 @@ from app.voice.meeting.clauses import clauses
 from app.voice.meeting.forms import Fits, Found, Says, Words
 from app.voice.meeting.words import DOING, tokens
 
+_CORRECTS: Final = re.compile(r"(?<=[.!?,;]\s)(?:no|actually|sorry)\b", re.IGNORECASE)
 _ORDERS: Final = frozenset(
     {"finish", "complete", "close", "mark", "move", "ship", "cancel", "drop", "archive"}
     | {"delete", "remove", "get rid of", "scrap", "trash", "bin", "kill"}
@@ -65,26 +66,37 @@ class Evidence:
     ) -> list[Found]:
         """Where the line says this of that work, with this person and this day."""
         fits = self._fits(work, person, when)
-        if kind is Says.OWNER:
-            fits = {**fits, "THING": self._with_more(fits["THING"])}
         return list(forms.find(kind, line or self.line, fits, self._anyone))
 
     def gives(self, work: Work, person: Somebody, *, answers: bool) -> bool:
         """Whether it was said, in a form that says so, that this is theirs.
 
         Args:
-            answers: Somebody has asked whose it is, or is putting right what was said.
+            answers: Somebody has asked whose it is.
         """
         return (
-            bool(self.says(Says.OWNER, work, person=person))
+            self.corrected(work) == person
+            or bool(self.says(Says.OWNER, work, person=person))
             or (answers and bool(self.says(Says.ANSWER, work, person=person)))
             or self.agreed(work) == person
             or any(
-                not cards.is_it(one["THING"])
+                not cards.is_it(one["WORK"])
                 for line in self.unread
                 for one in self.says(Says.OWNER, work, person=person, line=line)
             )
         )
+
+    def corrected(self, work: Work) -> Somebody | None:
+        """Whose it is by the end of the line, if that is not who it began with: "Rahul
+        will take it. No, Aditi will."."""
+        for word in reversed(list(_CORRECTS.finditer(self.line))):
+            before, after = self.line[: word.start()], self.line[word.start() :].lstrip(".!?,; ")
+            if any(self.says(Says.OWNER, work, person=one, line=before) for one in self.people):
+                for person in self.people:
+                    for kind in (Says.OWNER, Says.ANSWER):
+                        if self.says(kind, work, person=person, line=after):
+                            return person
+        return None
 
     def agreed(self, work: Work) -> Somebody | None:
         """Whoever was asked by name to do this, if the very next thing said was a plain
@@ -177,6 +189,7 @@ class Evidence:
             "NAME": lambda words: name.issuperset(words),
             "VERB": verb,
             "THING": thing,
+            "WORK": self._with_more(thing),
             "DAY": day,
         }
 
@@ -204,5 +217,6 @@ class Evidence:
             "NAME": lambda words: who.issuperset(words),
             "VERB": lambda words: len(words) == 1,
             "THING": lambda words: not who & set(words),
+            "WORK": lambda words: not who & set(words),
             "DAY": lambda words: bool(dates.names(words)),
         }

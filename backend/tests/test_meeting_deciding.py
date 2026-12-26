@@ -317,6 +317,8 @@ class TestWhatAMeetingDoesNotDo:
             ("Mark the scrape interval card as blocked, the disk is full.", "Disk is full"),
             ("We can't finish it until Rahul fixes the firewall.", "Rahul fixes the firewall"),
             ("We can't close this until the vendor replies.", "The vendor has not replied"),
+            # What Gemini made of it, which has the vendor and not a word more in common.
+            ("We can't close this until the vendor replies.", "Waiting for the vendor to reply"),
         ],
     )
     def test_being_blocked_is_not_one_of_those_things(self, said: str, reason: str) -> None:
@@ -324,7 +326,8 @@ class TestWhatAMeetingDoesNotDo:
         [out] = settled_by(lines, about("block", SCRAPE, text=reason), cards=[SCRAPE])
         assert shown([out]) == [("change", SCRAPE.id, "blocked")]
         assert out.outcome == "card_change"
-        assert out.parts[0].model_dump()["reason"] == reason
+        written = said if "vendor to reply" in reason else reason
+        assert out.parts[0].model_dump()["reason"] == written
 
     def test_nor_is_being_unblocked(self) -> None:
         lines = ["The scrape interval.", "Mark it as unblocked."]
@@ -445,6 +448,29 @@ class TestOnePieceOfWork:
             task(who="Aditi", quote="No, Aditi will."),
         )
         assert shown(out) == [("card", "Load test", "Aditi", None)]
+
+    @pytest.mark.parametrize(
+        "said",
+        [
+            "Rahul will take the load test. No, Aditi will.",
+            "Rahul will take the load test, no, Aditi will.",
+            "Rahul will take the load test. Actually, Aditi will take the load test.",
+        ],
+    )
+    @pytest.mark.parametrize("named", [["Aditi"], ["Rahul", "Aditi"], ["Aditi", "Rahul"]])
+    def test_is_the_same_however_much_of_it_a_model_tells(
+        self, said: str, named: list[str]
+    ) -> None:
+        out = settled_by(said, *(task(who=who) for who in named))
+        assert shown(out) == [("card", "Load test", "Aditi", None)]
+        board = [card(9, "Load test")]
+        items = [about("assign", board[0], who=who) for who in named]
+        [change] = settled_by(said, *items, cards=board)
+        assert change.model_dump()["parts"][0]["person_id"] == TEAM[1].id
+
+    def test_whoever_was_corrected_does_not_have_it(self) -> None:
+        said = "Rahul will take the load test. No, Aditi will."
+        assert settled_by(said, task(who="Rahul")) == []
 
     def test_the_same_thing_twice(self) -> None:
         said = "Rahul will take the load test."
@@ -604,6 +630,21 @@ class TestWhatAModelWrites:
     def test_a_day_that_was_not_agreed_is_a_question(self, said: str) -> None:
         out = settled_by(said, about("due_date", SCRAPE, when="Friday"), cards=[SCRAPE])
         assert shown(out) == [("which?", {SCRAPE.id}, "due_date")]
+
+
+def test_a_day_for_what_he_will_do_with_it() -> None:
+    """As Gemini has it: a due date of the card just made, and not the work again."""
+    replay = card(9, "Traffic replay")
+    lines = [
+        "Rahul will take the traffic replay.",
+        "He'll run the traffic replay on staging by Tuesday.",
+    ]
+    out = settled_by(lines, about("due_date", replay, when="Tuesday"), cards=[replay])
+    assert shown(out) == [("change", replay.id, "due_date")]
+    # Which is not to say that whatever begins with its name is it.
+    said = "The traffic replay on the vendor's portal is due Tuesday."
+    out = settled_by(said, about("due_date", replay, when="Tuesday"), cards=[replay])
+    assert shown(out) == [("which?", {replay.id}, "due_date")]
 
 
 class TestTheForms:

@@ -67,7 +67,6 @@ _SOMEBODY_SAID: Final = (
     r"confirmed|confirms|suggested|suggests|added|adds|asked|asks|reviewed it and said)"
 )
 _IN_THE_FIRST_PERSON: Final = re.compile(r"\b(i|i'm|i'll|i've|i'd|me|my|mine|myself)\b")
-_CORRECTS: Final = re.compile(r"(?:^|[.!,;]\s*)(?:no|actually|sorry)\b", re.IGNORECASE)
 _GOES_ON: Final = re.compile(
     r"(?:^|[.!,;]\s*)(?:(?:and|so|then|ok|okay|also|yes),? )*(?:he|she|they|it|that)\b",
     re.IGNORECASE,
@@ -213,12 +212,9 @@ class _Decision:
             return
         work = Work(title=title)
         person = self._person(item) if item.who else self._evidence.agreed(work)
-        corrects = self._is_corrected and any(
-            isinstance(one, NewCard | OwnerQuestion) for one in self._out
-        )
-        takes = person is not None and self._evidence.gives(
-            work, person, answers=asked is not None or corrects
-        )
+        if person is not None and self._evidence.corrected(work) not in (None, person):
+            return  # "No, Aditi will."
+        takes = person is not None and self._evidence.gives(work, person, answers=asked is not None)
         due = self._day(item)
         if not takes and self._is_order(quote, title):
             return
@@ -265,15 +261,12 @@ class _Decision:
         """A card, or who is to have it."""
         for index, one in enumerate(self._out):
             if isinstance(one, NewCard | OwnerQuestion) and same_work(one.title, title):
-                # The same work twice in one line. "Rahul will. No, Aditi will." is whoever
-                # was named last, "Rahul will and Aditi will" is either, and what is known
-                # already stands if nobody was.
+                # The same work twice in one line. "Rahul will and Aditi will" is either of
+                # them, and what is known already stands if nobody was named.
                 whose = person.id if person else None
                 if isinstance(one, NewCard) and whose != one.assignee_id:
-                    if whose is None and not names_somebody:
-                        whose = one.assignee_id
-                    elif not self._is_corrected:
-                        whose = None
+                    stands = whose is None and not names_somebody
+                    whose = one.assignee_id if stands else None
                 self._out[index] = _piece_of_work(
                     one.title,
                     whose,
@@ -313,10 +306,6 @@ class _Decision:
         """The cards the lines before this one made."""
         before = self._scene.before
         return {one.task_id for one in before if one.is_new_card and one.task_id is not None}
-
-    @cached_property
-    def _is_corrected(self) -> bool:
-        return _CORRECTS.search(self._scene.line.text) is not None
 
     def _undone(self, title: str) -> bool:
         return any(
@@ -375,7 +364,9 @@ class _Decision:
                 return DueDatePart(due_date=day) if day is not None else None
             case Kind.ASSIGN:
                 person = self._person(item)
-                return AssigneePart(person_id=person.id) if person is not None else None
+                if person is None or self._evidence.corrected(Work([card])) not in (None, person):
+                    return None
+                return AssigneePart(person_id=person.id)
             case Kind.UNBLOCK:
                 return UnblockedPart()
             case Kind.BLOCK:
@@ -405,14 +396,20 @@ class _Decision:
         match part:
             case AssigneePart():
                 person = self._person(item)
-                if person is not None and self._evidence.agreed(work) == person:
+                if person is not None and (
+                    self._evidence.agreed(work) == person
+                    or self._evidence.corrected(work) == person
+                ):
                     return len(self._scene.said)
                 found = says(Says.OWNER, work, person=person) if person else []
             case DueDatePart():
                 found = self._evidence.due(work, item.when)
             case BlockedPart():
                 why = telling(item.text) - _NO_REASON - self._scene.talk.about(named[0])
-                given = why and self._adds(item.text, named[0])
+                # Said, or what was said in other words.
+                given = why and (
+                    self._adds(item.text, named[0]) or why & telling(self._sentences(quote))
+                )
                 found = says(Says.BLOCKED, work) if given else []
             case UnblockedPart():
                 found = says(Says.UNBLOCKED, work)
@@ -420,7 +417,7 @@ class _Decision:
                 return self._remarked(quote, work)
         if not found:
             return None
-        things = [one["THING"] for one in found if "THING" in one]
+        things = [one[slot] for one in found for slot in ("THING", "WORK") if slot in one]
         if not things:
             return 1
         return len(self._scene.said) if all(cards.is_it(one) for one in things) else 0
@@ -495,7 +492,7 @@ class _Decision:
         if not new:
             return
         given = [part for part in new if isinstance(part, AssigneePart)]
-        if given and not self._is_corrected and self._is_given(card, given[0]):
+        if given and self._is_given(card, given[0]):
             self._write(Which([card], sure=False), new, item, quote, asked)
             return
         settles = asked.id if asked else None

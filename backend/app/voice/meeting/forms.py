@@ -11,6 +11,7 @@ out. A capital is a slot, and what may fill it depends on what was proposed:
 - ``NAME``: the one person proposed.
 - ``VERB``: a word for doing any work ("take", "handle"), or the one its title opens with.
 - ``THING``: the card or the piece of work, by words of its title, its number, or "it".
+- ``WORK``: the same, and it may have more to it: "the load test on staging".
 - ``DAY``: the day proposed, with its "by" or "on".
 - ``SO``: "ok", "no" and the like, which may open any of them. Here it is written out
   since "Sorry, Rahul." is no answer.
@@ -61,13 +62,13 @@ class Form:
 
 FORMS: Final[Mapping[Says, Sequence[Form]]] = {
     Says.OWNER: (
-        Form("NAME will [also] VERB THING [DAY]", "Rahul will take the load test by Friday"),
-        Form("NAME is going to VERB THING [DAY]", "Rahul's going to run the load test"),
-        Form("NAME is taking|doing|handling THING [DAY]", "Rahul's taking the load test"),
-        Form("NAME to VERB THING [DAY]", "Rahul to do the load test, Friday"),
-        Form("NAME has|is agreed to VERB THING [DAY]", "Rahul has agreed to own the load test"),
-        Form("NAME [,] please VERB THING [DAY]", "Rahul, please pick up the load test by Friday"),
-        Form("[let us] give|assign THING to NAME [DAY]", "Let's give the load test to Rahul"),
+        Form("NAME will [also] VERB WORK [DAY]", "Rahul will take the load test by Friday"),
+        Form("NAME is going to VERB WORK [DAY]", "Rahul's going to run the load test"),
+        Form("NAME is taking|doing|handling WORK [DAY]", "Rahul's taking the load test"),
+        Form("NAME to VERB WORK [DAY]", "Rahul to do the load test, Friday"),
+        Form("NAME has|is agreed to VERB WORK [DAY]", "Rahul has agreed to own the load test"),
+        Form("NAME [,] please VERB WORK [DAY]", "Rahul, please pick up the load test by Friday"),
+        Form("[let us] give|assign WORK to NAME [DAY]", "Let's give the load test to Rahul"),
     ),
     Says.ANSWER: (
         Form("NAME", "Rahul"),
@@ -76,7 +77,7 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
     ),
     Says.REQUEST: (
         Form(
-            "NAME [,] can|could|will|would you [please] VERB THING [DAY]",
+            "NAME [,] can|could|will|would you [please] VERB WORK [DAY]",
             "Rahul, could you take the load test this Friday",
         ),
     ),
@@ -90,7 +91,7 @@ FORMS: Final[Mapping[Says, Sequence[Form]]] = {
         Form("we need THING [done|finished|ready] DAY", "We need the load test done by Friday"),
         Form("[let us] finish|complete THING DAY", "Let's finish the load test by Friday"),
         Form("[let us] move|push|make|set THING DAY", "Move the load test to Friday"),
-        Form("i|we|he|she|they will VERB THING DAY", "He'll run the load test by Friday"),
+        Form("i|we|he|she|they will VERB WORK DAY", "He'll run the load test by Friday"),
         Form("DAY", "By Friday"),
     ),
     Says.BLOCKED: (
