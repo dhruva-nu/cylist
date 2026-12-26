@@ -29,7 +29,7 @@ from app.models.person import Person
 from app.models.project import Project, ProjectMember
 from app.models.voice import VoiceEndReason, VoiceKind
 from app.services import agent_prompts, tasks
-from app.voice.board import facts
+from app.voice.board import answers, facts
 from app.voice.board.answers import INFORMATION
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT
 from app.voice.voqalize.board import AT_WORK, NOT_READ, BoardBrain
@@ -410,7 +410,12 @@ class TestAsking:
             assert [card["reference"] for card in listed if card["reference"] in answer] == stuck
             assert "since today because 'needs a firewall rule', waiting on Dhruva N" in answer
             assert voice.told("open") == [
-                {"kind": "board", "project_key": "CYL", "status": "blocked"}
+                {
+                    "kind": "board",
+                    "project_key": "CYL",
+                    "status": "blocked",
+                    "board": "general",
+                }
             ]
             assert voice.told("lookup") == [{"label": "list_tasks status=blocked"}]
 
@@ -472,6 +477,65 @@ class TestAsking:
             assert "1 card of theirs and late on Cylist" in answer
             assert "CYL-3" in answer
             assert "CYL-4" not in answer
+
+    async def test_a_cancelled_card_is_not_open_due_or_late(
+        self, board: Board, worker: OnBoard
+    ) -> None:
+        goal = (await board.client.get("/goals/CYL-G1")).json()
+        dropped = await board.card("Dropped idea", goal_id=goal["id"], due_date="2020-01-01")
+        await board.post(
+            f"/tasks/{dropped['id']}/status", {"status": "cancelled", "reason": "not wanted"}
+        )
+        async with worker.on(board.me) as voice:
+            await voice.ask("How is K3s?", [Call("read_goal", {"goal": "K3s"})], ["Slowly."])
+            assert "2 open" in worker.model.results[-1]
+            assert "Dropped idea" not in worker.model.results[-1]
+            await voice.ask("What's on my plate?", [Call("read_my_day")], ["One late."])
+            assert "0 cards of theirs due today and 1 late" in worker.model.results[-1]
+            assert "Dropped idea" not in worker.model.results[-1]
+            await voice.ask("What is late?", [Call("list_cards", {"due": "late"})], ["One."])
+            assert "1 card late" in worker.model.results[-1]
+            assert "Dropped idea" not in worker.model.results[-1]
+            # It can be asked about, and is then not late either.
+            await voice.ask("The dropped one?", [Call("read_card", {"card": "dropped"})], ["Off."])
+            assert "It is cancelled" in worker.model.results[-1]
+            assert "late" not in worker.model.results[-1]
+
+    async def test_opens_the_board_its_cards_are_on(self, board: Board, worker: OnBoard) -> None:
+        """A template's cards are on a board of their own, and only one is on screen."""
+        bug = await board.post("/projects/CYL/templates", {"name": "Bug", "description": "."})
+        for title in ("Login loop", "Lost upload"):
+            made = await board.card(title, template_id=bug["id"])
+            await board.post(
+                f"/tasks/{made['id']}/status", {"status": "blocked", "reason": "needs a log"}
+            )
+        async with worker.on(board.me) as voice:
+            await voice.ask("What's blocked?", [Call("list_blocked")], ["Three."])
+            [answer] = worker.model.results
+            assert "2 on the “Bug” board, 1 on the “General” board" in answer
+            assert "The screen shows only the “Bug” board" in answer
+            assert voice.told("open") == [
+                {"kind": "board", "project_key": "CYL", "status": "blocked", "board": bug["id"]}
+            ]
+            # Nothing is on a screen that could not be moved.
+            await voice.shows(form_open=True)
+            await voice.ask("What's blocked?", [Call("list_blocked")], ["Three."])
+            assert "2 on the “Bug” board" in worker.model.results[-1]
+            assert "screen" not in worker.model.results[-1]
+
+    async def test_says_the_rest_are_on_the_screen_only_if_they_are(
+        self, board: Board, worker: OnBoard, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for number in range(answers.READ_OUT):
+            await board.card(f"Filler {number}")
+        async with worker.on(board.me) as voice:
+            await voice.ask("What is there?", [Call("list_cards")], ["Plenty."])
+            assert "And 4 more.\nAll of them are on the screen." in worker.model.results[-1]
+            # A column longer than the page reads at first.
+            monkeypatch.setattr(facts, "ON_THE_PAGE", 3)
+            await voice.ask("What is there?", [Call("list_cards")], ["Plenty."])
+            assert "And 4 more." in worker.model.results[-1]
+            assert "screen" not in worker.model.results[-1]
 
     async def test_a_read_that_is_not_ready_is_asked_for_again(
         self, board: Board, worker: OnBoard

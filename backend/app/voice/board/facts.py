@@ -34,13 +34,19 @@ from app.services import (
     tasks,
     today,
 )
-from app.services.paging import MAX_LIMIT, PageRequest
+from app.services.paging import DEFAULT_LIMIT, MAX_LIMIT, PageRequest
 
 COMMENTS: Final = 5
 """How much of a card's timeline is read: its end is where it has got to."""
 
 PARTS: Final = 20
 """How many of a card's sub-tasks or tick boxes are listed."""
+
+ON_THE_PAGE: Final = DEFAULT_LIMIT
+"""How many cards of a column the board page reads before somebody asks for more."""
+
+GENERAL: Final = "general"
+"""What the page calls the board of the cards that have no template."""
 
 LONG: Final = 1200
 """Characters of a description that are read."""
@@ -93,6 +99,16 @@ class CardFact:
     stalled_since: date | None
     waiting_on: tuple[str, ...]
     agent: AgentFact | None
+    board: str
+    """Which of the project's boards it is drawn on: its template's id, or
+    :data:`GENERAL`."""
+
+    board_name: str
+
+    @property
+    def open(self) -> bool:
+        """Still to be done: neither finished nor cancelled."""
+        return not self.finished and self.status is not TaskStatus.CANCELLED
 
 
 @dataclass(frozen=True)
@@ -122,6 +138,9 @@ class BoardFact:
     goals: tuple[GoalFact, ...]
     whole: bool
     """False when some column holds more cards than were read."""
+
+    on_the_page: bool
+    """Whether the board page has every card without being asked for more."""
 
     more_goals: bool
 
@@ -241,6 +260,7 @@ async def board(asker: Asker, key: str) -> BoardFact:
                 for goal in window.rows
             ),
             whole=all(stack.window.next is None for stack in stacks),
+            on_the_page=all(stack.total <= ON_THE_PAGE for stack in stacks),
             more_goals=window.next is not None,
         )
 
@@ -287,6 +307,8 @@ async def _cards(
                 stalled_since=stall.since.astimezone(zone).date() if stall else None,
                 waiting_on=tuple(person.name for person in task.waiting_on),
                 agent=agent(task),
+                board=str(task.template_id) if task.template_id else GENERAL,
+                board_name=cut(task.template.name, SHORT) if task.template else "General",
             )
         )
     return facts

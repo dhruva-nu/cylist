@@ -88,6 +88,7 @@ class Open(Action):
     area: str | None = None
     day: str | None = None
     status: str | None = None
+    board: str | None = None
 
 
 class Look(Action):
@@ -196,11 +197,12 @@ class BoardBrain(GeminiBrain):
     def _look(self, subject: Subject) -> None:
         self.session.dispatch(Look(target=subject.target, label=subject.label))
 
-    def _show(self, answer: Answer | Opening) -> None:
-        """Bring up what is being talked about, if it may be. An answer can be
-        heard without it."""
+    def _show(self, answer: Answer | Opening) -> bool:
+        """Bring up what is being talked about, if it may be, and say whether it
+        was. An answer can be heard without it."""
         screen = answer.screen
-        if screen is not None and self._may_show(answer):
+        shown = screen is not None and self._may_show(answer)
+        if screen is not None and shown:
             self.session.dispatch(
                 Open(
                     kind=screen.kind,
@@ -209,8 +211,10 @@ class BoardBrain(GeminiBrain):
                     area=screen.area,
                     day=screen.day,
                     status=screen.status,
+                    board=screen.board,
                 )
             )
+        return shown
 
     def _may_show(self, answer: Answer | Opening) -> bool:
         """Whether it can be opened without losing what somebody is typing. A
@@ -455,7 +459,8 @@ class BoardBrain(GeminiBrain):
             self._failed("A board voice read failed", error)
             return NOT_READ
         self._pacer.spotter.know(answer.subjects)
-        self._show(answer)
+        if self._show(answer) and answer.if_shown:
+            return f"{answer.text}\n{answer.if_shown}"
         return answer.text
 
     async def open_card(self, args: NamedCard) -> str:
