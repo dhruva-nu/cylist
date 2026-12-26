@@ -468,6 +468,30 @@ class TestPointing:
             assert voice.told("look") == []
             assert ("model", "One card") in worker.model.said
 
+    @pytest.mark.parametrize(
+        ("then", "asked"),
+        [
+            ("Stop. Open card one.", ["Stop. Open card one."]),
+            ("never mind, open card one", ["never mind, open card one"]),
+            # Finishing what they were saying is not taking it back.
+            ("on the home lab board?", ["What's blocked", "on the home lab board?"]),
+            ("Stopwatch card?", ["What's blocked", "Stopwatch card?"]),
+        ],
+    )
+    async def test_stop_takes_back_a_question_not_answered_yet(
+        self, board: Board, worker: OnBoard, then: str, asked: list[str]
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            await voice.ask("Hello?", ["Hello."])
+            worker.model.stalls = 1
+            await voice.driver.barge_in("What's blocked", wait_for_speech=False)
+            await voice.ask(then, ["Right."])
+            assert worker.model.said == [
+                ("user", "Hello?"),
+                ("model", "Hello."),
+                *(("user", words) for words in asked),
+            ]
+
 
 class TestWhatItCannotDo:
     """AC16, for as long as it can only read."""

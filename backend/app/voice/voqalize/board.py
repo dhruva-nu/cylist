@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
 from typing import Any, Final, Literal
@@ -69,6 +70,11 @@ OPENING_PATIENCE: Final = 5.0
 REMEMBERED: Final = 60
 """How many entries of the conversation a new question is asked with. An hour of
 answers would otherwise be sent again with every one."""
+
+TAKEN_BACK: Final = re.compile(
+    r"\s*(stop|never ?mind|cancel that|forget (it|that))\b", re.IGNORECASE
+)
+"""How somebody starts when they no longer want what they asked for."""
 
 AT_WORK: Final = "NOT DONE: it is still being read. NEXT: call this tool again now, silently."
 OPENS: Final = "Done: it opens when you finish, and they are told. NEXT: say nothing more."
@@ -217,6 +223,8 @@ class BoardBrain(GeminiBrain):
         self._pacer.new_turn()
         session.dispatch(ClearLook())
         self._openings = []
+        if TAKEN_BACK.match(msg.text):
+            self._take_back()
         self._forget()
         self._desk.begin(msg.text)
         return super().on_user_message(session, msg)
@@ -358,6 +366,16 @@ class BoardBrain(GeminiBrain):
         """Keep each reply as the one thing the model wrote, cut to what was heard."""
         for heard in self._pacer.heard():
             await super().on_finalize(self.session, Finalize(0, heard, heard))
+
+    def _take_back(self) -> None:
+        """Drop the question nobody has heard an answer to. Left in, the model
+        answers it together with whatever came after the "stop"."""
+        for at in range(len(self._history) - 1, -1, -1):
+            entry = self._history[at]
+            if any(part.text for part in entry.parts or []):
+                if entry.role != "user":
+                    return
+                self._history = self._history[:at]
 
     def _forget(self) -> None:
         """Drop the oldest of the conversation, a whole question at a time."""
