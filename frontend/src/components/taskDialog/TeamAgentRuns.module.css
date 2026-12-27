@@ -10,13 +10,6 @@
   gap: 4px;
 }
 
-.head {
-  display: flex;
-  gap: 12px;
-  align-items: baseline;
-  justify-content: space-between;
-}
-
 .run summary {
   color: var(--ink-2);
   font-size: var(--text-md);
@@ -29,40 +22,39 @@
   font-size: var(--text-md);
 }
 
-/* The workflow the card is in: above the runs, which are what it has done. */
-.flow {
+/* The card's lineup: above the runs, which are what it has done. */
+.flow,
+.compose {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
 }
 
-.steps {
+.line {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.steps li + li::before {
-  margin-right: 4px;
-  color: var(--ink-3);
-  content: '→';
-}
-
-.steps li[aria-current] {
-  font-weight: var(--weight-semibold);
-}
-
-.ahead {
-  color: var(--ink-3);
+  gap: 12px;
+  align-items: flex-start;
 }
 
 .decide {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.decide input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  text-decoration: underline;
+  cursor: pointer;
 }

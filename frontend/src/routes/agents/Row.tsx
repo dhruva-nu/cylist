@@ -16,7 +16,7 @@ export function Row({
   onDelete,
 }: {
   name: string
-  text: string
+  text: ReactNode
   meta?: string
   editable: boolean
   busy: boolean

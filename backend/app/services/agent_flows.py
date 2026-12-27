@@ -401,9 +401,13 @@ async def resume(
 async def cancel(
     session: AsyncSession, principal: Principal, task: Task, flow: AgentFlow
 ) -> AgentFlow:
-    """Stop a workflow where it is, and the agent running for it."""
+    """Stop a workflow where it is, and the agent running for it.
+
+    A failed one can be taken off too. A card it blocked stays blocked: the
+    reason it gave still holds, and saying otherwise is for a person.
+    """
     await _lock_flow(session, flow)
-    if flow.state not in (AgentFlowState.PENDING, *agent_progress.OPEN_FLOWS):
+    if flow.state in (AgentFlowState.DONE, AgentFlowState.CANCELLED):
         raise ConflictError(f"This workflow is already {flow.state.value}.")
     run = await session.scalar(
         select(AgentRun).where(AgentRun.flow_id == flow.id, AgentRun.state.in_(OPEN_STATES))

@@ -1,0 +1,123 @@
+.lineup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 0;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+}
+
+.agent {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font-size: var(--text-base);
+}
+
+.agent[draggable='true'] {
+  cursor: grab;
+}
+
+.now {
+  border-color: var(--ink-2);
+  font-weight: var(--weight-semibold);
+}
+
+.stopped {
+  border-style: dashed;
+  border-color: var(--ink-2);
+}
+
+.done,
+.ahead {
+  color: var(--ink-3);
+}
+
+.remove,
+.gap {
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+
+.remove {
+  padding: 0 2px;
+}
+
+.gap,
+.arrow {
+  min-width: 32px;
+  padding: 4px 8px;
+  color: var(--ink-3);
+  text-align: center;
+}
+
+.human {
+  border-style: dashed;
+  color: var(--ink-2);
+}
+
+.item > button:not(.gap) {
+  margin-left: 8px;
+}
+
+.item:first-child > button:not(.gap) {
+  margin-left: 0;
+}
+
+.menu {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-self: flex-start;
+  min-width: 220px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+}
+
+.options button {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.options button:hover,
+.options button:focus-visible {
+  background: var(--line);
+}
+
+.quiet {
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}

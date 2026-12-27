@@ -46,10 +46,6 @@ function useCounts(projectKey: string): Partial<Record<AgentPart, number | undef
     queryKey: queryKeys.agentWorkflows(projectKey),
     queryFn: ({ signal }) => api.listAgentWorkflows(projectKey, signal),
   })
-  const triggers = useQuery({
-    queryKey: queryKeys.agentTriggers(projectKey),
-    queryFn: ({ signal }) => api.listAgentTriggers(projectKey, signal),
-  })
   const skills = useQuery({
     queryKey: queryKeys.skills(projectKey),
     queryFn: ({ signal }) => api.listSkills(projectKey, signal),
@@ -57,8 +53,7 @@ function useCounts(projectKey: string): Partial<Record<AgentPart, number | undef
   return {
     sessions: board.data?.tasks.filter(hasAgentOn).length,
     agents: agents.data?.length,
-    workflows: workflows.data?.length,
-    triggers: triggers.data?.length,
+    lineups: workflows.data?.length,
     skills: skills.data?.length,
   }
 }

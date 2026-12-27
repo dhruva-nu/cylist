@@ -65,58 +65,80 @@ afterEach(() => {
 })
 
 describe('TeamAgentRuns', () => {
-  it('puts the chosen agent on the card', async () => {
+  async function add(name: string, button: RegExp = /^\+/) {
+    await userEvent.click(await screen.findByRole('button', { name: button }))
+    await userEvent.click(screen.getByRole('button', { name }))
+  }
+
+  it('puts one agent on the card', async () => {
     const queue = vi.spyOn(api, 'queueAgentRun').mockResolvedValue(RUN)
     show([])
-    await userEvent.selectOptions(await screen.findByLabelText('Agent to run'), 'UX')
-    await userEvent.click(screen.getByRole('button', { name: 'Run agent' }))
+    await add('UX')
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(queue).toHaveBeenCalledWith('ATL-1', 'a1')
   })
 
   it('says what a waiting run needs, and offers no second one', async () => {
     show([RUN])
     expect(await screen.findByText('cylist runner ATL')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
-    expect(screen.queryByLabelText('Agent to run')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Add agent/ })).toBeNull()
   })
 
   it('keeps what a finished run handed over', async () => {
     show([{ ...RUN, state: 'done', handover: 'See the canvas.' }])
     expect(await screen.findByText('See the canvas.')).toBeTruthy()
-    expect(await screen.findByLabelText('Agent to run')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: '+ Add agent' })).toBeTruthy()
   })
 
-  it('sends the card through steps of its own, in the order they were put', async () => {
+  it('lines agents up, in the order they were put, with a wait between', async () => {
     const start = vi.spyOn(api, 'startAgentFlow').mockResolvedValue(FLOW)
     show([])
-    await userEvent.selectOptions(await screen.findByLabelText('Agent to run'), 'steps')
-    await userEvent.click(screen.getByRole('button', { name: '+ Add a step' }))
-    await userEvent.click(screen.getByRole('button', { name: '+ Add a step' }))
-    await userEvent.click(screen.getByLabelText('Wait for approval'))
-    await userEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }))
+    await add('UX')
+    await add('PM', /^\+$/)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a human after UX' }))
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(start).toHaveBeenCalledWith('ATL-1', {
       steps: [
-        { agent_id: 'a1', approve: false },
-        { agent_id: 'a0', approve: true },
+        { agent_id: 'a1', approve: true },
+        { agent_id: 'a0', approve: false },
       ],
     })
   })
 
-  it('approves a step with a note, and offers no other agent meanwhile', async () => {
+  it('approves a step, and offers no other agent meanwhile', async () => {
     const resume = vi.spyOn(api, 'resumeAgentFlow').mockResolvedValue({ ...FLOW, position: 1 })
     show([{ ...RUN, state: 'done', handover: 'The spec.' }], [FLOW])
     expect((await screen.findByText('The spec.')).closest('details')?.open).toBe(true)
-    await userEvent.type(await screen.findByLabelText('Note for the agent'), 'Keep it small')
-    await userEvent.click(screen.getByRole('button', { name: 'Approve, on to UX' }))
-    expect(resume).toHaveBeenCalledWith('f1', { again: false, note: 'Keep it small' })
-    expect(screen.queryByLabelText('Agent to run')).toBeNull()
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve → UX' }))
+    expect(resume).toHaveBeenCalledWith('f1', { again: false, note: null })
+    expect(screen.queryByRole('button', { name: /Add agent/ })).toBeNull()
+  })
+
+  it('sends a step back with a note', async () => {
+    const resume = vi.spyOn(api, 'resumeAgentFlow').mockResolvedValue(FLOW)
+    show([], [FLOW])
+    await userEvent.click(await screen.findByRole('button', { name: 'Send back…' }))
+    await userEvent.type(screen.getByLabelText('Note for the agent'), 'Keep it small')
+    await userEvent.click(screen.getByRole('button', { name: 'Run PM again' }))
+    expect(resume).toHaveBeenCalledWith('f1', { again: true, note: 'Keep it small' })
+  })
+
+  it('clears a lineup before it starts, and removes a failed one', async () => {
+    const cancel = vi.spyOn(api, 'cancelAgentFlow').mockResolvedValue(FLOW)
+    show([], [{ ...FLOW, state: 'failed' }])
+    await add('UX', /Add agent/)
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }))
+    expect(screen.queryByRole('button', { name: 'Start' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(cancel).toHaveBeenCalledWith('f1')
   })
 
   it('offers a failed step again, and nothing to approve', async () => {
     const resume = vi.spyOn(api, 'resumeAgentFlow').mockResolvedValue(FLOW)
     show([], [{ ...FLOW, state: 'failed' }])
-    await userEvent.click(await screen.findByRole('button', { name: 'Run PM again' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Run PM again…' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Run PM again' }))
     expect(resume).toHaveBeenCalledWith('f1', { again: true, note: null })
     expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull()
   })

@@ -1,8 +1,8 @@
 /**
  * Everything about agents on a project, a part at a time.
  *
- * Who is working now, the team's agents, the workflows and triggers that put
- * them on cards, the skills they work from, and connecting a machine. Each is
+ * Who is working now, the team's agents, the lineups that put them on
+ * cards, the skills they work from, and connecting a machine. Each is
  * a list of its own that grows, so the page shows one and lists the rest down
  * its side; which one is in the address (`?show=`), so it can be linked to.
  *
@@ -40,8 +40,7 @@ import { PageHead } from '../../components/Shell'
 import { useAnnouncer } from '../../components/ui'
 import { AgentsNav } from './AgentsNav'
 import styles from './AgentsNav.module.css'
-import { AgentTriggers } from './AgentTriggersSection'
-import { AgentWorkflows } from './AgentWorkflowsSection'
+import { Lineups } from './LineupsSection'
 import { Connect } from './ConnectSection'
 import { isAgentPart, type AgentPart } from '../../components/agentParts'
 import { Sessions } from './SessionsSection'
@@ -73,10 +72,8 @@ function Part({ part, projectKey }: { part: AgentPart; projectKey: string }) {
       return <Sessions projectKey={projectKey} />
     case 'agents':
       return <TeamAgents projectKey={projectKey} announce={announce} />
-    case 'workflows':
-      return <AgentWorkflows projectKey={projectKey} announce={announce} />
-    case 'triggers':
-      return <AgentTriggers projectKey={projectKey} announce={announce} />
+    case 'lineups':
+      return <Lineups projectKey={projectKey} announce={announce} />
     case 'skills':
       return <Skills projectKey={projectKey} announce={announce} />
     case 'connect':

@@ -99,76 +99,79 @@ export function TeamAgentDialog({
             onChange={(event) => setForm({ ...form, instructions: event.target.value })}
           />
         </Field>
-        <Field
-          label="Hands over"
-          hint="What it has to end with. The next agent on the card gets it."
-        >
-          <input
-            aria-label="Hands over"
-            value={form.handover ?? ''}
-            placeholder="The pull request's link"
-            onChange={(event) => setForm({ ...form, handover: event.target.value })}
-          />
-        </Field>
-        <Field label="May" hint="With none of these it can only read.">
-          <div className={styles.choices}>
+        <Field label="Can" hint="With none of these it can only read.">
+          <div className={styles.toggles}>
             {ABILITIES.map((ability) => (
-              <label key={ability.value} className={styles.choice}>
+              <label key={ability.value} className={styles.toggle} title={ability.note}>
                 <input
                   type="checkbox"
                   checked={form.abilities.includes(ability.value)}
                   onChange={() => toggleAbility(ability.value)}
                 />
-                <span>
-                  {ability.label} <span className={styles.quiet}>{ability.note}</span>
-                </span>
+                {ability.label}
               </label>
             ))}
           </div>
         </Field>
-        {skills.data?.length ? (
-          <Field label="Skills">
-            <div className={styles.choices}>
-              {skills.data.map((skill) => (
-                <label key={skill.id} className={styles.choice}>
-                  <input
-                    type="checkbox"
-                    checked={form.skill_ids.includes(skill.id)}
-                    onChange={() =>
-                      setForm({ ...form, skill_ids: toggled(form.skill_ids, skill.id) })
-                    }
-                  />
-                  <span>{skill.name}</span>
-                </label>
-              ))}
-            </div>
-          </Field>
-        ) : null}
-        <FieldPair>
-          <Field label="Harness">
-            <select
-              aria-label="Harness"
-              value={form.harness ?? ''}
-              onChange={(event) => setForm({ ...form, harness: event.target.value || null })}
+        <details className={styles.more}>
+          <summary>More: handover, skills, harness and model</summary>
+          <div>
+            <Field
+              label="Hands over"
+              hint="What it has to end with. The next agent on the card gets it."
             >
-              <option value="">Any</option>
-              <option value="claude">Claude</option>
-              <option value="codex">Codex</option>
-              {form.harness && !['claude', 'codex'].includes(form.harness) ? (
-                <option value={form.harness}>{form.harness}</option>
-              ) : null}
-            </select>
-          </Field>
-          <Field label="Model">
-            <input
-              aria-label="Model"
-              value={form.model ?? ''}
-              maxLength={100}
-              placeholder="The harness's default"
-              onChange={(event) => setForm({ ...form, model: event.target.value })}
-            />
-          </Field>
-        </FieldPair>
+              <input
+                aria-label="Hands over"
+                value={form.handover ?? ''}
+                placeholder="The pull request's link"
+                onChange={(event) => setForm({ ...form, handover: event.target.value })}
+              />
+            </Field>
+            {skills.data?.length ? (
+              <Field label="Skills">
+                <div className={styles.choices}>
+                  {skills.data.map((skill) => (
+                    <label key={skill.id} className={styles.choice}>
+                      <input
+                        type="checkbox"
+                        checked={form.skill_ids.includes(skill.id)}
+                        onChange={() =>
+                          setForm({ ...form, skill_ids: toggled(form.skill_ids, skill.id) })
+                        }
+                      />
+                      <span>{skill.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </Field>
+            ) : null}
+            <FieldPair>
+              <Field label="Harness">
+                <select
+                  aria-label="Harness"
+                  value={form.harness ?? ''}
+                  onChange={(event) => setForm({ ...form, harness: event.target.value || null })}
+                >
+                  <option value="">Any</option>
+                  <option value="claude">Claude</option>
+                  <option value="codex">Codex</option>
+                  {form.harness && !['claude', 'codex'].includes(form.harness) ? (
+                    <option value={form.harness}>{form.harness}</option>
+                  ) : null}
+                </select>
+              </Field>
+              <Field label="Model">
+                <input
+                  aria-label="Model"
+                  value={form.model ?? ''}
+                  maxLength={100}
+                  placeholder="The harness's default"
+                  onChange={(event) => setForm({ ...form, model: event.target.value })}
+                />
+              </Field>
+            </FieldPair>
+          </div>
+        </details>
       </ModalBody>
     </Modal>
   )

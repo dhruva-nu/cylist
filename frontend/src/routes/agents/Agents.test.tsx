@@ -65,22 +65,22 @@ describe('the Agents page', () => {
     expect(parts()).toEqual(['Sessions'])
     expect(lit(nav)).toEqual(['Sessions'])
 
-    await userEvent.click(within(nav).getByRole('link', { name: 'Workflows' }))
-    await waitFor(() => expect(parts()).toEqual(['Workflows']))
-    expect(lit(nav)).toEqual(['Workflows'])
-    expect(router.state.location.href).toBe('/p/ATL/agents?show=workflows')
+    await userEvent.click(within(nav).getByRole('link', { name: 'Lineups' }))
+    await waitFor(() => expect(parts()).toEqual(['Lineups']))
+    expect(lit(nav)).toEqual(['Lineups'])
+    expect(router.state.location.href).toBe('/p/ATL/agents?show=lineups')
   })
 
   it('opens on the part in the address, and on the first for one there is none of', async () => {
-    await open('/p/ATL/agents?show=triggers')
-    await waitFor(() => expect(parts()).toEqual(['Triggers']))
+    await open('/p/ATL/agents?show=lineups')
+    await waitFor(() => expect(parts()).toEqual(['Lineups']))
 
     act(() => router.history.push('/p/ATL/agents?show=nonsense'))
     await waitFor(() => expect(parts()).toEqual(['Sessions']))
   })
 
-  it('leads from an empty Triggers to the agents it needs', async () => {
-    await open('/p/ATL/agents?show=triggers')
+  it('leads from an empty Lineups to the agents it needs', async () => {
+    await open('/p/ATL/agents?show=lineups')
     await userEvent.click(await screen.findByRole('link', { name: 'team agents' }))
     await waitFor(() => expect(parts()).toEqual(['Team agents']))
   })

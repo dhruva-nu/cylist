@@ -3,8 +3,7 @@
 export const AGENT_PARTS = {
   sessions: 'Sessions',
   agents: 'Team agents',
-  workflows: 'Workflows',
-  triggers: 'Triggers',
+  lineups: 'Lineups',
   skills: 'Skills',
   connect: 'Connect',
 } as const
