@@ -52,6 +52,7 @@ class Reason(StrEnum):
     GOAL_ACHIEVED = "goal_achieved"
     OPEN_SUBTASKS = "open_subtasks"
     PARENT_FINISHED = "parent_finished"
+    AGENT_RUN_OPEN = "agent_run_open"
     PROMPT_CLOSED = "prompt_closed"
     PROMPT_NOT_WAITING = "prompt_not_waiting"
     PROMPT_BAD_ANSWER = "prompt_bad_answer"

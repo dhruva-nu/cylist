@@ -3075,6 +3075,162 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_ref}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's team agents
+         * @description The roles an agent can be given on this project, by name, a page at a time.
+         */
+        get: operations["list_agents_api_v1_projects__project_ref__agents_get"];
+        put?: never;
+        /**
+         * Add a team agent
+         * @description Write down a role once, for anybody on the project to put on a card.
+         */
+        post: operations["create_agent_api_v1_projects__project_ref__agents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a team agent */
+        get: operations["get_agent_api_v1_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a team agent
+         * @description Take it off the project. Its finished runs stay on their cards.
+         */
+        delete: operations["delete_agent_api_v1_agents__agent_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a team agent
+         * @description Change any of its fields. A run already claimed keeps what it started with.
+         */
+        patch: operations["update_agent_api_v1_agents__agent_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_ref}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the agents that have been put on a task
+         * @description Newest first, a page at a time, with what each one handed over.
+         */
+        get: operations["list_runs_api_v1_tasks__task_ref__agent_runs_get"];
+        put?: never;
+        /**
+         * Put a team agent on a task
+         * @description Queue a run. It starts when a `cylist runner` claims it — yours, or one
+         *     whose owner takes anybody's.
+         */
+        post: operations["queue_run_api_v1_tasks__task_ref__agent_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-runs/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the next agent run waiting on a project
+         * @description For runners. Hands over the oldest run this one can play, marked
+         *     `running`, or null when none is waiting.
+         */
+        post: operations["claim_run_api_v1_projects__project_ref__agent_runs_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/beat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that a run's runner is still there
+         * @description For runners, every few seconds. If the answer's `state` is not
+         *     `running`, somebody cancelled it: stop the agent.
+         */
+        post: operations["beat_run_api_v1_agent_runs__run_id__beat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say how a run went
+         * @description For runners. The handover is what the next agent on the card is given.
+         */
+        post: operations["finish_run_api_v1_agent_runs__run_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an agent run
+         * @description Take a waiting run off the queue, or stop one that is running.
+         */
+        post: operations["cancel_run_api_v1_agent_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3181,6 +3337,12 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /**
+         * AgentAbility
+         * @description One thing an agent may do beyond reading. None of them is read only.
+         * @enum {string}
+         */
+        AgentAbility: "edit_files" | "run_commands" | "move_cards";
         /**
          * AgentFeedEntryRead
          * @description One line of what an agent read, edited, ran or said on a card.
@@ -3470,6 +3632,113 @@ export interface components {
             client_session_id?: string | null;
         };
         /**
+         * AgentRunClaim
+         * @description What a runner can play, and whose runs it will take.
+         */
+        AgentRunClaim: {
+            /** Harnesses */
+            harnesses: string[];
+            /**
+             * Anyone
+             * @description Take runs anybody on the project asked for. Off, only the caller's own: a run is instructions somebody else may have written, carried out on this machine.
+             * @default false
+             */
+            anyone: boolean;
+        };
+        /** AgentRunCreate */
+        AgentRunCreate: {
+            /**
+             * Agent Id
+             * Format: uuid
+             * @description One of the project's team agents.
+             */
+            agent_id: string;
+        };
+        /** AgentRunFinish */
+        AgentRunFinish: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "failed";
+            /** Handover */
+            handover?: string | null;
+            /** Error */
+            error?: string | null;
+        };
+        /** AgentRunOffer */
+        AgentRunOffer: {
+            /** @description Null when nothing is waiting. */
+            claimed: components["schemas"]["ClaimedRun"] | null;
+        };
+        /**
+         * AgentRunPage
+         * @description A page of a card's agent runs, newest first.
+         */
+        AgentRunPage: {
+            /** Items */
+            items: components["schemas"]["AgentRunRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** AgentRunRead */
+        AgentRunRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Task Reference */
+            task_reference: string;
+            /**
+             * Agent Id
+             * @description Null once the agent has been deleted.
+             */
+            agent_id: string | null;
+            /** Agent Name */
+            agent_name: string;
+            state: components["schemas"]["AgentRunState"];
+            /** Requested By */
+            requested_by: string | null;
+            /** Requested By Name */
+            requested_by_name: string | null;
+            /**
+             * Harness
+             * @description What it was run in. Null until it is claimed.
+             */
+            harness: string | null;
+            /**
+             * Handover
+             * @description What the agent left for whoever is next.
+             */
+            handover: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * AgentRunState
+         * @description Where a run is.
+         * @enum {string}
+         */
+        AgentRunState: "queued" | "running" | "done" | "failed" | "cancelled";
+        /**
          * AgentSessionPage
          * @description A page of a card's agent sessions: the open ones first.
          */
@@ -3702,6 +3971,19 @@ export interface components {
          * @enum {string}
          */
         ChecklistState: "open" | "done" | "cancelled";
+        /**
+         * ClaimedRun
+         * @description Everything a runner needs to start: the run, who to be, and what came before.
+         */
+        ClaimedRun: {
+            run: components["schemas"]["AgentRunRead"];
+            agent: components["schemas"]["TeamAgentRead"];
+            /**
+             * Handovers
+             * @description What earlier runs on this card handed over, oldest first.
+             */
+            handovers: components["schemas"]["PriorHandover"][];
+        };
         /**
          * ClearanceUpdate
          * @description Says how sensitive a thing a role may read.
@@ -6014,6 +6296,13 @@ export interface components {
          * @enum {string}
          */
         PrState: "raised" | "approved" | "merged";
+        /** PriorHandover */
+        PriorHandover: {
+            /** Agent Name */
+            agent_name: string;
+            /** Handover */
+            handover: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /**
@@ -7486,6 +7775,114 @@ export interface components {
              * @description The whole list of pull requests this card is carried by, replacing whatever it had: this is how one is added, how one is removed, and how one is moved from `raised` to `approved` to `merged`. An empty list takes them all off, and leaving the field out leaves them alone — which is why null is not how they are cleared here.
              */
             pr_refs?: components["schemas"]["PrRef"][] | null;
+        };
+        /**
+         * TeamAgentCreate
+         * @description A role for an agent to play on this project.
+         */
+        TeamAgentCreate: {
+            /**
+             * Name
+             * @example UX
+             */
+            name: string;
+            /**
+             * Instructions
+             * @description Who it is and how it works, in markdown.
+             */
+            instructions: string;
+            /**
+             * Handover
+             * @description What it has to end with, e.g. 'the pull request's link'.
+             */
+            handover?: string | null;
+            /**
+             * Abilities
+             * @description What it may do beyond reading. Empty is read only.
+             */
+            abilities?: components["schemas"]["AgentAbility"][];
+            /**
+             * Skill Ids
+             * @description Skills on this project to hand it.
+             */
+            skill_ids?: string[];
+            /**
+             * Harness
+             * @description The harness that has to play it, e.g. `claude`. Null is any.
+             */
+            harness?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /**
+         * TeamAgentPage
+         * @description A page of a project's team agents, by name.
+         */
+        TeamAgentPage: {
+            /** Items */
+            items: components["schemas"]["TeamAgentRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** TeamAgentRead */
+        TeamAgentRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Instructions */
+            instructions: string;
+            /** Handover */
+            handover: string | null;
+            /** Abilities */
+            abilities: components["schemas"]["AgentAbility"][];
+            /** Skill Ids */
+            skill_ids: string[];
+            /** Harness */
+            harness: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TeamAgentUpdate
+         * @description Every field optional; one left out is left alone.
+         */
+        TeamAgentUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Handover */
+            handover?: string | null;
+            /** Abilities */
+            abilities?: components["schemas"]["AgentAbility"][] | null;
+            /** Skill Ids */
+            skill_ids?: string[] | null;
+            /** Harness */
+            harness?: string | null;
+            /** Model */
+            model?: string | null;
         };
         /** TemplateCreate */
         TemplateCreate: {
@@ -13758,6 +14155,403 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_agents_api_v1_projects__project_ref__agents_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_api_v1_projects__project_ref__agents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description The project already has an agent by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_api_v1_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_agent_api_v1_agents__agent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_agent_api_v1_agents__agent_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description The project already has an agent by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_tasks__task_ref__agent_runs_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_run_api_v1_tasks__task_ref__agent_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description The card already has an agent queued or running. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_run_api_v1_projects__project_ref__agent_runs_claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunClaim"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunOffer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    beat_run_api_v1_agent_runs__run_id__beat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_run_api_v1_agent_runs__run_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_run_api_v1_agent_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

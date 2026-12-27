@@ -8728,6 +8728,626 @@
         }
       }
     },
+    "/api/v1/projects/{project_ref}/agents": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List a project's team agents",
+        "description": "The roles an agent can be given on this project, by name, a page at a time.",
+        "operationId": "list_agents_api_v1_projects__project_ref__agents_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamAgentPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Add a team agent",
+        "description": "Write down a role once, for anybody on the project to put on a card.",
+        "operationId": "create_agent_api_v1_projects__project_ref__agents_post",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamAgentCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamAgentRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project already has an agent by that name."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Get a team agent",
+        "operationId": "get_agent_api_v1_agents__agent_id__get",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamAgentRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Change a team agent",
+        "description": "Change any of its fields. A run already claimed keeps what it started with.",
+        "operationId": "update_agent_api_v1_agents__agent_id__patch",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamAgentUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamAgentRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project already has an agent by that name."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Delete a team agent",
+        "description": "Take it off the project. Its finished runs stay on their cards.",
+        "operationId": "delete_agent_api_v1_agents__agent_id__delete",
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/{task_ref}/agent-runs": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List the agents that have been put on a task",
+        "description": "Newest first, a page at a time, with what each one handed over.",
+        "operationId": "list_runs_api_v1_tasks__task_ref__agent_runs_get",
+        "parameters": [
+          {
+            "name": "task_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The task's id, or its reference such as `ATL-41` (case-insensitive).",
+              "examples": [
+                "ATL-41"
+              ],
+              "title": "Task Ref"
+            },
+            "description": "The task's id, or its reference such as `ATL-41` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Put a team agent on a task",
+        "description": "Queue a run. It starts when a `cylist runner` claims it — yours, or one\nwhose owner takes anybody's.",
+        "operationId": "queue_run_api_v1_tasks__task_ref__agent_runs_post",
+        "parameters": [
+          {
+            "name": "task_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The task's id, or its reference such as `ATL-41` (case-insensitive).",
+              "examples": [
+                "ATL-41"
+              ],
+              "title": "Task Ref"
+            },
+            "description": "The task's id, or its reference such as `ATL-41` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The card already has an agent queued or running."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/agent-runs/claim": {
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Take the next agent run waiting on a project",
+        "description": "For runners. Hands over the oldest run this one can play, marked\n`running`, or null when none is waiting.",
+        "operationId": "claim_run_api_v1_projects__project_ref__agent_runs_claim_post",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunOffer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/beat": {
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Say that a run's runner is still there",
+        "description": "For runners, every few seconds. If the answer's `state` is not\n`running`, somebody cancelled it: stop the agent.",
+        "operationId": "beat_run_api_v1_agent_runs__run_id__beat_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/finish": {
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Say how a run went",
+        "description": "For runners. The handover is what the next agent on the card is given.",
+        "operationId": "finish_run_api_v1_agent_runs__run_id__finish_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentRunFinish"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-runs/{run_id}/cancel": {
+      "post": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Cancel an agent run",
+        "description": "Take a waiting run off the queue, or stop one that is running.",
+        "operationId": "cancel_run_api_v1_agent_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -8974,6 +9594,16 @@
           "payload"
         ],
         "title": "ActivityRead"
+      },
+      "AgentAbility": {
+        "type": "string",
+        "enum": [
+          "edit_files",
+          "run_commands",
+          "move_cards"
+        ],
+        "title": "AgentAbility",
+        "description": "One thing an agent may do beyond reading. None of them is read only."
       },
       "AgentFeedEntryRead": {
         "properties": {
@@ -9540,6 +10170,295 @@
         "title": "AgentQuestionCreate",
         "description": "An agent asking the person it works for something, and holding its turn."
       },
+      "AgentRunClaim": {
+        "properties": {
+          "harnesses": {
+            "items": {
+              "type": "string",
+              "maxLength": 40,
+              "pattern": "^[a-z0-9][a-z0-9-]*$"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Harnesses"
+          },
+          "anyone": {
+            "type": "boolean",
+            "title": "Anyone",
+            "description": "Take runs anybody on the project asked for. Off, only the caller's own: a run is instructions somebody else may have written, carried out on this machine.",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "harnesses"
+        ],
+        "title": "AgentRunClaim",
+        "description": "What a runner can play, and whose runs it will take."
+      },
+      "AgentRunCreate": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Agent Id",
+            "description": "One of the project's team agents."
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_id"
+        ],
+        "title": "AgentRunCreate"
+      },
+      "AgentRunFinish": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "failed"
+            ],
+            "title": "State"
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "AgentRunFinish"
+      },
+      "AgentRunOffer": {
+        "properties": {
+          "claimed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClaimedRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when nothing is waiting."
+          }
+        },
+        "type": "object",
+        "required": [
+          "claimed"
+        ],
+        "title": "AgentRunOffer"
+      },
+      "AgentRunPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "AgentRunPage",
+        "description": "A page of a card's agent runs, newest first."
+      },
+      "AgentRunRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "task_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Task Id"
+          },
+          "task_reference": {
+            "type": "string",
+            "title": "Task Reference"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "Null once the agent has been deleted."
+          },
+          "agent_name": {
+            "type": "string",
+            "title": "Agent Name"
+          },
+          "state": {
+            "$ref": "#/components/schemas/AgentRunState"
+          },
+          "requested_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By"
+          },
+          "requested_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requested By Name"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness",
+            "description": "What it was run in. Null until it is claimed."
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover",
+            "description": "What the agent left for whoever is next."
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "task_id",
+          "task_reference",
+          "agent_id",
+          "agent_name",
+          "state",
+          "requested_by",
+          "requested_by_name",
+          "harness",
+          "handover",
+          "error",
+          "created_at",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "AgentRunRead"
+      },
+      "AgentRunState": {
+        "type": "string",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "failed",
+          "cancelled"
+        ],
+        "title": "AgentRunState",
+        "description": "Where a run is."
+      },
       "AgentSessionPage": {
         "properties": {
           "items": {
@@ -10021,6 +10940,32 @@
         ],
         "title": "ChecklistState",
         "description": "Where one checklist item has got to.\n\nOnly three states, and two of them are settled: a checklist exists to be\nemptied, and an item nobody will ever tick is cancelled rather than left\nopen forever holding the card back."
+      },
+      "ClaimedRun": {
+        "properties": {
+          "run": {
+            "$ref": "#/components/schemas/AgentRunRead"
+          },
+          "agent": {
+            "$ref": "#/components/schemas/TeamAgentRead"
+          },
+          "handovers": {
+            "items": {
+              "$ref": "#/components/schemas/PriorHandover"
+            },
+            "type": "array",
+            "title": "Handovers",
+            "description": "What earlier runs on this card handed over, oldest first."
+          }
+        },
+        "type": "object",
+        "required": [
+          "run",
+          "agent",
+          "handovers"
+        ],
+        "title": "ClaimedRun",
+        "description": "Everything a runner needs to start: the run, who to be, and what came before."
       },
       "ClearanceUpdate": {
         "properties": {
@@ -14723,6 +15668,24 @@
         "title": "PrState",
         "description": "How far one of a card's pull requests has got.\n\nThree states and no more, because these are the three a reader of the board\nasks about: is it up, has anybody said yes, is it in. Everything a forge\nreports in between — draft, changes requested, checks failing — is a\nquestion for the pull request itself, which the reference links to.\n\nNot stored as a column of its own: a state belongs to the pull request it\nis on, so the two travel together in one JSON object — see\n:attr:`Task.pr_refs`."
       },
+      "PriorHandover": {
+        "properties": {
+          "agent_name": {
+            "type": "string",
+            "title": "Agent Name"
+          },
+          "handover": {
+            "type": "string",
+            "title": "Handover"
+          }
+        },
+        "type": "object",
+        "required": [
+          "agent_name",
+          "handover"
+        ],
+        "title": "PriorHandover"
+      },
       "ProjectCreate": {
         "properties": {
           "key": {
@@ -17740,6 +18703,316 @@
         "type": "object",
         "title": "TaskUpdate",
         "description": "Every field optional; omitted fields are left as they are.\n\nStatus is not here: it moves through ``POST /tasks/{ref}/status``, which is\nthe only path that can demand a reason and record one."
+      },
+      "TeamAgentCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name",
+            "examples": [
+              "UX"
+            ]
+          },
+          "instructions": {
+            "type": "string",
+            "maxLength": 40000,
+            "minLength": 1,
+            "title": "Instructions",
+            "description": "Who it is and how it works, in markdown."
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover",
+            "description": "What it has to end with, e.g. 'the pull request's link'."
+          },
+          "abilities": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAbility"
+            },
+            "type": "array",
+            "title": "Abilities",
+            "description": "What it may do beyond reading. Empty is read only."
+          },
+          "skill_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "Skill Ids",
+            "description": "Skills on this project to hand it."
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[a-z0-9][a-z0-9-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness",
+            "description": "The harness that has to play it, e.g. `claude`. Null is any."
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "instructions"
+        ],
+        "title": "TeamAgentCreate",
+        "description": "A role for an agent to play on this project."
+      },
+      "TeamAgentPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TeamAgentRead"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next",
+            "description": "Pass this as `after` to read the next page. Null when this page is the last."
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "TeamAgentPage",
+        "description": "A page of a project's team agents, by name."
+      },
+      "TeamAgentRead": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "project_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Project Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "instructions": {
+            "type": "string",
+            "title": "Instructions"
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover"
+          },
+          "abilities": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAbility"
+            },
+            "type": "array",
+            "title": "Abilities"
+          },
+          "skill_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Skill Ids"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "project_id",
+          "name",
+          "instructions",
+          "handover",
+          "abilities",
+          "skill_ids",
+          "harness",
+          "model",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "TeamAgentRead"
+      },
+      "TeamAgentUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40000,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "handover": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handover"
+          },
+          "abilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentAbility"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Abilities"
+          },
+          "skill_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Skill Ids"
+          },
+          "harness": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "pattern": "^[a-z0-9][a-z0-9-]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harness"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          }
+        },
+        "type": "object",
+        "title": "TeamAgentUpdate",
+        "description": "Every field optional; one left out is left alone."
       },
       "TemplateCreate": {
         "properties": {

@@ -48,6 +48,7 @@ from app.models.task import (
     TaskType,
     TaskWaitingOn,
 )
+from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, TeamAgent
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
@@ -56,11 +57,14 @@ __all__ = [
     "EVERYONE_ELSE",
     "Activity",
     "ActivityArchive",
+    "AgentAbility",
     "AgentFeedEntry",
     "AgentFeedKind",
     "AgentPrompt",
     "AgentPromptKind",
     "AgentPromptStatus",
+    "AgentRun",
+    "AgentRunState",
     "AgentSession",
     "AgentSessionReason",
     "AgentSessionState",
@@ -106,6 +110,7 @@ __all__ = [
     "TaskTemplate",
     "TaskType",
     "TaskWaitingOn",
+    "TeamAgent",
     "TemplateStage",
     "Todo",
     "TodoState",

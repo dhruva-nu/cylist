@@ -1,0 +1,30 @@
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.run {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.head {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.run summary {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.error {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}

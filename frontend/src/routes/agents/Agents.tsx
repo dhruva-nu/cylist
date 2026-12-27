@@ -35,7 +35,9 @@ import { PageHead } from '../../components/Shell'
 import { useAnnouncer } from '../../components/ui'
 import styles from './Agents.module.css'
 import { Connect } from './ConnectSection'
+import { Sessions } from './SessionsSection'
 import { Skills } from './SkillsSection'
+import { TeamAgents } from './TeamAgentsSection'
 
 export function Agents() {
   const { projectKey } = useParams({ from: '/p/$projectKey/agents' })
@@ -51,6 +53,8 @@ export function Agents() {
         </Link>{' '}
         — a line on the <code>learned.md</code> of the topic it belongs to.
       </PageHead>
+      <Sessions projectKey={projectKey} />
+      <TeamAgents projectKey={projectKey} announce={announce} />
       <Connect announce={announce} />
       <Skills projectKey={projectKey} announce={announce} />
     </>

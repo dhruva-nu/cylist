@@ -13,6 +13,7 @@ import type { Folder, FileItem, FolderChildren } from './files'
 import type { Template } from './board'
 import type { Role } from './roles'
 import type { Skill } from './skills'
+import type { AgentRun, TeamAgent } from './teamAgents'
 import type { DescriptionImage } from './images'
 import type { Doc, DocTree } from './docs'
 import type { VaultNode, VaultTree } from './vault'
@@ -75,6 +76,8 @@ describe('hand-written types against the generated schema', () => {
       item: {} as Sent<S['ItemRead']> satisfies Open<FileItem>,
       template: {} as Sent<S['TemplateRead']> satisfies Open<Template>,
       role: {} as Sent<S['RoleRead']> satisfies Open<Role>,
+      teamAgent: {} as Sent<S['TeamAgentRead']> satisfies Open<TeamAgent>,
+      agentRun: {} as Sent<S['AgentRunRead']> satisfies Open<AgentRun>,
       skill: {} as Sent<S['SkillRead']> satisfies Open<Skill>,
       image: {} as Sent<S['ImageRead']> satisfies Open<DescriptionImage>,
       doc: {} as Sent<S['DocRead']> satisfies Open<Doc>,
