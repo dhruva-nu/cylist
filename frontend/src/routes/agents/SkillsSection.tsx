@@ -1,6 +1,7 @@
 /** The skills an agent on this project can be handed: uploaded, listed and deleted here. */
 
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useRef, useState } from 'react'
 import { api, type Skill } from '../../api/client'
 import { affects, invalidates, queryKeys, useInvalidate } from '../../api/queries'
@@ -96,7 +97,17 @@ export function Skills({
   return (
     <Section
       title="Skills"
-      blurb="Packaged jobs an agent can be handed — a page of markdown, or a whole folder of instructions, scripts and references. Uploading a name that already exists replaces it: the name is the skill, so a second upload is a new version of it."
+      blurb={
+        <>
+          Packaged jobs an agent can be handed — a page of markdown, or a whole folder of
+          instructions, scripts and references. Uploading a name that already exists replaces it.
+          What an agent learns, it writes back into the project&apos;s{' '}
+          <Link to="/p/$projectKey/docs" params={{ projectKey }} className={styles.docsLink}>
+            Docs
+          </Link>
+          .
+        </>
+      }
       count={skills.data?.length}
       actions={
         may('agents') ? (

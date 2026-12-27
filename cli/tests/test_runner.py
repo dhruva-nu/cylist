@@ -29,7 +29,7 @@ from claude_agent_sdk import (
 )
 from claude_agent_sdk.types import PermissionRuleValue, PermissionUpdate
 
-from cylist_cli import config, runner
+from cylist_cli import config, runner, session_link
 from cylist_cli.client import Client
 from cylist_cli.context import Context
 from cylist_cli.errors import CylistError
@@ -63,7 +63,7 @@ BASH = ToolUseBlock(id="t1", name="Bash", input={"command": "git push origin sta
 
 def test_a_tool_call_becomes_the_now_line_and_a_feed_line() -> None:
     sent: list[str] = []
-    bridge = runner.Bridge("ATL-1", sent.append)
+    bridge = session_link.Bridge("ATL-1", sent.append)
 
     bridge.saw(assistant(TextBlock("Pushing now."), BASH))
 
@@ -80,7 +80,7 @@ def test_a_waiting_permission_holds_the_level_through_a_parallel_tool_call() -> 
 
     async def scenario() -> tuple[dict[str, Any] | None, list[str]]:
         sent: list[str] = []
-        bridge = runner.Bridge("ATL-1", sent.append)
+        bridge = session_link.Bridge("ATL-1", sent.append)
         asking = asyncio.ensure_future(bridge.ask("Bash", BASH.input, wait=5))
         await asyncio.sleep(0)
         bridge.saw(assistant(ToolUseBlock(id="t2", name="Read", input={"file_path": "/a/b.py"})))
@@ -109,7 +109,7 @@ def test_a_permission_nobody_answers_is_withdrawn_as_expired() -> None:
     sent: list[str] = []
 
     async def scenario() -> dict[str, Any] | None:
-        return await runner.Bridge("ATL-1", sent.append).ask("Bash", BASH.input, wait=0.01)
+        return await session_link.Bridge("ATL-1", sent.append).ask("Bash", BASH.input, wait=0.01)
 
     assert asyncio.run(scenario()) is None
     [withdraw] = [f for f in frames(sent) if f["type"] == "withdraw"]
@@ -119,7 +119,7 @@ def test_a_permission_nobody_answers_is_withdrawn_as_expired() -> None:
 def test_a_reconnect_resends_the_level_and_the_same_open_prompt() -> None:
     async def scenario() -> list[str]:
         sent: list[str] = []
-        bridge = runner.Bridge("ATL-1", sent.append)
+        bridge = session_link.Bridge("ATL-1", sent.append)
         asking = asyncio.ensure_future(bridge.ask("Bash", BASH.input, wait=5))
         await asyncio.sleep(0)
         bridge.resync()

@@ -475,6 +475,25 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
     Verb.SKILL_REPLACED: lambda p: f"Replaced the skill {_quoted(p.get('name'))}.",
     Verb.SKILL_UPDATED: lambda p: f"Changed a skill's {_worded_fields(p)}.",
     Verb.SKILL_DELETED: lambda p: f"Deleted the skill {_quoted(p.get('name'))}.",
+    # --- The team's agents ------------------------------------------------------
+    Verb.TEAM_AGENT_CREATED: lambda p: f"Added the agent {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_UPDATED: lambda p: (
+        f"Changed the agent {_quoted(p.get('name'))}'s {_worded_fields(p)}."
+    ),
+    Verb.TEAM_AGENT_DELETED: lambda p: f"Deleted the agent {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_WORKFLOW_SAVED: lambda p: f"Saved the agent workflow {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_WORKFLOW_DELETED: lambda p: (
+        f"Deleted the agent workflow {_quoted(p.get('name'))}."
+    ),
+    Verb.TEAM_AGENT_TRIGGER_SAVED: lambda p: f"Saved the agent trigger {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_TRIGGER_DELETED: lambda p: (
+        f"Deleted the agent trigger {_quoted(p.get('name'))}."
+    ),
+    Verb.TASK_AGENT_QUEUED: lambda p: f"Put the agent {_quoted(p.get('agent'))} on this card.",
+    Verb.TASK_AGENT_FINISHED: lambda p: (
+        f"The agent {_quoted(p.get('agent'))} "
+        + {"done": "finished.", "cancelled": "was cancelled."}.get(str(p.get("state")), "failed.")
+    ),
     # --- Docs ---------------------------------------------------------------
     Verb.DOC_CREATED: lambda p: f"Filed the doc {_quoted(p.get('title'))}.",
     Verb.DOC_APPENDED: lambda p: f"Added to the doc {_quoted(p.get('title'))}.",

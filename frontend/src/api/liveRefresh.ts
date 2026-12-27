@@ -20,6 +20,7 @@ function cardKeys(projectKey: string): QueryKey[] {
     queryKeys.allTaskHistory,
     queryKeys.todayPlans(projectKey),
     queryKeys.allAgentFeeds,
+    queryKeys.allAgentRuns,
   ]
 }
 
@@ -43,6 +44,7 @@ const KEYS: Record<string, (projectKey: string) => QueryKey[]> = {
   folder: () => [...affects.files],
   item: () => [...affects.files],
   skill: () => [...affects.skills],
+  team_agent: () => [...affects.teamAgents],
   vault_tree: () => [...affects.vault],
   vault_node: () => [...affects.vault],
 }

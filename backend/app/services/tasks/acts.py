@@ -19,8 +19,24 @@ from app.auth.principal import Principal
 from app.models.activity import Verb
 from app.models.task import Task, TaskChecklistItem
 from app.services import tasks
-from app.services.commands.tasks import ChecklistItemUpdate
+from app.services.commands.tasks import ChecklistItemUpdate, TaskStatusChange
 from app.services.tasks.recording import record_on_card
+
+
+async def change_status(
+    session: AsyncSession, principal: Principal, task: Task, body: TaskStatusChange
+) -> Task:
+    """Stall a card or set it going again, and say so on its history."""
+    updated, entry = await tasks.change_status(session, task, body)
+    status_change = tasks.field_change("status", "status", entry.meta["from"], entry.meta["to"])
+    await record_on_card(
+        session,
+        principal,
+        Verb.TASK_STATUS_CHANGED,
+        updated,
+        {**entry.meta, "changes": [status_change]},
+    )
+    return updated
 
 
 async def finish(
