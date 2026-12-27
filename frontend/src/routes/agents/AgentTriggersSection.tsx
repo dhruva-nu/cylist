@@ -17,7 +17,7 @@ import { DialogActions, Field, FieldPair, Modal, ModalBody } from '../../compone
 import { Button, EmptyState, ErrorNotice } from '../../components/ui'
 import { usePermissions } from '../usePermissions'
 import agentStyles from './Agents.module.css'
-import { Section } from './AgentsSection'
+import { AgentsFirst, Section } from './AgentsSection'
 import { Row } from './Row'
 import styles from './TeamAgents.module.css'
 
@@ -83,7 +83,13 @@ export function AgentTriggers({
     >
       <ErrorNotice error={triggers.error ?? remove.error ?? toggle.error} />
       {triggers.data?.length === 0 ? (
-        <EmptyState>No triggers yet. Agents start only when somebody puts them on.</EmptyState>
+        <EmptyState>
+          {agents.data?.length === 0 ? (
+            <AgentsFirst projectKey={projectKey} />
+          ) : (
+            'No triggers yet. Agents start only when somebody puts them on.'
+          )}
+        </EmptyState>
       ) : null}
       {triggers.data?.length ? (
         <div className={agentStyles.skills}>

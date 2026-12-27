@@ -11,7 +11,7 @@ import styles from './SessionsSection.module.css'
 type CardWithAgent = Task & { agent_session: AgentPresence }
 
 /** Not one that has finished: a card goes on showing that, but nobody is on it. */
-function hasAgentOn(task: Task): task is CardWithAgent {
+export function hasAgentOn(task: Task): task is CardWithAgent {
   return needsYou(task) || agentBusy(task)
 }
 

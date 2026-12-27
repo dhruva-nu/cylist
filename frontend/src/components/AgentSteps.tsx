@@ -5,6 +5,7 @@ import styles from './AgentSteps.module.css'
 import { Button } from './ui'
 
 const MOST = 10
+const APPROVE = 'Wait for approval'
 
 export function AgentSteps({
   agents,
@@ -47,10 +48,13 @@ export function AgentSteps({
                 checked={step.approve}
                 onChange={() => patch(index, { approve: !step.approve })}
               />
-              Approve before the next
+              {APPROVE}
             </label>
           ) : (
-            <span className={styles.approve} />
+            <span className={`${styles.approve} ${styles.none}`} aria-hidden="true">
+              <input type="checkbox" disabled />
+              {APPROVE}
+            </span>
           )}
           <Button
             small
@@ -69,7 +73,7 @@ export function AgentSteps({
           </Button>
         </div>
       ))}
-      <div>
+      <div className={styles.add}>
         <Button
           small
           disabled={!agents.length || steps.length >= MOST}

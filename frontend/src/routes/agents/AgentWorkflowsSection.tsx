@@ -16,7 +16,7 @@ import { DialogActions, Field, Modal, ModalBody } from '../../components/Modal'
 import { Button, EmptyState, ErrorNotice } from '../../components/ui'
 import { usePermissions } from '../usePermissions'
 import agentStyles from './Agents.module.css'
-import { Section } from './AgentsSection'
+import { AgentsFirst, Section } from './AgentsSection'
 import { Row } from './Row'
 
 export function AgentWorkflows({
@@ -56,9 +56,11 @@ export function AgentWorkflows({
       <ErrorNotice error={workflows.error ?? remove.error} />
       {workflows.data?.length === 0 ? (
         <EmptyState>
-          {agents.data?.length
-            ? 'No workflows yet. A card can also be given steps of its own.'
-            : 'Add the agents first, then put them in order here.'}
+          {agents.data?.length === 0 ? (
+            <AgentsFirst projectKey={projectKey} />
+          ) : (
+            'No workflows yet. A card can also be given steps of its own.'
+          )}
         </EmptyState>
       ) : null}
       {workflows.data?.length ? (

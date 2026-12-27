@@ -19,6 +19,7 @@ import {
 import { BASE_PATH } from './api/basePath'
 import { Shell } from './components/Shell'
 import { EmptyState } from './components/ui'
+import { isAgentPart, partSearch, type AgentPart } from './components/agentParts'
 
 const rootRoute = createRootRoute({ component: Shell })
 
@@ -119,10 +120,14 @@ const projectHooksRoute = createRoute({
 
 // A project's area, not the platform's: an agent's token is scoped per
 // project, so what it may do on one board is not what it may do on the next.
+// `?show=` is which part of the page is open — `workflows`, `skills` — and
+// anything else opens it on its first.
 const projectAgentsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/agents',
   component: lazyRouteComponent(() => import('./routes/agents/Agents'), 'Agents'),
+  validateSearch: (search: Record<string, unknown>): { show?: AgentPart } =>
+    isAgentPart(search.show) ? partSearch(search.show) : {},
 })
 
 const projectVaultRoute = createRoute({

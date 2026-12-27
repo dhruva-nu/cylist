@@ -92,7 +92,7 @@ describe('TeamAgentRuns', () => {
     await userEvent.selectOptions(await screen.findByLabelText('Agent to run'), 'steps')
     await userEvent.click(screen.getByRole('button', { name: '+ Add a step' }))
     await userEvent.click(screen.getByRole('button', { name: '+ Add a step' }))
-    await userEvent.click(screen.getByLabelText('Approve before the next'))
+    await userEvent.click(screen.getByLabelText('Wait for approval'))
     await userEvent.click(screen.getByRole('button', { name: 'Move step 2 up' }))
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
     expect(start).toHaveBeenCalledWith('ATL-1', {
