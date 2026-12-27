@@ -7,6 +7,7 @@ to the imports below.
 
 from app.models.activity import Activity, ActivityArchive, Channel
 from app.models.agent import Skill
+from app.models.agent_flow import AgentFlow, AgentFlowState, AgentTrigger, AgentWorkflow
 from app.models.agent_session import (
     AgentFeedEntry,
     AgentFeedKind,
@@ -60,6 +61,8 @@ __all__ = [
     "AgentAbility",
     "AgentFeedEntry",
     "AgentFeedKind",
+    "AgentFlow",
+    "AgentFlowState",
     "AgentPrompt",
     "AgentPromptKind",
     "AgentPromptStatus",
@@ -68,6 +71,8 @@ __all__ = [
     "AgentSession",
     "AgentSessionReason",
     "AgentSessionState",
+    "AgentTrigger",
+    "AgentWorkflow",
     "ApiToken",
     "Base",
     "Blob",

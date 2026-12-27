@@ -81,7 +81,7 @@ class Policy:
         outside, and anything unrecognised is asked on the board."""
         name = tool_name(call)
         if name.startswith("mcp__cylist__"):
-            return self._on_the_board(name.removeprefix("mcp__cylist__"))
+            return self._on_the_board(name.removeprefix("mcp__cylist__"), _arguments(call))
         if _remembered(call) in self.allowed:
             return "allow"
         kind = call.get("kind")
@@ -95,7 +95,10 @@ class Policy:
             return "deny"
         return "ask"
 
-    def _on_the_board(self, tool: str) -> Verdict:
+    def _on_the_board(self, tool: str, arguments: Json) -> Verdict:
+        # Saying which pull request is the card's, and changing nothing else on it.
+        if tool == "update_task" and {"task", "pr_refs"} == arguments.keys():
+            return "allow"
         if tool in CARD_MOVES:
             return "allow" if "move_cards" in self.abilities else "deny"
         return "allow" if tool in CARD_WRITES or tool.startswith(CARD_READS) else "ask"
@@ -115,8 +118,23 @@ def tool_name(call: Json) -> str:
 
     Never the title: that is prose, and may quote whatever the agent likes.
     """
-    given = call.get("name") or ((call.get("_meta") or {}).get("claudeCode") or {}).get("toolName")
+    meta, raw = call.get("_meta") or {}, call.get("rawInput")
+    # Codex names the server and the tool apart, and calls it "execute".
+    if meta.get("is_mcp_tool_call") and isinstance(raw, dict):
+        return f"mcp__{raw.get('server')}__{raw.get('tool')}"
+    given = call.get("name") or (meta.get("claudeCode") or {}).get("toolName")
     return str(given or "")
+
+
+def _arguments(call: Json) -> Json:
+    """What the tool was called with, out of whatever the harness wraps it in."""
+    raw = call.get("rawInput")
+    if not isinstance(raw, dict):
+        return {}
+    if (call.get("_meta") or {}).get("is_mcp_tool_call"):
+        inner = raw.get("arguments")
+        return dict(inner) if isinstance(inner, dict) else {}
+    return dict(raw)
 
 
 def _paths(call: Json) -> list[str]:
@@ -158,10 +176,11 @@ KIND_TOOLS = {
 
 def as_tool(call: Json) -> tuple[str, Json]:
     """A tool call as the name and input :mod:`.presence.narrate` words."""
-    raw = call.get("rawInput")
-    arguments = dict(raw) if isinstance(raw, dict) else {}
+    arguments = _arguments(call)
     named = tool_name(call)
-    if named:
+    # A harness's own word for running a command says less than the kind does.
+    ours = named.startswith("mcp__") or (call.get("_meta") or {}).get("claudeCode")
+    if named and (ours or call.get("kind") not in KIND_TOOLS):
         return named, arguments
     title = str(call.get("title") or "")
     tool = KIND_TOOLS.get(str(call.get("kind")), title or "a tool")
@@ -261,7 +280,13 @@ def _result(call: Json) -> str:
 # --- The prompt --------------------------------------------------------------------
 
 
-def briefing(claimed: Json, task: Json, skill_paths: Sequence[Path], branch: str) -> str:
+def briefing(
+    claimed: Json,
+    task: Json,
+    skill_paths: Sequence[Path],
+    branch: str,
+    on_commands: str | None = None,
+) -> str:
     """Who to be, the card, what came before, and how to end.
 
     All of it in the first prompt. A system prompt is optional in ACP, and an
@@ -282,6 +307,8 @@ def briefing(claimed: Json, task: Json, skill_paths: Sequence[Path], branch: str
                 f"## {prior['agent_name']}\n\n{prior['handover']}" for prior in claimed["handovers"]
             )
         )
+    if claimed["run"].get("note"):
+        parts.append(f"# What the person who sent it on says\n\n{claimed['run']['note']}")
     if skill_paths:
         parts.append(
             "# Skills\n\nRead the ones that apply before you start:\n\n"
@@ -294,13 +321,16 @@ def briefing(claimed: Json, task: Json, skill_paths: Sequence[Path], branch: str
         "You may edit files here. Commit what you want the next agent to have."
         if "edit_files" in abilities
         else "You may not edit files.",
-        "You may run commands. Somebody approves them on the board."
+        "You may run commands. Somebody approves them on the board. If you raise a pull "
+        "request, put it on the card with `update_task`, passing only `task` and `pr_refs`."
         if "run_commands" in abilities
         else "You may not run commands.",
         "You may move the card."
         if "move_cards" in abilities
         else "Do not move the card or change its status.",
     ]
+    if on_commands and "run_commands" in abilities:
+        rules.append(on_commands)
     parts.append("# How you work here\n\n" + "\n".join(f"- {rule}" for rule in rules))
     wanted = f" It has to include: {agent['handover']}" if agent.get("handover") else ""
     parts.append(
@@ -362,7 +392,7 @@ async def play(
         )
         await connection.initialize(_version())
         session = await connection.new_session(
-            tree.path, [board_server()], harness.session_meta(policy.abilities)
+            tree.path, [board_server(ctx)], harness.session_meta(policy.abilities)
         )
         session_id = str(session["sessionId"])
         if agent.get("model"):
@@ -371,7 +401,9 @@ async def play(
         await _ask_first(connection, session_id, session, harness)
         bridge.turn(ended=False)
         turn = asyncio.ensure_future(
-            connection.prompt(session_id, briefing(claimed, task, skill_paths, tree.branch))
+            connection.prompt(
+                session_id, briefing(claimed, task, skill_paths, tree.branch, harness.on_commands)
+            )
         )
         try:
             stopped = await _until_over(ctx, connection, session_id, str(run["id"]), turn)
@@ -410,7 +442,11 @@ async def _until_over(
             output.warn("  Cancelled from the board.")
             await connection.cancel(session_id)
             await asyncio.wait({turn}, timeout=CANCEL_WAIT)
-            return "cancelled"
+            return CALLED_OFF
+
+
+CALLED_OFF = "called off"
+"""Stopped because somebody cancelled it, which no harness says of itself."""
 
 
 def outcome(stopped: str, last_words: str, tree: worktrees.Worktree) -> Outcome:
@@ -425,7 +461,9 @@ def outcome(stopped: str, last_words: str, tree: worktrees.Worktree) -> Outcome:
         "refusal": "The model declined to go on.",
         "max_tokens": "The agent ran out of tokens.",
         "max_turn_requests": "The agent reached its limit of steps.",
-        "cancelled": "The run was cancelled.",
+        CALLED_OFF: "The run was cancelled.",
+        # Codex ends its turn when it is told no, rather than carry on without.
+        "cancelled": "The agent stopped because something it asked to do was refused.",
     }.get(stopped, f"The agent stopped: {stopped}.")
     return Outcome("failed", handover or None, why)
 
@@ -503,16 +541,21 @@ def environment() -> dict[str, str]:
     return {**os.environ, "CYLIST_TASK": "", "CYLIST_PRESENCE": "off"}
 
 
-def board_server() -> Json:
-    """The Cylist MCP server, as ``session/new`` takes one.
+def board_server(ctx: Context) -> Json:
+    """The Cylist MCP server, as ``session/new`` takes one, for this same Cylist.
 
     It reads the token from the same private file this command does, so the
-    token is only passed on if that is how it was given here.
+    token is only passed on if it was given some other way. The address is,
+    when one was named: the file's may be a different server altogether.
     """
     command = shutil.which("cylist-mcp")
     if command is None:
         raise CylistError("The Cylist MCP server is not installed. Run 'cylist setup' first.")
-    given = {name: os.environ.get(name) for name in ("CYLIST_URL", "CYLIST_TOKEN")}
+    config = ctx.config
+    given = {
+        "CYLIST_URL": config.url if len(config.urls) == 1 else None,
+        "CYLIST_TOKEN": config.token if config.token_source == "CYLIST_TOKEN" else None,  # noqa: S105
+    }
     return {
         "name": "cylist",
         "command": command,
@@ -542,7 +585,7 @@ async def serve(
     once: bool,
 ) -> None:
     """Claim runs one at a time until stopped, or until the queue is empty."""
-    board_server()  # refuse now rather than after claiming somebody's run
+    board_server(ctx)  # refuse now rather than after claiming somebody's run
     offer = {"harnesses": [harness.name for harness in harnesses], "anyone": anyone}
     by_name = {harness.name: harness for harness in harnesses}
     while True:

@@ -37,6 +37,8 @@ import styles from './Agents.module.css'
 import { Connect } from './ConnectSection'
 import { Sessions } from './SessionsSection'
 import { Skills } from './SkillsSection'
+import { AgentTriggers } from './AgentTriggersSection'
+import { AgentWorkflows } from './AgentWorkflowsSection'
 import { TeamAgents } from './TeamAgentsSection'
 
 export function Agents() {
@@ -55,6 +57,8 @@ export function Agents() {
       </PageHead>
       <Sessions projectKey={projectKey} />
       <TeamAgents projectKey={projectKey} announce={announce} />
+      <AgentWorkflows projectKey={projectKey} announce={announce} />
+      <AgentTriggers projectKey={projectKey} announce={announce} />
       <Connect announce={announce} />
       <Skills projectKey={projectKey} announce={announce} />
     </>

@@ -16,7 +16,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, String, Text
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, Text
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -110,6 +110,7 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_agent_run_agent_id", "agent_id"),
         Index("ix_agent_run_requested_by", "requested_by"),
         Index("ix_agent_run_claimed_by", "claimed_by"),
+        Index("ix_agent_run_flow_id", "flow_id"),
     )
 
     task_id: Mapped[UUID] = mapped_column(
@@ -147,6 +148,14 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     harness: Mapped[str | None] = mapped_column(String(HARNESS_MAX_LENGTH))
     """What it was actually run in."""
+
+    flow_id: Mapped[UUID | None] = mapped_column(
+        postgresql.UUID(as_uuid=True), ForeignKey("agent_flow.id", ondelete="SET NULL")
+    )
+    """The workflow this is a step of. Null for an agent put on a card alone."""
+    step: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    """What the person who sent it on, or back, had to say to the agent."""
 
     handover: Mapped[str | None] = mapped_column(Text)
     error: Mapped[str | None] = mapped_column(Text)

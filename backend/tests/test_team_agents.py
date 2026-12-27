@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.clock import now
 from app.models import AgentRun, Person
-from app.services import team_agents
+from app.services import agent_progress
 from tests.conftest import open_account, put_members
 
 UX = {
@@ -171,7 +171,9 @@ class TestRuns:
         await _queue(signed_in, card, agent)
         await _claim(signed_in)
         await session.execute(
-            update(AgentRun).values(beat_at=now() - team_agents.SILENT_AFTER - timedelta(seconds=1))
+            update(AgentRun).values(
+                beat_at=now() - agent_progress.SILENT_AFTER - timedelta(seconds=1)
+            )
         )
         await session.commit()
 

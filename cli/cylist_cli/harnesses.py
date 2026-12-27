@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import shlex
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,13 +31,22 @@ class Harness:
     """``_meta`` for ``session/new``, given the agent's abilities. For what ACP
     has no word of its own for: keeping a tool from the agent altogether."""
 
+    program: str | None = None
+    """What has to be installed besides, when the command alone would not say:
+    ``npx`` is there whether or not anybody uses the harness it would fetch."""
+
+    on_commands: str | None = None
+    """How an agent that may run commands gets one approved, where the harness
+    leaves it to the model to ask."""
+
     def command(self) -> tuple[str, ...]:
         """Its command, or the one ``CYLIST_ACP_<NAME>`` gives instead."""
         override = os.environ.get(f"CYLIST_ACP_{self.name.upper()}")
         return tuple(shlex.split(override)) if override else self.argv
 
     def installed(self) -> bool:
-        return shutil.which(self.command()[0]) is not None
+        needed = [self.command()[0], *([self.program] if self.program else [])]
+        return all(shutil.which(each) is not None for each in needed)
 
 
 def _claude_meta(abilities: frozenset[str]) -> dict[str, Any]:
@@ -77,12 +86,37 @@ HARNESSES: dict[str, Harness] = {
         asking_mode="default",
         session_meta=_claude_meta,
     ),
+    "codex": Harness(
+        name="codex",
+        argv=("npx", "-y", "@agentclientprotocol/codex-acp@2.18.0"),
+        # Its own sandbox as well: a command that would write, or use the
+        # network, does not run until it has been asked about.
+        asking_mode="read-only",
+        # It has no way to take a tool away. The mode and the policy are both.
+        session_meta=lambda abilities: None,
+        program="codex",
+        on_commands=(
+            "Your shell is read-only. For a command that writes anything, git included, or "
+            "needs the network, ask for it to run with escalated permissions the first time, "
+            "with a justification. That is what puts it to somebody on the board. Do not try "
+            "it inside the sandbox first, and do not report it blocked without having asked."
+        ),
+    ),
 }
 
 
-def available() -> list[Harness]:
-    """The ones this machine can start."""
-    found = [harness for harness in HARNESSES.values() if harness.installed()]
+def available(wanted: Sequence[str] = ()) -> list[Harness]:
+    """The ones this machine can start, the one for an agent that takes any first.
+
+    ``wanted`` is only those, in that order.
+    """
+    for name in wanted:
+        if name not in HARNESSES:
+            raise CylistError(f"No harness called {name!r}. There is {', '.join(HARNESSES)}.")
+        if not HARNESSES[name].installed():
+            raise CylistError(f"The {name} harness is not installed on this machine.")
+    chosen = [HARNESSES[name] for name in dict.fromkeys(wanted)] or HARNESSES.values()
+    found = [harness for harness in chosen if harness.installed()]
     if not found:
         raise CylistError(
             "No harness to run agents in. The Claude one needs Node.js 22 or later, for npx."

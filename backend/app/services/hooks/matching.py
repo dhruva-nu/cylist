@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.clock import now
 from app.db import Database, publish_into
 from app.models.activity import Activity, EntityType, Verb
+from app.models.agent_flow import AgentTrigger
 from app.models.hook import Hook, HookDelivery
 from app.models.person import Person
 from app.models.task import Task, card_loads
 from app.realtime.events import HooksQueued
+from app.services import agent_flows
 from app.services.activity import Recorded
 from app.services.hooks.catalogue import EVENTS
 from app.services.hooks.payload import Card, event_body
@@ -70,10 +72,34 @@ async def match_pending(database: Database) -> int:
             )
         )
         hooks_by_project: dict[UUID | None, list[Hook]] = {}
+        triggers = await _triggers_of(session, entries)
         for entry in entries:
             await queue_for(session, entry, hooks_by_project)
+            if entry.project_id in triggers and entry.verb in ARRIVALS:
+                card = await _card_of(session, entry)
+                await agent_flows.fire(session, entry, triggers[entry.project_id], card.task)
             entry.hooks_pending = False
     return len(entries)
+
+
+ARRIVALS = frozenset({Verb.TASK_CREATED, Verb.TASK_MOVED, Verb.TASK_UPDATED})
+"""The changes that can put a card where an agent trigger is watching."""
+
+
+async def _triggers_of(
+    session: AsyncSession, entries: list[Activity]
+) -> dict[UUID | None, list[AgentTrigger]]:
+    """The agent triggers that are on, for the projects these changes are in."""
+    found: dict[UUID | None, list[AgentTrigger]] = {}
+    projects = {entry.project_id for entry in entries if entry.verb in ARRIVALS}
+    if projects:
+        for trigger in await session.scalars(
+            select(AgentTrigger)
+            .where(AgentTrigger.project_id.in_(projects), AgentTrigger.enabled.is_(True))
+            .order_by(AgentTrigger.created_at, AgentTrigger.id)
+        ):
+            found.setdefault(trigger.project_id, []).append(trigger)
+    return found
 
 
 async def queue_for(

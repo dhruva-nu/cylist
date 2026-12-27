@@ -28,3 +28,41 @@
   color: var(--ink-2);
   font-size: var(--text-md);
 }
+
+/* The workflow the card is in: above the runs, which are what it has done. */
+.flow {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.steps li + li::before {
+  margin-right: 4px;
+  color: var(--ink-3);
+  content: '→';
+}
+
+.steps li[aria-current] {
+  font-weight: var(--weight-semibold);
+}
+
+.ahead {
+  color: var(--ink-3);
+}
+
+.decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

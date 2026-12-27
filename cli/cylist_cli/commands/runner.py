@@ -37,6 +37,16 @@ def register(subparsers: Any) -> None:
         ),
     )
     runner.add_argument(
+        "--harness",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help=(
+            "Run agents only in this: claude or codex. Repeat it for more; the first plays "
+            "the agents that take any. Default: every one installed, claude first."
+        ),
+    )
+    runner.add_argument(
         "--once", action="store_true", help="Stop when nothing is waiting, rather than wait."
     )
     runner.set_defaults(handler=_run)
@@ -48,7 +58,7 @@ def _run(args: argparse.Namespace, ctx: Context) -> None:
 
     project = str(args.project).strip().upper()
     repo = worktrees.repository(args.repo or Path.cwd())
-    found = harnesses.available()
+    found = harnesses.available(args.harness)
     output.warn(
         f"Running {project}'s agents in {repo}, with {', '.join(h.name for h in found)}. "
         + ("Taking anybody's runs." if args.anyone else "Taking only your own runs.")

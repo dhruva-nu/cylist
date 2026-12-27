@@ -5,13 +5,13 @@ import { useState } from 'react'
 import { api, type TeamAgent } from '../../api/client'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { affects, invalidates, queryKeys } from '../../api/queries'
-import { Button, EmptyState, ErrorNotice, cardStyles } from '../../components/ui'
+import { Button, EmptyState, ErrorNotice } from '../../components/ui'
 import { usePermissions } from '../usePermissions'
 import { abilitiesLine } from './abilities'
 import agentStyles from './Agents.module.css'
 import { Section } from './AgentsSection'
+import { Row } from './Row'
 import { TeamAgentDialog } from './TeamAgentDialog'
-import styles from './TeamAgents.module.css'
 
 export function TeamAgents({
   projectKey,
@@ -59,9 +59,14 @@ export function TeamAgents({
       {agents.data?.length ? (
         <div className={agentStyles.skills}>
           {agents.data.map((agent) => (
-            <AgentRow
+            <Row
               key={agent.id}
-              agent={agent}
+              name={agent.name}
+              text={agent.instructions}
+              meta={
+                abilitiesLine(agent.abilities) +
+                (agent.handover ? ` · hands over ${agent.handover}` : '')
+              }
               editable={may('agents')}
               busy={remove.isPending}
               onEdit={() => setEditing(agent)}
@@ -79,55 +84,5 @@ export function TeamAgents({
         />
       ) : null}
     </Section>
-  )
-}
-
-function AgentRow({
-  agent,
-  editable,
-  busy,
-  onEdit,
-  onDelete,
-}: {
-  agent: TeamAgent
-  editable: boolean
-  busy: boolean
-  onEdit: () => void
-  onDelete: () => void
-}) {
-  const [confirming, setConfirming] = useState(false)
-
-  return (
-    <div className={`${cardStyles.card} ${agentStyles.skill}`}>
-      <div className={agentStyles.skillText}>
-        <span className={styles.name}>{agent.name}</span>
-        <span className={styles.excerpt}>{agent.instructions}</span>
-        <span className={agentStyles.skillMeta}>
-          {abilitiesLine(agent.abilities)}
-          {agent.handover ? ` · hands over ${agent.handover}` : null}
-        </span>
-      </div>
-      {editable && confirming ? (
-        <div className={agentStyles.confirm}>
-          <span>Delete it?</span>
-          <Button small danger disabled={busy} onClick={onDelete}>
-            Delete
-          </Button>
-          <Button small onClick={() => setConfirming(false)}>
-            Keep
-          </Button>
-        </div>
-      ) : null}
-      {editable && !confirming ? (
-        <div className={agentStyles.confirm}>
-          <Button small onClick={onEdit}>
-            Edit
-          </Button>
-          <Button small onClick={() => setConfirming(true)}>
-            Delete
-          </Button>
-        </div>
-      ) : null}
-    </div>
   )
 }

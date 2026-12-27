@@ -8,10 +8,9 @@ feed and permissions go over the agent socket every other session uses.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import or_, select, update
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
@@ -24,12 +23,12 @@ from app.core.errors import (
     UnprocessableRequestError,
 )
 from app.db import flush_or_refuse
-from app.models.activity import EntityType, Verb
 from app.models.agent import Skill
+from app.models.agent_flow import AgentTrigger, AgentWorkflow
 from app.models.project import Project
 from app.models.task import Task
 from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, TeamAgent
-from app.services import activity
+from app.services import agent_progress
 from app.services.commands.team_agents import (
     AgentRunClaim,
     AgentRunFinish,
@@ -37,10 +36,6 @@ from app.services.commands.team_agents import (
     TeamAgentUpdate,
 )
 from app.services.paging import PageRequest, Window, keyset
-
-SILENT_AFTER = timedelta(minutes=5)
-"""How long a runner may say nothing before its run counts as lost. It reports
-every few seconds, so this is a machine asleep or a process gone, not a slow turn."""
 
 PRIOR_HANDOVERS = 10
 """How many earlier handovers a run is given. They all go into one prompt."""
@@ -92,14 +87,39 @@ async def change(session: AsyncSession, agent: TeamAgent, data: TeamAgentUpdate)
     return sorted(fields)
 
 
-async def delete(session: AsyncSession, agent: TeamAgent) -> None:
+async def delete(session: AsyncSession, principal: Principal, agent: TeamAgent) -> None:
     """Remove an agent. A run of it still waiting is cancelled: there is nobody
-    left for it to be."""
-    await session.execute(
-        update(AgentRun)
+    left for it to be.
+
+    Raises:
+        ConflictError: if a workflow or a trigger still names it. Taking a step
+            out of somebody's workflow is theirs to do.
+    """
+    used_by = [
+        *await session.scalars(
+            select(AgentWorkflow.name).where(
+                AgentWorkflow.project_id == agent.project_id,
+                AgentWorkflow.steps.contains([{"agent_id": str(agent.id)}]),
+            )
+        ),
+        *await session.scalars(select(AgentTrigger.name).where(AgentTrigger.agent_id == agent.id)),
+    ]
+    if used_by:
+        raise ConflictError(
+            f"{agent.name} is used by {', '.join(used_by)}. Take it out of there first.",
+            details={"used_by": used_by},
+            reason=Reason.AGENT_IN_USE,
+        )
+    waiting = await session.scalars(
+        select(AgentRun)
         .where(AgentRun.agent_id == agent.id, AgentRun.state == AgentRunState.QUEUED)
-        .values(state=AgentRunState.CANCELLED, finished_at=now())
+        .order_by(AgentRun.task_id)
     )
+    for run in waiting.all():
+        await agent_progress.lock_card(session, run.task_id)
+        await _lock(session, run)
+        if run.state is AgentRunState.QUEUED:
+            await _end_cancelled(session, principal, run)
     await session.delete(agent)
     await session.flush()
 
@@ -163,23 +183,13 @@ async def queue(
             details={"agent_id": str(agent_id)},
             reason=Reason.NOT_ON_PROJECT,
         )
-    await _fail_silent(session, task.project_id)
-    run = AgentRun(
-        task_id=task.id,
-        agent_id=agent.id,
-        agent_name=agent.name,
-        state=AgentRunState.QUEUED,
-        requested_by=principal.person_id,
+    await agent_progress.fail_silent(session, principal, task.project_id)
+    await agent_progress.lock_card(session, task.id)
+    if await agent_progress.is_busy(session, task.id):
+        raise agent_progress.busy(task)
+    run = await agent_progress.put_on(
+        session, principal, task, agent, requested_by=principal.person_id
     )
-    refusal = ConflictError(
-        f"{task.reference} already has an agent queued or running. "
-        "Wait for it to finish, or cancel it.",
-        details={"task": task.reference},
-        reason=Reason.AGENT_RUN_OPEN,
-    )
-    session.add(run)
-    await flush_or_refuse(session, refusal)
-    await _record(session, principal, Verb.TASK_AGENT_QUEUED, task, run)
     await session.flush()
     await session.refresh(run)
     return run
@@ -194,7 +204,7 @@ async def claim(
     """
     if principal.person_id is None:
         raise ForbiddenError("Only a person's runner can take an agent run.")
-    await _fail_silent(session, project.id)
+    await agent_progress.fail_silent(session, principal, project.id)
     waiting = (
         select(AgentRun)
         .join(Task, Task.id == AgentRun.task_id)
@@ -256,6 +266,7 @@ async def finish(
     """How it went. A run cancelled meanwhile stays cancelled, but keeps what
     the agent handed over before it stopped."""
     _require_claimant(principal, run)
+    await agent_progress.lock_card(session, run.task_id)
     await _lock(session, run)
     if run.state is AgentRunState.CANCELLED:
         run.handover = data.handover
@@ -264,7 +275,8 @@ async def finish(
         run.handover = data.handover
         run.error = data.error
         run.finished_at = now()
-        await _record(session, principal, Verb.TASK_AGENT_FINISHED, run.task, run)
+        await session.flush()
+        await agent_progress.run_ended(session, principal, run)
     else:
         raise ConflictError(f"This run is already {run.state.value}.")
     await session.flush()
@@ -273,16 +285,22 @@ async def finish(
 
 
 async def cancel(session: AsyncSession, principal: Principal, run: AgentRun) -> AgentRun:
-    """Stop a run. Its runner hears of it at the next beat."""
+    """Stop a run, and the workflow it is a step of. Its runner hears of it at
+    the next beat."""
+    await agent_progress.lock_card(session, run.task_id)
     await _lock(session, run)
     if run.state not in OPEN_STATES:
         raise ConflictError(f"This run is already {run.state.value}.")
-    run.state = AgentRunState.CANCELLED
-    run.finished_at = now()
-    await _record(session, principal, Verb.TASK_AGENT_FINISHED, run.task, run)
-    await session.flush()
+    await _end_cancelled(session, principal, run)
     await session.refresh(run)
     return run
+
+
+async def _end_cancelled(session: AsyncSession, principal: Principal, run: AgentRun) -> None:
+    run.state = AgentRunState.CANCELLED
+    run.finished_at = now()
+    await session.flush()
+    await agent_progress.run_ended(session, principal, run)
 
 
 async def _lock(session: AsyncSession, run: AgentRun) -> None:
@@ -290,43 +308,6 @@ async def _lock(session: AsyncSession, run: AgentRun) -> None:
     await session.refresh(run, with_for_update={"of": AgentRun})
 
 
-async def _fail_silent(session: AsyncSession, project_id: UUID) -> None:
-    """Fail the project's runs whose runner has gone, so their cards are free."""
-    await session.execute(
-        update(AgentRun)
-        .where(
-            AgentRun.state == AgentRunState.RUNNING,
-            AgentRun.beat_at < now() - SILENT_AFTER,
-            AgentRun.task_id.in_(select(Task.id).where(Task.project_id == project_id)),
-        )
-        .values(
-            state=AgentRunState.FAILED,
-            error="The runner stopped responding.",
-            finished_at=now(),
-        )
-        .execution_options(synchronize_session=False)
-    )
-
-
 def _require_claimant(principal: Principal, run: AgentRun) -> None:
     if principal.person_id is None or run.claimed_by != principal.person_id:
         raise ForbiddenError("Only the person whose runner has this run can report on it.")
-
-
-async def _record(
-    session: AsyncSession, principal: Principal, verb: Verb, task: Task, run: AgentRun
-) -> None:
-    await activity.record(
-        session,
-        principal,
-        verb,
-        entity_type=EntityType.TASK,
-        entity_id=task.id,
-        project_id=task.project_id,
-        payload={
-            "reference": task.reference,
-            "agent": run.agent_name,
-            "state": run.state.value,
-            "run_id": str(run.id),
-        },
-    )

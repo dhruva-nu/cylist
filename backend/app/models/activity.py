@@ -164,7 +164,11 @@ class Verb(StrEnum):
 
     TEAM_AGENT_CREATED = "team_agent.created"
     TEAM_AGENT_DELETED = "team_agent.deleted"
+    TEAM_AGENT_TRIGGER_DELETED = "team_agent.trigger_deleted"
+    TEAM_AGENT_TRIGGER_SAVED = "team_agent.trigger_saved"
     TEAM_AGENT_UPDATED = "team_agent.updated"
+    TEAM_AGENT_WORKFLOW_DELETED = "team_agent.workflow_deleted"
+    TEAM_AGENT_WORKFLOW_SAVED = "team_agent.workflow_saved"
 
     TEMPLATE_CREATED = "template.created"
     TEMPLATE_DELETED = "template.deleted"

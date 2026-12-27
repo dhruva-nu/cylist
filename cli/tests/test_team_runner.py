@@ -118,7 +118,7 @@ def play(
         return socket
 
     monkeypatch.setenv("CYLIST_ACP_CLAUDE", shlex.join([sys.executable, str(FAKE)]))
-    monkeypatch.setattr(team_runner, "board_server", lambda: {"name": "cylist"})
+    monkeypatch.setattr(team_runner, "board_server", lambda ctx: {"name": "cylist"})
     return asyncio.run(everything())
 
 
@@ -197,11 +197,55 @@ def test_a_harness_that_dies_fails_the_run_with_its_own_words(
     assert "out of credit" in server.finished["error"]
 
 
+def test_a_harness_that_stops_when_refused_says_so(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Codex's way: it asks to read a card, as "execute", and gives up at a no."""
+    server = Server(abilities=[], instructions="PLEASE STOP AT NO")
+    play(server, repo, monkeypatch)
+    assert server.finished is not None
+    assert server.finished["state"] == "failed"
+    assert "refused" in server.finished["error"]
+
+
+def test_the_agents_own_tools_reach_the_server_that_was_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setenv("CYLIST_TOKEN", "cyl_x")
+    ctx = Context(config=config.load("https://dev.example.com"))
+    given = {each["name"]: each["value"] for each in team_runner.board_server(ctx)["env"]}
+    assert given == {"CYLIST_URL": "https://dev.example.com", "CYLIST_TOKEN": "cyl_x"}
+
+
+def test_the_briefing_carries_what_a_person_said() -> None:
+    claimed = Server(abilities=[]).claimed
+    assert claimed is not None
+    claimed["run"]["note"] = "Leave out the export."
+    text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1")
+    assert "Leave out the export." in text
+
+
+def test_only_an_agent_that_may_run_commands_is_told_how_to_ask() -> None:
+    how = harnesses.HARNESSES["codex"].on_commands
+    assert how is not None
+    for abilities, told in ((["run_commands"], True), ([], False)):
+        claimed = Server(abilities=abilities).claimed
+        assert claimed is not None
+        text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1", how)
+        assert (how in text) is told
+
+
 # --- What it may do ------------------------------------------------------------
 
 
 def named(tool: str, **raw: Any) -> dict[str, Any]:
     return {"kind": "other", "_meta": {"claudeCode": {"toolName": tool}}, "rawInput": raw}
+
+
+def codex(server: str, tool: str, **arguments: Any) -> dict[str, Any]:
+    raw = {"server": server, "tool": tool, "arguments": arguments}
+    return {"kind": "execute", "_meta": {"is_mcp_tool_call": True}, "rawInput": raw}
 
 
 @pytest.mark.parametrize(
@@ -221,6 +265,11 @@ def named(tool: str, **raw: Any) -> dict[str, Any]:
         (["move_cards"], named("mcp__cylist__move_task"), "allow"),
         ([], named("mcp__cylist__create_task"), "ask"),
         ([], named("mcp__mail__send"), "ask"),
+        ([], codex("cylist", "get_task"), "allow"),
+        (["run_commands"], codex("cylist", "move_task"), "deny"),
+        ([], codex("cylist", "update_task", task="ATL-1", pr_refs=[]), "allow"),
+        ([], codex("cylist", "update_task", task="ATL-1", pr_refs=[], title="x"), "ask"),
+        ([], named("mcp__cylist__update_task", task="ATL-1", title="x"), "ask"),
         ([], {"kind": "other", "title": "mcp__cylist__get_task"}, "ask"),
         ([], {}, "ask"),
     ],
@@ -245,6 +294,20 @@ def test_claude_is_not_given_the_tools_an_agent_may_not_use() -> None:
     assert "Bash" in options["disallowedTools"]
     assert "Edit" not in options["disallowedTools"]
     assert options["settingSources"] == ["project"]
+
+
+def test_only_installed_harnesses_are_offered_in_the_order_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    here = {"npx", "codex"}
+    monkeypatch.setattr("shutil.which", lambda name: name if name in here else None)
+    assert [h.name for h in harnesses.available()] == ["claude", "codex"]
+    assert [h.name for h in harnesses.available(["codex"])] == ["codex"]
+    here.remove("codex")
+    assert [h.name for h in harnesses.available()] == ["claude"]
+    for wanted in ("codex", "nobody"):
+        with pytest.raises(CylistError):
+            harnesses.available([wanted])
 
 
 def test_outside_a_repository_it_says_what_it_needs(tmp_path: Path) -> None:

@@ -7,8 +7,15 @@ from uuid import UUID
 
 from pydantic import Field
 
+from app.models.agent_flow import AgentFlowState
 from app.models.team_agent import AgentAbility, AgentRunState
 from app.schemas.common import Page, Schema
+from app.services.commands.team_agents import (
+    AgentFlowResume as AgentFlowResume,
+)
+from app.services.commands.team_agents import (
+    AgentFlowStart as AgentFlowStart,
+)
 from app.services.commands.team_agents import (
     AgentRunClaim as AgentRunClaim,
 )
@@ -19,10 +26,25 @@ from app.services.commands.team_agents import (
     AgentRunFinish as AgentRunFinish,
 )
 from app.services.commands.team_agents import (
+    AgentTriggerCreate as AgentTriggerCreate,
+)
+from app.services.commands.team_agents import (
+    AgentTriggerUpdate as AgentTriggerUpdate,
+)
+from app.services.commands.team_agents import (
+    AgentWorkflowCreate as AgentWorkflowCreate,
+)
+from app.services.commands.team_agents import (
+    AgentWorkflowUpdate as AgentWorkflowUpdate,
+)
+from app.services.commands.team_agents import (
     TeamAgentCreate as TeamAgentCreate,
 )
 from app.services.commands.team_agents import (
     TeamAgentUpdate as TeamAgentUpdate,
+)
+from app.services.commands.team_agents import (
+    WorkflowStep as WorkflowStep,
 )
 
 
@@ -53,6 +75,9 @@ class AgentRunRead(Schema):
     state: AgentRunState
     requested_by: UUID | None
     requested_by_name: str | None
+    flow_id: UUID | None = Field(description="The workflow it is a step of, if it is one.")
+    step: int | None = Field(description="Which step, counting from nought.")
+    note: str | None = Field(description="What the person who sent it on had to say.")
     harness: str | None = Field(description="What it was run in. Null until it is claimed.")
     handover: str | None = Field(description="What the agent left for whoever is next.")
     error: str | None
@@ -82,3 +107,59 @@ class ClaimedRun(Schema):
 
 class AgentRunOffer(Schema):
     claimed: ClaimedRun | None = Field(description="Null when nothing is waiting.")
+
+
+class WorkflowStepRead(Schema):
+    agent_id: UUID
+    agent_name: str
+    approve: bool
+
+
+class AgentWorkflowRead(Schema):
+    id: UUID
+    project_id: UUID
+    name: str
+    steps: list[WorkflowStepRead]
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentWorkflowPage(Page[AgentWorkflowRead]):
+    """A page of a project's agent workflows, by name."""
+
+
+class AgentTriggerRead(Schema):
+    id: UUID
+    project_id: UUID
+    name: str
+    enabled: bool
+    to_column_id: UUID
+    needs_pr: bool
+    template_id: UUID | None
+    agent_id: UUID | None
+    workflow_id: UUID | None
+    run_as: UUID | None = Field(description="Whose runner takes what it starts: its last editor.")
+    run_as_name: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentTriggerPage(Page[AgentTriggerRead]):
+    """A page of a project's agent triggers, by name."""
+
+
+class AgentFlowRead(Schema):
+    id: UUID
+    task_id: UUID
+    name: str
+    steps: list[WorkflowStepRead]
+    position: int = Field(description="The step it is on or stopped at, counting from nought.")
+    state: AgentFlowState
+    requested_by: UUID | None
+    triggered: bool = Field(description="Whether a trigger started it, rather than a person.")
+    created_at: datetime
+    updated_at: datetime
+
+
+class AgentFlowPage(Page[AgentFlowRead]):
+    """A page of a card's workflows, newest first."""

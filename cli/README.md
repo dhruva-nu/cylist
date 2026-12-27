@@ -475,15 +475,31 @@ cylist runner ATL --base origin/main
 it is off unless you ask for it.
 
 The harness is started through the [Agent Client
-Protocol](https://agentclientprotocol.com). Claude is the only one so far, and
-needs Node.js 22 or later; `CYLIST_ACP_CLAUDE` replaces the command that starts
-it. Another is an entry in `cylist_cli/harnesses.py`.
+Protocol](https://agentclientprotocol.com), and needs Node.js 22 or later.
+There are two, Claude and Codex. An agent can say which it needs; one that
+takes any gets Claude, or the first you name:
+
+```sh
+cylist runner ATL --harness codex
+```
+
+`CYLIST_ACP_CLAUDE` and `CYLIST_ACP_CODEX` replace the command that starts each.
+Another harness is an entry in `cylist_cli/harnesses.py`.
+
+Several agents can work on a card in order, as a **workflow**. The next one is
+queued as soon as the last is done, or once somebody approves it on the card, so
+an open runner carries a card from one end to the other. A **trigger** starts an
+agent or a workflow when a card reaches a column. Its runs belong to whoever
+saved it last.
 
 Each card gets a git worktree and a branch, `agent/atl-41`, that every agent on
 it shares. What an agent may do is decided by the runner: a tool it was not
 given is taken away, edits inside the worktree go ahead, and commands and
 anything else are approved on the card. Claude does not ask about commands it
-knows only read. This is not a sandbox: an approved command can do whatever you can.
+knows only read. Codex runs commands in its own read-only sandbox and asks before
+leaving it, and ends its turn if the answer is no. MCP servers in your own Codex
+configuration are there for the agent too. None of this is a full sandbox: an
+approved command can do whatever you can.
 
 ## Setting a repository up to use a board
 

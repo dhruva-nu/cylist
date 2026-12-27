@@ -481,6 +481,14 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
         f"Changed the agent {_quoted(p.get('name'))}'s {_worded_fields(p)}."
     ),
     Verb.TEAM_AGENT_DELETED: lambda p: f"Deleted the agent {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_WORKFLOW_SAVED: lambda p: f"Saved the agent workflow {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_WORKFLOW_DELETED: lambda p: (
+        f"Deleted the agent workflow {_quoted(p.get('name'))}."
+    ),
+    Verb.TEAM_AGENT_TRIGGER_SAVED: lambda p: f"Saved the agent trigger {_quoted(p.get('name'))}.",
+    Verb.TEAM_AGENT_TRIGGER_DELETED: lambda p: (
+        f"Deleted the agent trigger {_quoted(p.get('name'))}."
+    ),
     Verb.TASK_AGENT_QUEUED: lambda p: f"Put the agent {_quoted(p.get('agent'))} on this card.",
     Verb.TASK_AGENT_FINISHED: lambda p: (
         f"The agent {_quoted(p.get('agent'))} "

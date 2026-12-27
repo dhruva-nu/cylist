@@ -153,7 +153,8 @@ export function TeamAgentDialog({
             >
               <option value="">Any</option>
               <option value="claude">Claude</option>
-              {form.harness && form.harness !== 'claude' ? (
+              <option value="codex">Codex</option>
+              {form.harness && !['claude', 'codex'].includes(form.harness) ? (
                 <option value={form.harness}>{form.harness}</option>
               ) : null}
             </select>

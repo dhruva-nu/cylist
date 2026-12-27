@@ -60,6 +60,9 @@ export const queryKeys = {
   teamAgents: (projectKey: string) => ['team-agents', projectKey],
   /** The team agents put on one card, by its reference. */
   agentRuns: (taskRef: string) => ['agent-runs', taskRef],
+  agentFlows: (taskRef: string) => ['agent-flows', taskRef],
+  agentWorkflows: (projectKey: string) => ['agent-workflows', projectKey],
+  agentTriggers: (projectKey: string) => ['agent-triggers', projectKey],
   /** Every file and link in the project, flat — the `>` picker's choices. */
   projectItems: (projectKey: string) => ['project-items', projectKey],
   folderTree: (projectKey: string) => ['folder-tree', projectKey],
@@ -103,6 +106,9 @@ export const queryKeys = {
   allSkills: ['skills'],
   allTeamAgents: ['team-agents'],
   allAgentRuns: ['agent-runs'],
+  allAgentFlows: ['agent-flows'],
+  allAgentWorkflows: ['agent-workflows'],
+  allAgentTriggers: ['agent-triggers'],
   /** Every project's folders, and what is in them, and the flat list of its files. */
   allFolderTrees: ['folder-tree'],
   allProjectItems: ['project-items'],
@@ -148,8 +154,14 @@ export const affects = {
   vault: [queryKeys.allVaultTrees, queryKeys.allVaultTreeDetails],
   docs: [queryKeys.allDocTrees, queryKeys.allDocs, queryKeys.allDocAnswers],
   skills: [queryKeys.allSkills],
-  teamAgents: [queryKeys.allTeamAgents, queryKeys.allAgentRuns],
-  agentRuns: [queryKeys.allAgentRuns],
+  teamAgents: [
+    queryKeys.allTeamAgents,
+    queryKeys.allAgentWorkflows,
+    queryKeys.allAgentTriggers,
+    queryKeys.allAgentRuns,
+    queryKeys.allAgentFlows,
+  ],
+  agentRuns: [queryKeys.allAgentRuns, queryKeys.allAgentFlows],
   files: [queryKeys.allFolderTrees, queryKeys.allFolderChildren, queryKeys.allProjectItems],
 } as const satisfies Record<string, readonly QueryKey[]>
 

@@ -42,6 +42,18 @@ def turn(cwd: Path, text: str) -> str:
     if "PLEASE HANG" in text:
         assert json.loads(sys.stdin.readline())["method"] == "session/cancel"
         return "cancelled"
+    if "PLEASE STOP AT NO" in text:
+        update(
+            sessionUpdate="tool_call",
+            toolCallId="t0",
+            title="cylist: get_task",
+            kind="execute",
+            rawInput={"server": "cylist", "tool": "get_task", "arguments": {"task": "ATL-1"}},
+            _meta={"is_mcp_tool_call": True},
+        )
+        assert ask("p0", {"toolCallId": "t0", "kind": "execute"}) == "once"
+        ask("p1", {"toolCallId": "t1", "title": "make deploy", "kind": "execute"})
+        return "cancelled"
     note = str(cwd / "note.md")
     update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "Writing "})
     update(sessionUpdate="agent_message_chunk", content={"type": "text", "text": "it down."})

@@ -88,6 +88,9 @@ def _run_read(run: AgentRun) -> AgentRunRead:
         state=run.state,
         requested_by=run.requested_by,
         requested_by_name=run.requester.name if run.requester is not None else None,
+        flow_id=run.flow_id,
+        step=run.step,
+        note=run.note,
         harness=run.harness,
         handover=run.handover,
         error=run.error,
@@ -178,7 +181,12 @@ async def update_agent(
     return TeamAgentRead.model_validate(agent)
 
 
-@router.delete("/agents/{agent_id}", response_model=Acknowledged, summary="Delete a team agent")
+@router.delete(
+    "/agents/{agent_id}",
+    response_model=Acknowledged,
+    summary="Delete a team agent",
+    responses={409: {"description": "A workflow or a trigger still uses it."}},
+)
 async def delete_agent(
     agent: TeamAgent = Depends(resolved_agent),
     principal: Principal = Depends(WRITE_THIS_AGENT),
@@ -186,7 +194,7 @@ async def delete_agent(
 ) -> Acknowledged:
     """Take it off the project. Its finished runs stay on their cards."""
     await _record(session, principal, Verb.TEAM_AGENT_DELETED, agent)
-    await team_agents.delete(session, agent)
+    await team_agents.delete(session, principal, agent)
     return Acknowledged()
 
 

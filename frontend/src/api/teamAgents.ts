@@ -28,6 +28,72 @@ export type TeamAgentInput = Omit<TeamAgent, 'id' | 'project_id' | 'created_at' 
 
 export type AgentRunState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
+/** One agent's turn. `approve` waits for a person before the next one's. */
+export interface WorkflowStepInput {
+  agent_id: string
+  approve: boolean
+}
+
+export interface WorkflowStep extends WorkflowStepInput {
+  agent_name: string
+}
+
+/** An order of agents, by a name to pick it by. */
+export interface AgentWorkflow {
+  id: string
+  project_id: string
+  name: string
+  steps: WorkflowStep[]
+  created_at: string
+  updated_at: string
+}
+
+export interface AgentWorkflowInput {
+  name: string
+  steps: WorkflowStepInput[]
+}
+
+/** A rule that puts an agent, or a workflow, on a card arriving in a column. */
+export interface AgentTrigger {
+  id: string
+  project_id: string
+  name: string
+  enabled: boolean
+  to_column_id: string
+  needs_pr: boolean
+  template_id: string | null
+  /** Exactly one of this and `workflow_id`. */
+  agent_id: string | null
+  workflow_id: string | null
+  /** Whose runner takes what it starts: whoever saved it last. */
+  run_as: string | null
+  run_as_name: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type AgentTriggerInput = Pick<
+  AgentTrigger,
+  'name' | 'enabled' | 'to_column_id' | 'needs_pr' | 'template_id' | 'agent_id' | 'workflow_id'
+>
+
+export type AgentFlowState = 'pending' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
+
+/** One card on its way through a workflow. */
+export interface AgentFlow {
+  id: string
+  task_id: string
+  name: string
+  steps: WorkflowStep[]
+  /** The step it is on or stopped at, counting from nought. */
+  position: number
+  state: AgentFlowState
+  requested_by: string | null
+  triggered: boolean
+  created_at: string
+  updated_at: string
+}
+
 /** One agent put on one card, and what came of it. */
 export interface AgentRun {
   id: string
@@ -38,6 +104,9 @@ export interface AgentRun {
   state: AgentRunState
   requested_by: string | null
   requested_by_name: string | null
+  flow_id: string | null
+  step: number | null
+  note: string | null
   harness: string | null
   handover: string | null
   error: string | null
@@ -65,4 +134,42 @@ export const teamAgentsApi = {
       body: jsonBody({ agent_id: agentId }),
     }),
   cancelAgentRun: (id: string) => request<AgentRun>(`/agent-runs/${id}/cancel`, { method: 'POST' }),
+
+  listAgentWorkflows: (projectKey: string, signal?: AbortSignal) =>
+    fetchAllPages<AgentWorkflow>(`/projects/${projectKey}/agent-workflows`, signal),
+  createAgentWorkflow: (projectKey: string, input: AgentWorkflowInput) =>
+    request<AgentWorkflow>(`/projects/${projectKey}/agent-workflows`, {
+      method: 'POST',
+      body: jsonBody(input),
+    }),
+  updateAgentWorkflow: (id: string, input: Partial<AgentWorkflowInput>) =>
+    request<AgentWorkflow>(`/agent-workflows/${id}`, { method: 'PATCH', body: jsonBody(input) }),
+  deleteAgentWorkflow: (id: string) =>
+    request<{ ok: boolean }>(`/agent-workflows/${id}`, { method: 'DELETE' }),
+
+  listAgentTriggers: (projectKey: string, signal?: AbortSignal) =>
+    fetchAllPages<AgentTrigger>(`/projects/${projectKey}/agent-triggers`, signal),
+  createAgentTrigger: (projectKey: string, input: AgentTriggerInput) =>
+    request<AgentTrigger>(`/projects/${projectKey}/agent-triggers`, {
+      method: 'POST',
+      body: jsonBody(input),
+    }),
+  updateAgentTrigger: (id: string, input: Partial<AgentTriggerInput>) =>
+    request<AgentTrigger>(`/agent-triggers/${id}`, { method: 'PATCH', body: jsonBody(input) }),
+  deleteAgentTrigger: (id: string) =>
+    request<{ ok: boolean }>(`/agent-triggers/${id}`, { method: 'DELETE' }),
+
+  listAgentFlows: (taskRef: string, signal?: AbortSignal) =>
+    fetchAllPages<AgentFlow>(`/tasks/${taskRef}/agent-flows`, signal),
+  /** A saved workflow, or steps for this card alone. */
+  startAgentFlow: (
+    taskRef: string,
+    input: { workflow_id: string } | { steps: WorkflowStepInput[] },
+  ) =>
+    request<AgentFlow>(`/tasks/${taskRef}/agent-flows`, { method: 'POST', body: jsonBody(input) }),
+  /** Send it on to the next step, or have the one it stopped at done `again`. */
+  resumeAgentFlow: (id: string, input: { again: boolean; note: string | null }) =>
+    request<AgentFlow>(`/agent-flows/${id}/resume`, { method: 'POST', body: jsonBody(input) }),
+  cancelAgentFlow: (id: string) =>
+    request<AgentFlow>(`/agent-flows/${id}/cancel`, { method: 'POST' }),
 }
