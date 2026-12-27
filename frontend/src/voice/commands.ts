@@ -12,7 +12,7 @@ import type { TaskStatus } from '../api/client'
 import { isStatus } from '../components/taskLabels'
 
 /** A change waiting for a yes, and what each one is. */
-export type ProposalKind = 'move' | 'comment' | 'create_card' | 'answer_agent'
+export type ProposalKind = 'move' | 'comment' | 'create_card' | 'unblock' | 'answer_agent'
 
 /** How a waiting change ended. `stale`: what was read back had stopped being true. */
 export type ProposalOutcome = 'confirmed' | 'cancelled' | 'stale'
@@ -75,7 +75,13 @@ function textIn(fields: Fields, name: string): string | null {
   return text !== '' && text.length <= MAX_TEXT ? text : null
 }
 
-const PROPOSAL_KINDS: readonly ProposalKind[] = ['move', 'comment', 'create_card', 'answer_agent']
+const PROPOSAL_KINDS: readonly ProposalKind[] = [
+  'move',
+  'comment',
+  'create_card',
+  'unblock',
+  'answer_agent',
+]
 const OUTCOMES: readonly ProposalOutcome[] = ['confirmed', 'cancelled', 'stale']
 
 function openIn(fields: Fields): OpenTarget | null {

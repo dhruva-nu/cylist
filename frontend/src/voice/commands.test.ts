@@ -100,3 +100,16 @@ describe('parseCommand', () => {
     expect(parseCommand(raw)).toBeNull()
   })
 })
+
+it('reads a change that unblocks a card', () => {
+  const command = parseCommand({
+    type: 'propose',
+    proposal_id: 'p2',
+    kind: 'unblock',
+    card_ref: 'ATL-41',
+    summary: 'unblock ATL-41?',
+    confirm_label: 'Unblock',
+    fields: [{ label: 'Status', from: 'Blocked', to: 'Active' }],
+  })
+  expect(command).toMatchObject({ type: 'propose', proposal: { kind: 'unblock' } })
+})

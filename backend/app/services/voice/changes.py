@@ -1,4 +1,4 @@
-"""The four changes board voice can make: planned when asked for, made on a yes.
+"""The five changes board voice can make: planned when asked for, made on a yes.
 
 :mod:`.proposals` decides *whether* a change is made. Here is *what* it is. The
 worker plans one and the person's yes makes it, in the worker when it is said
@@ -40,11 +40,11 @@ from app.models.agent_session import AgentPrompt, AgentPromptKind, AgentPromptSt
 from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import Project
-from app.models.task import Task, TaskType, card_loads
+from app.models.task import Task, TaskStatus, TaskType, card_loads
 from app.models.voice import VoiceProposal, VoiceProposalKind
-from app.services import agent_prompts, columns, permissions, projects, tasks
+from app.services import agent_prompts, columns, mentions, permissions, projects, tasks
 from app.services.commands.agent_sessions import AgentPromptAnswer
-from app.services.commands.tasks import CommentCreate, TaskCreate, TaskMove
+from app.services.commands.tasks import CommentCreate, TaskCreate, TaskMove, TaskStatusChange
 from app.services.tasks import acts
 from app.services.tasks.moves import open_work
 
@@ -76,6 +76,15 @@ class CreateCard(_Change):
     type: TaskType = TaskType.CHORE
     assignee_id: UUID
     due_date: date | None = None
+    comment: str | None = None
+    """A first comment, made with the card: it is how somebody is tagged on a new one."""
+
+
+class UnblockCard(_Change):
+    """A blocked card made active again. Blocking one needs a reason, and is done on the card."""
+
+    kind: Literal["unblock"] = "unblock"
+    card: str
 
 
 class AnswerAgent(_Change):
@@ -89,7 +98,7 @@ class AnswerAgent(_Change):
 
 
 type Change = Annotated[
-    MoveCard | AddComment | CreateCard | AnswerAgent, Field(discriminator="kind")
+    MoveCard | AddComment | CreateCard | UnblockCard | AnswerAgent, Field(discriminator="kind")
 ]
 
 _CHANGE: Final[TypeAdapter[Change]] = TypeAdapter(Change)
@@ -99,6 +108,7 @@ KINDS: Final = {
     "comment": VoiceProposalKind.COMMENT,
     "create_card": VoiceProposalKind.CREATE_CARD,
     "answer_agent": VoiceProposalKind.ANSWER_AGENT,
+    "unblock": VoiceProposalKind.UNBLOCK_CARD,
 }
 """What the row calls each. The page knows them by the change's own ``kind``."""
 
@@ -281,7 +291,23 @@ async def _hold(session: AsyncSession, principal: Principal, change: Change) -> 
             )
         case AddComment():
             await permissions.enforce(session, task.project, principal, Permission.COMMENTS)
-            return _Stands({"title": task.title}, task)
+            tags = await _tags(session, task.project_id, change.body)
+            return _Stands({"title": task.title, "tags": tags}, task)
+        case UnblockCard():
+            await permissions.enforce(session, task.project, principal, Permission.TASKS)
+            if task.status is not TaskStatus.BLOCKED:
+                now_is = "on hold, not blocked" if task.status is TaskStatus.HOLD else "not blocked"
+                raise NothingToDoError(f"“{task.title}”, {task.reference}, is {now_is}.")
+            stall = (await tasks.stalls(session, [task])).get(task.id)
+            return _Stands(
+                {
+                    "title": task.title,
+                    "status": task.status.value,
+                    "reason": stall.reason if stall else "",
+                    "waiting_on": sorted(person.name for person in task.waiting_on),
+                },
+                task,
+            )
         case AnswerAgent():
             await permissions.enforce(session, task.project, principal, Permission.TASKS)
             prompt = await _open_question(session, task, change.prompt_id)
@@ -295,8 +321,21 @@ async def _hold_project(session: AsyncSession, principal: Principal, change: Cre
         raise gone
     await projects.require_reachable(session, project.id, principal, gone)
     await permissions.enforce(session, project, principal, Permission.TASKS)
+    if change.comment:
+        await permissions.enforce(session, project, principal, Permission.COMMENTS)
     first = await columns.first(session, project)
-    return _Stands({"column_id": str(first.id), "column": first.name}, project=project)
+    tags = await _tags(session, project.id, change.comment or "")
+    return _Stands(
+        {"column_id": str(first.id), "column": first.name, "tags": tags}, project=project
+    )
+
+
+async def _tags(session: AsyncSession, project_id: UUID, text: str) -> list[str]:
+    """Who the text would tag now. A yes is to those people, so one renamed or gone
+    since is a change."""
+    return [
+        str(person.id) for person in await mentions.tagged_on_project(session, project_id, text)
+    ]
 
 
 async def _hold_card(session: AsyncSession, principal: Principal, reference: str) -> Task:
@@ -358,13 +397,19 @@ async def _write(
             return await _move(session, principal, change, stands)
         case AddComment():
             card = _card(stands.card)
-            entry = await acts.comment(
-                session,
-                principal,
-                stands.card,
-                _checked(CommentCreate, body=change.body, author_id=principal.person_id),
+            said = await _comment(session, principal, stands.card, change.body)
+            return _written(change, stands, card, *said)
+        case UnblockCard():
+            card = _card(stands.card)
+            await acts.change_status(
+                session, principal, stands.card, TaskStatusChange(status=TaskStatus.ACTIVE)
             )
-            return _written(change, stands, card, FieldSet("Comment", entry.body))
+            fields = [FieldSet("Status", TaskStatus.ACTIVE.label, TaskStatus.BLOCKED.label)]
+            if reason := stands.precondition["reason"]:
+                fields.append(FieldSet("Reason", "None", reason))
+            if waiting := stands.precondition["waiting_on"]:
+                fields.append(FieldSet("Waiting on", "Nobody", ", ".join(waiting)))
+            return _written(change, stands, card, *fields)
         case CreateCard():
             return await _create(session, principal, change, stands)
         case AnswerAgent():
@@ -384,6 +429,22 @@ async def _write(
                 FieldSet("Question", question),
                 FieldSet("Answer", answered.answer or ""),
             )
+
+
+async def _comment(
+    session: AsyncSession, principal: Principal, task: Task, body: str
+) -> list[FieldSet]:
+    """Comment on a card, and name who that tags, as the card itself would draw them."""
+    entry = await acts.comment(
+        session,
+        principal,
+        task,
+        _checked(CommentCreate, body=body, author_id=principal.person_id),
+    )
+    fields = [FieldSet("Comment", entry.body)]
+    if tagged := await mentions.tagged_on_project(session, task.project_id, entry.body):
+        fields.append(FieldSet("Tags", ", ".join(person.name for person in tagged)))
+    return fields
 
 
 async def _move(
@@ -435,6 +496,7 @@ async def _create(
         ),
     )
     column = task.column.name if task.column else ""
+    said = await _comment(session, principal, task, change.comment) if change.comment else []
     written = _written(
         change,
         stands,
@@ -447,6 +509,7 @@ async def _create(
         FieldSet("Priority", task.priority.value.upper()),
         FieldSet("Owner", assignee.name if assignee else ""),
         FieldSet("Due", task.due_date.isoformat() if task.due_date else "None"),
+        *said,
         made_as=_card(task),
     )
     return replace(written, made=replace(written.made, column=column))

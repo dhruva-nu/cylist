@@ -731,10 +731,12 @@ class TestWhatItCannotDo:
                 "list_agents",
                 "read_my_day",
                 "read_day_report",
-                # These four ask, and only a person's own yes makes it so.
+                "list_people",
+                # These five ask, and only a person's own yes makes it so.
                 "move_card",
                 "comment_on_card",
                 "create_card",
+                "unblock_card",
                 "answer_agent",
             }
 

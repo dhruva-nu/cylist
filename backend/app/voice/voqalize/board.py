@@ -5,7 +5,7 @@ SDK: the tools a model may call, the turn they are called in, and the page's
 end of the call.
 
 **There is no tool here that changes anything**, so nothing a model is talked
-into, by a person or by the text of a card, can. Four of them ask for a change.
+into, by a person or by the text of a card, can. Five of them ask for a change.
 What a model says there is read back to the person, and only their own yes, in
 words of theirs that no model is asked about, makes it: see
 :mod:`app.voice.board.changing`.
@@ -56,7 +56,7 @@ from app.voice.board.answers import INFORMATION, Answer, Subject
 from app.voice.board.changing import YES_AFTER, YES_WITHIN, Changing, Said
 from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
 from app.voice.board.pacing import Begin, End, Pacer, Say, Step, for_the_ear
-from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM
+from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM, who_is_here
 from app.voice.board.turn import PATIENCE, StillReadingError
 from app.voice.calls import CallOverError, OpenCall
 from app.voice.failures import described
@@ -202,15 +202,30 @@ class CardMove(NamedCard):
     to: str = Field(description='The column to move it to, in their words, such as "Done".')
 
 
+_TAG: Any = Field(
+    default_factory=list,
+    description='Members to tag, by name, or "me". Only those they said to tag or mention.',
+)
+
+
 class CardComment(NamedCard):
     text: str = Field(description="The comment, as it should be written on the card.")
+    tag: list[str] = _TAG
 
 
 class NewCard(BaseModel):
     title: str = Field(description="A few words that say what the work is.")
     description: str | None = Field(
-        default=None, description="What done looks like, only if they said. Do not make it up."
+        default=None,
+        description="What done looks like, or what is wrong, in their words. Do not make it up.",
     )
+    no_description: bool = Field(
+        default=False, description="True only if they said there is no description, or to skip it."
+    )
+    comment: str | None = Field(
+        default=None, description="A comment to put on the new card, only if they asked for one."
+    )
+    tag: list[str] = _TAG
     type: Literal["feature", "bug", "chore"] = "chore"
     owner: str | None = Field(
         default=None, description="Whose it is, only if they named somebody. Left out, theirs."
@@ -478,6 +493,7 @@ class BoardBrain(GeminiBrain):
         self, contents: list[types.Content], request: types.GenerateContentConfig
     ) -> AsyncIterator[ModelChunk]:
         """The model's answer, asked for again if nothing of it comes."""
+        request = await self._knowing_who(request)
         for last_try in (n == MODEL_TRIES for n in range(1, MODEL_TRIES + 1)):
             async with aclosing(self._timed(super()._model_stream(contents, request))) as answer:
                 try:
@@ -492,6 +508,23 @@ class BoardBrain(GeminiBrain):
                     async for chunk in answer:
                         yield chunk
                 return
+
+    async def _knowing_who(
+        self, request: types.GenerateContentConfig
+    ) -> types.GenerateContentConfig:
+        """The same request, saying who is speaking and who is on their project.
+
+        Read for each turn, like everything else: they move between projects
+        during a call, and people join and leave them.
+        """
+        try:
+            async with asyncio.timeout(OPENING_PATIENCE):
+                team = await self._desk.patient.team()
+        except Exception as error:
+            # An answer that knows nobody's name is better than none.
+            self._failed("A board voice turn could not say who is speaking", error)
+            return request
+        return request.model_copy(update={"system_instruction": f"{SYSTEM}\n{who_is_here(team)}"})
 
     async def _timed(self, stream: AsyncIterator[ModelChunk]) -> AsyncGenerator[ModelChunk, None]:
         """The same, giving up when it stops in the middle."""
@@ -566,6 +599,7 @@ class BoardBrain(GeminiBrain):
             self.open_page,
             self.open_today,
             self.open_day_report,
+            self.list_people,
             self.list_blocked,
             self.list_cards,
             self.read_card,
@@ -577,6 +611,7 @@ class BoardBrain(GeminiBrain):
             self.move_card,
             self.comment_on_card,
             self.create_card,
+            self.unblock_card,
             self.answer_agent,
         ]
 
@@ -629,6 +664,11 @@ class BoardBrain(GeminiBrain):
     async def open_day_report(self, args: NamedDay = NamedDay()) -> str:
         """Only for "open the report" or "show me the report". Says nothing of what is in it."""
         return self._later(lambda look: look.open_report(args.day, args.project))
+
+    @needs_result_now
+    async def list_people(self, args: NamedProject = NamedProject()) -> str:
+        """Who is on a project. For "who's on the team"."""
+        return await self._ask("get_project", self._desk.quick.people(args.project))
 
     @needs_result_now
     async def list_blocked(self, args: NamedProject = NamedProject()) -> str:
@@ -684,7 +724,7 @@ class BoardBrain(GeminiBrain):
         report" and "what happened today". It opens the report as well."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
 
-    # These four write nothing. See :meth:`_asked_for`.
+    # These five write nothing. See :meth:`_asked_for`.
 
     def _want(self, change: Callable[[], Awaitable[Change]]) -> str:
         if self._wanted is not None:
@@ -698,7 +738,7 @@ class BoardBrain(GeminiBrain):
 
     async def comment_on_card(self, args: CardComment) -> str:
         """Ask to add a comment to a card."""
-        return self._want(lambda: wanting.commenting(self._desk, args.card, args.text))
+        return self._want(lambda: wanting.commenting(self._desk, args.card, args.text, args.tag))
 
     async def create_card(self, args: NewCard) -> str:
         """Ask to add a new card to a board. It goes in the first column."""
@@ -711,8 +751,15 @@ class BoardBrain(GeminiBrain):
                 owner=args.owner,
                 due=args.due,
                 project=args.project,
+                no_description=args.no_description,
+                comment=args.comment,
+                tag=args.tag,
             )
         )
+
+    async def unblock_card(self, args: NamedCard) -> str:
+        """Ask to unblock a card: to make a blocked one active again."""
+        return self._want(lambda: wanting.unblocking(self._desk, args.card))
 
     async def answer_agent(self, args: AgentReply) -> str:
         """Ask to answer the question an agent has put on a card. Not a permission."""

@@ -97,6 +97,11 @@ def test_a_yes_that_names_another_kind_of_change_is_not_one() -> None:
     assert reply("Move it.", "comment") is Reply.SOMETHING_ELSE
 
 
+def test_unblocking_can_be_agreed_to_by_name() -> None:
+    assert reply("Yes, unblock it.", "unblock") is Reply.YES
+    assert reply("Unblock it.", "move") is Reply.SOMETHING_ELSE
+
+
 def test_the_button() -> None:
     assert pressed_the_button("I pressed the button.")
     assert not pressed_the_button("I pressed the button, yes.")

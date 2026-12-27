@@ -23,7 +23,7 @@ from app.core.errors import NotFoundError
 from app.services import references
 from app.voice.board import answers, facts, hearing
 from app.voice.board.answers import Answer, Screen, Subject, quoted
-from app.voice.board.facts import Asker, BoardFact, CardDetail, GoalFact
+from app.voice.board.facts import Asker, BoardFact, CardDetail, GoalFact, Team
 from app.voice.board.turn import PATIENCE, TurnReads
 
 Area = Literal[
@@ -127,6 +127,7 @@ class Desk:
             start(("board", here), partial(facts.board, person, here))
         if self.page.card_ref is not None:
             start(("card", self.page.card_ref), partial(facts.card, person, self.page.card_ref))
+        start(("team", here), partial(facts.team, person, here))
         mine = await look.projects()
         here = here or (next(iter(mine)) if len(mine) == 1 else None)
         named = hearing.projects_in(said, mine)[:1]
@@ -176,6 +177,11 @@ class Lookup:
         return await self._get(
             ("card", reference), partial(facts.card, self._desk.person, reference)
         )
+
+    async def team(self, project: str | None = None) -> Team:
+        """Who is speaking, and who is on the project named, or the one they are on."""
+        key = await self.project(project) if project else await self._here()
+        return await self._get(("team", key), partial(facts.team, self._desk.person, key))
 
     # --- What was meant --------------------------------------------------------
 
@@ -302,6 +308,9 @@ class Lookup:
         raise _which_goal(found)
 
     # --- Asking ----------------------------------------------------------------
+
+    async def people(self, project: str | None) -> Answer:
+        return answers.people(await self.team(await self.project(project)))
 
     async def blocked(self, project: str | None) -> Answer:
         return answers.blocked(await self._board(await self.project(project)))
