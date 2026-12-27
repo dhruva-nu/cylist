@@ -10,7 +10,6 @@ import { FakeWebSocket, mountPage } from '../../test/dom'
 
 const ANSWERS: Record<string, unknown> = {
   '/me': { person: null, scopes: [] },
-  '/voice': { enabled: false, live: null },
   '/projects/ATL/tasks': { columns: [] },
   '/projects/ATL/agents': { items: [], next: null },
   '/projects/ATL/agent-workflows': { items: [], next: null },

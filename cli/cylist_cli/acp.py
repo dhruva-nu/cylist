@@ -18,6 +18,7 @@ import json
 import logging
 import os
 import signal
+import sys
 from collections import deque
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from pathlib import Path
@@ -42,6 +43,14 @@ STOP_WAIT = 5.0
 Json = dict[str, Any]
 OnUpdate = Callable[[Json], None]
 OnPermission = Callable[[Json], Awaitable[Json]]
+
+
+# `sys.platform` rather than `system.windows()`: mypy reads it, and Windows has
+# neither SIGKILL nor killpg.
+if sys.platform == "win32":
+    _KILL = signal.SIGTERM
+else:
+    _KILL = signal.SIGKILL
 
 
 class Connection:
@@ -148,7 +157,7 @@ class Connection:
         try:
             await asyncio.wait_for(self._process.wait(), STOP_WAIT)
         except TimeoutError:
-            self._signal(signal.SIGTERM if system.windows() else signal.SIGKILL)
+            self._signal(_KILL)
             await self._process.wait()
         for task in (self._reader, self._errors, *self._answering):
             task.cancel()
@@ -156,7 +165,7 @@ class Connection:
 
     def _signal(self, number: signal.Signals) -> None:
         with contextlib.suppress(ProcessLookupError, PermissionError):
-            if system.windows():
+            if sys.platform == "win32":
                 self._process.terminate()
             else:
                 os.killpg(self._process.pid, number)
