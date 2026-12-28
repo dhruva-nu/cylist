@@ -63,6 +63,9 @@ _YES_TO: Final = {
     "create_card": _phrases("create it", "add it"),
     "answer_agent": _phrases("send it"),
     "unblock": _phrases("unblock it"),
+    "run_agent": _phrases("run it", "start it"),
+    "run_workflow": _phrases("run it", "start it"),
+    "approve_step": _phrases("approve", "approved", "approve it"),
 }
 """And of agreeing to one kind of change, by saying what it is."""
 

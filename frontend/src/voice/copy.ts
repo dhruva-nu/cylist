@@ -117,6 +117,9 @@ export const SAVING_LABELS: Record<ProposalKind, string> = {
   create_card: 'Creating…',
   unblock: 'Unblocking…',
   answer_agent: 'Sending…',
+  run_agent: 'Starting…',
+  run_workflow: 'Starting…',
+  approve_step: 'Approving…',
 }
 
 export function askingLine(proposal: Proposal): string {
@@ -138,5 +141,11 @@ export function outcomeLine(proposal: Proposal, outcome: ProposalOutcome): strin
       return `${proposal.cardRef} unblocked.`
     case 'answer_agent':
       return 'Answer sent.'
+    case 'run_agent':
+      return `Agent put on ${proposal.cardRef}.`
+    case 'run_workflow':
+      return `Workflow started on ${proposal.cardRef}.`
+    case 'approve_step':
+      return `Handover on ${proposal.cardRef} approved.`
   }
 }

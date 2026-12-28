@@ -352,6 +352,15 @@ class Lookup:
         self._desk.last_card = found.card.reference
         return answers.card(found)
 
+    async def agent_work(self, said: str) -> Answer:
+        reference = (await self.card_meant(said)).card.reference
+        self._desk.last_card = reference
+        return answers.agent_work(
+            await self._get(
+                ("agent work", reference), partial(facts.agent_work, self._desk.person, reference)
+            )
+        )
+
     async def goal(self, said: str, project: str | None) -> Answer:
         board, found = await self.goal_meant(said, project)
         self._desk.last_goal = found.reference

@@ -23,10 +23,12 @@ from uuid import UUID
 from app.models.task import TaskStatus
 from app.voice.board.facts import (
     GENERAL,
+    AgentWork,
     BoardFact,
     CardDetail,
     CardFact,
     DayPlan,
+    FlowFact,
     GoalFact,
     ReportFact,
     Team,
@@ -327,6 +329,55 @@ def card(detail: CardDetail) -> Answer:
             for entry in detail.comments
         ]
     return _answer(lines, subjects, Screen("card", ref=about.reference))
+
+
+_RUNS: Final = {
+    "queued": "is queued, and begins when a runner picks it up",
+    "running": "is working on it",
+    "done": "has finished",
+    "failed": "failed",
+    "cancelled": "was cancelled",
+}
+
+
+def _where(flow: FlowFact) -> str:
+    """Where a workflow is, and whose turn it is."""
+    now, after = flow.agents[flow.position], flow.agents[flow.position + 1 :]
+    then = f" After it: {', then '.join(after)}." if after else ""
+    match flow.state:
+        case "waiting":
+            where = f"is waiting for a person to approve what {now} handed over. {after[0]} is next"
+            then = ""
+        case "running":
+            where = f"is on step {flow.position + 1} of {len(flow.agents)}, {now}"
+        case "done":
+            where = f"is finished. The agents were {', then '.join(flow.agents)}"
+        case "failed":
+            where = f"stopped at {now}, which failed. It can be run again on the card"
+        case "cancelled":
+            where = f"was cancelled at {now}"
+        case _:
+            where = "starts when the agent on the card now is done"
+    return f"The workflow {quoted(flow.name)} {where}.{then}"
+
+
+def agent_work(work: AgentWork) -> Answer:
+    """Where a card's workflow is, and what each of its agents handed over."""
+    lines = [f"Team agents on {work.reference} '{work.title}':"]
+    if work.flow is not None:
+        lines.append(_where(work.flow))
+    if not work.runs:
+        lines.append("No team agent has been put on it.")
+    for run in work.runs:
+        said = f"- {run.agent} {_RUNS[run.state]}"
+        if run.error:
+            said += f", because '{run.error}'"
+        lines.append(f"{said}. It handed over: '{run.handover}'" if run.handover else f"{said}.")
+    if work.more:
+        lines.append("There were others before these.")
+    return _answer(
+        lines, [card_subject(work.reference, work.title)], Screen("card", ref=work.reference)
+    )
 
 
 def _progress(goal: GoalFact, today: date) -> str:

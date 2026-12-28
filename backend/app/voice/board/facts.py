@@ -28,6 +28,7 @@ from app.models.project import ProjectMember
 from app.models.task import ChecklistState, CommentKind, Task, TaskStatus
 from app.models.today import TodoState
 from app.services import (
+    agent_flows,
     agent_prompts,
     agent_sessions,
     columns,
@@ -35,6 +36,7 @@ from app.services import (
     projects,
     reports,
     tasks,
+    team_agents,
     today,
 )
 from app.services.paging import DEFAULT_LIMIT, MAX_LIMIT, PageRequest
@@ -44,6 +46,9 @@ COMMENTS: Final = 5
 
 PARTS: Final = 20
 """How many of a card's sub-tasks or tick boxes are listed."""
+
+RUNS: Final = 6
+"""How many team agents' runs on a card are read, newest first."""
 
 ON_THE_PAGE: Final = DEFAULT_LIMIT
 """How many cards of a column the board page reads before somebody asks for more."""
@@ -195,6 +200,37 @@ class CardDetail:
     comments: tuple[CommentFact, ...]
     pull_requests: tuple[tuple[str, str], ...]
     """The number of each, and how far it has got."""
+
+
+@dataclass(frozen=True)
+class RunFact:
+    """One team agent's turn on a card, and what came of it."""
+
+    agent: str
+    state: str
+    handover: str | None
+    error: str | None
+
+
+@dataclass(frozen=True)
+class FlowFact:
+    """The last workflow a card was sent through, and how far it has got."""
+
+    name: str
+    state: str
+    agents: tuple[str, ...]
+    position: int
+
+
+@dataclass(frozen=True)
+class AgentWork:
+    reference: str
+    title: str
+    flow: FlowFact | None
+    runs: tuple[RunFact, ...]
+    """Newest first."""
+
+    more: bool
 
 
 @dataclass(frozen=True)
@@ -412,6 +448,45 @@ async def card(asker: Asker, reference: str) -> CardDetail:
                 for ref in task.pr_refs[:PARTS]
                 if (number := _LAST_NUMBER.search(ref["url"])) is not None
             ),
+        )
+
+
+async def agent_work(asker: Asker, reference: str) -> AgentWork:
+    """What team agents have done on a card, and where its workflow is.
+
+    Raises:
+        NotFoundError: if there is no such card, or it is out of their reach.
+    """
+    async with asker.acting() as (session, principal):
+        task = await tasks.resolve_reachable(session, principal, reference)
+        flows = await agent_flows.list_flows(session, task, PageRequest(limit=1))
+        runs = await team_agents.list_runs(session, task, PageRequest(limit=RUNS))
+        flow = flows.rows[0] if flows.rows else None
+        newest = next((run for run in runs.rows if run.handover), None)
+        return AgentWork(
+            reference=task.reference,
+            title=cut(task.title, SHORT),
+            flow=FlowFact(
+                name=flow.name,
+                state=flow.state.value,
+                agents=tuple(step["agent_name"] for step in flow.steps),
+                position=flow.position,
+            )
+            if flow
+            else None,
+            runs=tuple(
+                RunFact(
+                    agent=run.agent_name,
+                    state=run.state.value,
+                    # The newest is the one being asked about.
+                    handover=cut(run.handover, LONG if run is newest else SHORT)
+                    if run.handover
+                    else None,
+                    error=cut(run.error, SHORT) if run.error else None,
+                )
+                for run in runs.rows
+            ),
+            more=runs.next is not None,
         )
 
 

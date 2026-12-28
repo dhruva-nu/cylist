@@ -725,7 +725,7 @@ Around that it:
 ~/cylist-dev-shared/
   app.env        CYLIST_DATABASE_URL, CYLIST_PASSWORD_HASH, CYLIST_VAULT_KEY
   postgres.env   POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB
-  voice-slot-2.env   optional: slot 2's voice keys; see "Voice"
+  voice-slot-1.env   optional: slot 1's voice keys; see "Voice"
   backups/k3s/   the dumps slot deploys leave behind
 ```
 
@@ -744,7 +744,7 @@ tunnel config — see *Serving it* — and nothing per deploy.
 Voice (`docs/specs/voice-layer.md`) is on in a slot that has keys of its own,
 and slots 1 and 2 are set up to be given them. Put them in
 `~/cylist-dev-shared/voice-slot-N.env`, `chmod 600`, with an agent of its own in
-each: there is one agent today, and slot 2 has it. `secrets.sh` refuses the
+each: there is one agent today, and slot 1 has it. `secrets.sh` refuses the
 file if a key is missing, a value has quotes, or the relay is not `ws(s)://`:
 
 ```

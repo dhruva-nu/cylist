@@ -8,7 +8,7 @@ checked for being allowed and nothing is written: that is
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 from uuid import UUID
 
@@ -20,11 +20,22 @@ from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import ProjectMember
 from app.models.task import TaskType
-from app.services import columns, mentions, projects, tasks
+from app.services import agent_flows, columns, mentions, projects, tasks
 from app.services.agent_prompts.reading import options_of
+from app.services.paging import MAX_LIMIT, PageRequest
 from app.services.voice import changes
-from app.services.voice.changes import AddComment, AnswerAgent, CreateCard, MoveCard, UnblockCard
+from app.services.voice.changes import (
+    AddComment,
+    AnswerAgent,
+    ApproveStep,
+    CreateCard,
+    MoveCard,
+    RunAgent,
+    RunWorkflow,
+    UnblockCard,
+)
 from app.voice.board import hearing
+from app.voice.board.answers import quoted
 from app.voice.board.desk import Desk, NeedsAskingError
 from app.voice.meeting import dates
 
@@ -168,6 +179,45 @@ async def creating(
         due_date=day,
         comment=comment or None,
     )
+
+
+async def running(desk: Desk, card: str, agent: str) -> RunAgent:
+    """The card, and the one of its project's team agents that was named."""
+    about = (await desk.patient.card_meant(card)).card
+    async with desk.person.acting() as (session, principal):
+        task = await tasks.resolve_reachable(session, principal, about.reference)
+        found = await agent_flows.names_of(session, task.project_id)
+    return RunAgent(card=about.reference, agent_id=_named(agent, found, "agent"))
+
+
+async def starting(desk: Desk, card: str, workflow: str | None) -> RunWorkflow:
+    """The card, and the workflow named: with none named, the only one there is."""
+    about = (await desk.patient.card_meant(card)).card
+    async with desk.person.acting() as (session, principal):
+        task = await tasks.resolve_reachable(session, principal, about.reference)
+        page = await agent_flows.list_workflows(session, task.project, PageRequest(limit=MAX_LIMIT))
+        found = {each.id: each.name for each in page.rows}
+    if len(found) == 1 and not (workflow or "").strip():
+        return RunWorkflow(card=about.reference, workflow_id=next(iter(found)))
+    return RunWorkflow(card=about.reference, workflow_id=_named(workflow or "", found, "workflow"))
+
+
+def _named(said: str, found: Mapping[UUID, str], what: str) -> UUID:
+    if not found:
+        raise NeedsAskingError(
+            f"This project has no {what}s yet. They are made on its Agents page."
+        )
+    fits = hearing.titled(said, list(found.items())) if said.strip() else []
+    if len(fits) == 1:
+        return fits[0]
+    names = [quoted(found[each]) for each in fits or sorted(found, key=lambda id_: found[id_])]
+    more = " and others" if len(names) > LISTED else ""
+    raise NeedsAskingError(f"Which {what} do you mean? There is {', '.join(names[:LISTED])}{more}.")
+
+
+async def approving(desk: Desk, card: str, note: str | None) -> ApproveStep:
+    about = (await desk.patient.card_meant(card)).card
+    return ApproveStep(card=about.reference, note=(note or "").strip() or None)
 
 
 async def answering(desk: Desk, card: str, answer: str) -> AnswerAgent:

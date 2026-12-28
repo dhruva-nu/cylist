@@ -1,4 +1,4 @@
-"""The five changes board voice can make: planned when asked for, made on a yes.
+"""The eight changes board voice can make: planned when asked for, made on a yes.
 
 :mod:`.proposals` decides *whether* a change is made. Here is *what* it is. The
 worker plans one and the person's yes makes it, in the worker when it is said
@@ -30,21 +30,35 @@ from app.auth.principal import BY_VOICE, Principal
 from app.auth.scopes import Scope
 from app.core.clock import now
 from app.core.errors import (
+    ConflictError,
     ForbiddenError,
     NotFoundError,
     Reason,
     UnprocessableRequestError,
 )
 from app.db import attempt
+from app.models.agent_flow import AgentFlow, AgentFlowState, AgentWorkflow
 from app.models.agent_session import AgentPrompt, AgentPromptKind, AgentPromptStatus
 from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import Project
 from app.models.task import Task, TaskStatus, TaskType, card_loads
+from app.models.team_agent import AgentRun, AgentRunState, TeamAgent
 from app.models.voice import VoiceProposal, VoiceProposalKind
-from app.services import agent_prompts, columns, mentions, permissions, projects, tasks
+from app.services import (
+    agent_flows,
+    agent_progress,
+    agent_prompts,
+    columns,
+    mentions,
+    permissions,
+    projects,
+    tasks,
+    team_agents,
+)
 from app.services.commands.agent_sessions import AgentPromptAnswer
 from app.services.commands.tasks import CommentCreate, TaskCreate, TaskMove, TaskStatusChange
+from app.services.commands.team_agents import AgentFlowResume, AgentFlowStart
 from app.services.tasks import acts
 from app.services.tasks.moves import open_work
 
@@ -97,8 +111,41 @@ class AnswerAgent(_Change):
     text: str | None = None
 
 
+class RunAgent(_Change):
+    """One team agent put on a card, for the runner of whoever asked."""
+
+    kind: Literal["run_agent"] = "run_agent"
+    card: str
+    agent_id: UUID
+
+
+class RunWorkflow(_Change):
+    """A card sent through a saved workflow of team agents."""
+
+    kind: Literal["run_workflow"] = "run_workflow"
+    card: str
+    workflow_id: UUID
+
+
+class ApproveStep(_Change):
+    """A workflow that waits for a person sent on to its next agent. Not a permission:
+    what the next agent may do is still asked for on the card."""
+
+    kind: Literal["approve_step"] = "approve_step"
+    card: str
+    note: str | None = None
+
+
 type Change = Annotated[
-    MoveCard | AddComment | CreateCard | UnblockCard | AnswerAgent, Field(discriminator="kind")
+    MoveCard
+    | AddComment
+    | CreateCard
+    | UnblockCard
+    | AnswerAgent
+    | RunAgent
+    | RunWorkflow
+    | ApproveStep,
+    Field(discriminator="kind"),
 ]
 
 _CHANGE: Final[TypeAdapter[Change]] = TypeAdapter(Change)
@@ -109,8 +156,14 @@ KINDS: Final = {
     "create_card": VoiceProposalKind.CREATE_CARD,
     "answer_agent": VoiceProposalKind.ANSWER_AGENT,
     "unblock": VoiceProposalKind.UNBLOCK_CARD,
+    "run_agent": VoiceProposalKind.RUN_AGENT,
+    "run_workflow": VoiceProposalKind.RUN_WORKFLOW,
+    "approve_step": VoiceProposalKind.APPROVE_STEP,
 }
 """What the row calls each. The page knows them by the change's own ``kind``."""
+
+HANDOVER_SHOWN: Final = 1000
+"""Characters of a handover shown beside the question. All of it is on the card."""
 
 
 class NothingToDoError(Exception):
@@ -167,6 +220,8 @@ class Made:
     card: Card
     column: str | None = None
     outcome: str | None = None
+    agent: str | None = None
+    """The team agent it is now the turn of."""
 
 
 def made(proposal: VoiceProposal) -> Made | None:
@@ -179,6 +234,7 @@ def made(proposal: VoiceProposal) -> Made | None:
         card=Card(kept["card_ref"], kept["title"]),
         column=kept["column"],
         outcome=kept["outcome"],
+        agent=kept.get("agent"),
     )
 
 
@@ -232,6 +288,7 @@ async def apply(session: AsyncSession, principal: Principal, proposal: VoiceProp
             "title": result.card.title,
             "column": result.column,
             "outcome": result.outcome,
+            "agent": result.agent,
         },
     }
     return True
@@ -246,6 +303,7 @@ class _Stands:
     task: Task | None = None
     project: Project | None = None
     prompt: AgentPrompt | None = None
+    flow: AgentFlow | None = None
 
     @property
     def card(self) -> Task:
@@ -265,6 +323,10 @@ async def _hold(session: AsyncSession, principal: Principal, change: Change) -> 
     if isinstance(change, CreateCard):
         return await _hold_project(session, principal, change)
 
+    if isinstance(change, RunAgent | RunWorkflow):
+        # Before this card is held: it takes the locks of others.
+        about = await tasks.resolve_reachable(session, principal, change.card)
+        await agent_progress.fail_silent(session, principal, about.project_id)
     task = await _hold_card(session, principal, change.card)
     match change:
         case MoveCard():
@@ -312,6 +374,40 @@ async def _hold(session: AsyncSession, principal: Principal, change: Change) -> 
             await permissions.enforce(session, task.project, principal, Permission.TASKS)
             prompt = await _open_question(session, task, change.prompt_id)
             return _Stands({"title": task.title, "question": prompt.text}, task, prompt=prompt)
+        case RunAgent():
+            await permissions.enforce(session, task.project, principal, Permission.TASKS)
+            agent = await session.get(TeamAgent, change.agent_id, populate_existing=True)
+            if agent is None or agent.project_id != task.project_id:
+                raise NotFoundError("That agent is not on this project any more.")
+            return _Stands({"title": task.title, "agent": agent.name}, task)
+        case RunWorkflow():
+            await permissions.enforce(session, task.project, principal, Permission.TASKS)
+            workflow = await session.get(
+                AgentWorkflow, change.workflow_id, with_for_update=True, populate_existing=True
+            )
+            if workflow is None or workflow.project_id != task.project_id:
+                raise NotFoundError("That workflow is not on this project any more.")
+            names = await agent_flows.names_of(session, task.project_id)
+            steps = [
+                [names.get(UUID(step["agent_id"]), "A deleted agent"), step["approve"]]
+                for step in workflow.steps
+            ]
+            return _Stands({"title": task.title, "workflow": workflow.name, "steps": steps}, task)
+        case ApproveStep():
+            await permissions.enforce(session, task.project, principal, Permission.TASKS)
+            flow, run = await _waiting_flow(session, task)
+            return _Stands(
+                {
+                    "title": task.title,
+                    "flow_id": str(flow.id),
+                    "step": flow.position,
+                    # The step may be run again meanwhile, and hand over something else.
+                    "run_id": str(run.id) if run else None,
+                    "handover": run.handover if run else None,
+                },
+                task,
+                flow=flow,
+            )
 
 
 async def _hold_project(session: AsyncSession, principal: Principal, change: CreateCard) -> _Stands:
@@ -359,6 +455,28 @@ async def _open_question(session: AsyncSession, task: Task, prompt_id: UUID) -> 
     if prompt.status is not AgentPromptStatus.OPEN or prompt.expires_at <= now():
         raise NothingToDoError(f"The agent on {task.reference} is not waiting any more.")
     return prompt
+
+
+async def _waiting_flow(session: AsyncSession, task: Task) -> tuple[AgentFlow, AgentRun | None]:
+    """The workflow on a card that waits for a person, and the run it waits after."""
+    flow = await session.scalar(
+        select(AgentFlow)
+        .where(AgentFlow.task_id == task.id, AgentFlow.state == AgentFlowState.WAITING)
+        .execution_options(populate_existing=True)
+    )
+    if flow is None:
+        raise NothingToDoError(f"Nothing on “{task.title}”, {task.reference}, waits for approval.")
+    run = await session.scalar(
+        select(AgentRun)
+        .where(
+            AgentRun.flow_id == flow.id,
+            AgentRun.step == flow.position,
+            AgentRun.state == AgentRunState.DONE,
+        )
+        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+        .limit(1)
+    )
+    return flow, run
 
 
 async def open_prompts(
@@ -429,6 +547,16 @@ async def _write(
                 FieldSet("Question", question),
                 FieldSet("Answer", answered.answer or ""),
             )
+        case RunAgent():
+            card = _card(stands.card)
+            run = await team_agents.queue(session, principal, stands.card, change.agent_id)
+            return _with_agent(
+                _written(change, stands, card, FieldSet("Agent", run.agent_name)), run.agent_name
+            )
+        case RunWorkflow():
+            return await _run_workflow(session, principal, change, stands)
+        case ApproveStep():
+            return await _approve(session, principal, change, stands)
 
 
 async def _comment(
@@ -513,6 +641,53 @@ async def _create(
         made_as=_card(task),
     )
     return replace(written, made=replace(written.made, column=column))
+
+
+async def _run_workflow(
+    session: AsyncSession, principal: Principal, change: RunWorkflow, stands: _Stands
+) -> _Written:
+    card = _card(stands.card)
+    flow = await agent_flows.start(
+        session,
+        principal,
+        stands.card,
+        _checked(AgentFlowStart, workflow_id=change.workflow_id),
+    )
+    names = [step["agent_name"] for step in flow.steps]
+    # The last step has nothing after it to hold back.
+    stops = [step["agent_name"] for step in flow.steps[:-1] if step["approve"]]
+    fields = [FieldSet("Workflow", flow.name), FieldSet("Agents", ", ".join(names))]
+    if stops:
+        fields.append(FieldSet("Approval after", ", ".join(stops)))
+    return _with_agent(_written(change, stands, card, *fields), names[0])
+
+
+async def _approve(
+    session: AsyncSession, principal: Principal, change: ApproveStep, stands: _Stands
+) -> _Written:
+    assert stands.flow is not None
+    card, by = _card(stands.card), stands.flow.steps[stands.flow.position]["agent_name"]
+    flow = await agent_flows.resume(
+        session,
+        principal,
+        stands.card,
+        stands.flow,
+        _checked(AgentFlowResume, note=change.note),
+    )
+    following = flow.steps[flow.position]["agent_name"]
+    if flow.state is not AgentFlowState.RUNNING:
+        raise ConflictError(f"{following} is next, and has been deleted. See to it on the card.")
+    fields = [FieldSet("Approve", by), FieldSet("Next", following)]
+    if change.note:
+        fields.append(FieldSet("Note", change.note))
+    if handover := (stands.precondition["handover"] or "").strip():
+        shown = handover[:HANDOVER_SHOWN]
+        fields.append(FieldSet("Handover", shown if shown == handover else f"{shown.rstrip()}…"))
+    return _with_agent(_written(change, stands, card, *fields), following)
+
+
+def _with_agent(written: _Written, agent: str) -> _Written:
+    return replace(written, made=replace(written.made, agent=agent))
 
 
 def _written(

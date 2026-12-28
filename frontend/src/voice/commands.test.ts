@@ -113,3 +113,17 @@ it('reads a change that unblocks a card', () => {
   })
   expect(command).toMatchObject({ type: 'propose', proposal: { kind: 'unblock' } })
 })
+
+it.each(['run_agent', 'run_workflow', 'approve_step'])('reads a change that is a %s', (kind) => {
+  const asked = {
+    type: 'propose',
+    proposal_id: 'p3',
+    kind,
+    card_ref: 'ATL-41',
+    summary: 'send ATL-41 on to Dev?',
+    confirm_label: 'Approve',
+    fields: [{ label: 'Next', to: 'Dev' }],
+  }
+  expect(parseCommand(asked)).toMatchObject({ type: 'propose', proposal: { kind } })
+  expect(parseCommand({ ...asked, card_ref: null })).toBeNull()
+})

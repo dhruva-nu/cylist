@@ -85,6 +85,9 @@ class VoiceProposalKind(StrEnum):
     CREATE_CARD = "create_card"
     ANSWER_AGENT = "answer_agent"
     UNBLOCK_CARD = "unblock_card"
+    RUN_AGENT = "run_agent"
+    RUN_WORKFLOW = "run_workflow"
+    APPROVE_STEP = "approve_step"
 
 
 class VoiceProposalStatus(StrEnum):

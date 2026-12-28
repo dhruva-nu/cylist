@@ -5,7 +5,7 @@ SDK: the tools a model may call, the turn they are called in, and the page's
 end of the call.
 
 **There is no tool here that changes anything**, so nothing a model is talked
-into, by a person or by the text of a card, can. Five of them ask for a change.
+into, by a person or by the text of a card, can. Eight of them ask for a change.
 What a model says there is read back to the person, and only their own yes, in
 words of theirs that no model is asked about, makes it: see
 :mod:`app.voice.board.changing`.
@@ -239,6 +239,23 @@ class NewCard(BaseModel):
 class AgentReply(BaseModel):
     card: str = Field(description="The card whose agent is asking, named as in open_card.")
     answer: str = Field(description="What to tell the agent, in their words.")
+
+
+class AgentOnCard(NamedCard):
+    agent: str = Field(description='The team agent to put on it, by name, such as "UX".')
+
+
+class WorkflowOnCard(NamedCard):
+    workflow: str | None = Field(
+        default=None, description="The workflow's name, only if they named one."
+    )
+
+
+class Approval(NamedCard):
+    note: str | None = Field(
+        default=None,
+        description="What to tell the next agent, in their words, only if they said something.",
+    )
 
 
 class BoardBrain(GeminiBrain):
@@ -613,6 +630,10 @@ class BoardBrain(GeminiBrain):
             self.create_card,
             self.unblock_card,
             self.answer_agent,
+            self.read_agent_work,
+            self.run_agent,
+            self.run_workflow,
+            self.approve_handover,
         ]
 
     def _later(self, wanted: Callable[[Lookup], Awaitable[Opening]]) -> str:
@@ -714,6 +735,12 @@ class BoardBrain(GeminiBrain):
         return await self._ask("list_agent_sessions", self._desk.quick.agents(args.project))
 
     @needs_result_now
+    async def read_agent_work(self, args: NamedCard) -> str:
+        """What team agents such as UX or QA did on one card: what each handed over, where
+        its workflow is, who is next, and whether it waits for approval."""
+        return await self._ask("agent_runs", self._desk.quick.agent_work(args.card))
+
+    @needs_result_now
     async def read_my_day(self, args: NamedProject = NamedProject()) -> str:
         """What is on their own plate today: their plan, and their cards due or late."""
         return await self._ask("today", self._desk.quick.plate(args.project))
@@ -724,7 +751,7 @@ class BoardBrain(GeminiBrain):
         report" and "what happened today". It opens the report as well."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
 
-    # These five write nothing. See :meth:`_asked_for`.
+    # These eight write nothing. See :meth:`_asked_for`.
 
     def _want(self, change: Callable[[], Awaitable[Change]]) -> str:
         if self._wanted is not None:
@@ -764,3 +791,16 @@ class BoardBrain(GeminiBrain):
     async def answer_agent(self, args: AgentReply) -> str:
         """Ask to answer the question an agent has put on a card. Not a permission."""
         return self._want(lambda: wanting.answering(self._desk, args.card, args.answer))
+
+    async def run_agent(self, args: AgentOnCard) -> str:
+        """Ask to put one team agent on a card, such as "run QA on this"."""
+        return self._want(lambda: wanting.running(self._desk, args.card, args.agent))
+
+    async def run_workflow(self, args: WorkflowOnCard) -> str:
+        """Ask to send a card through a workflow of team agents, one after another."""
+        return self._want(lambda: wanting.starting(self._desk, args.card, args.workflow))
+
+    async def approve_handover(self, args: Approval) -> str:
+        """Ask to approve what a team agent handed over, so that the next one in the
+        workflow starts. Not a permission an agent is waiting for."""
+        return self._want(lambda: wanting.approving(self._desk, args.card, args.note))

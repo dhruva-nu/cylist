@@ -737,6 +737,10 @@ class TestWhatItCannotDo:
                 "comment_on_card",
                 "create_card",
                 "unblock_card",
+                "read_agent_work",
+                "run_agent",
+                "run_workflow",
+                "approve_handover",
                 "answer_agent",
             }
 

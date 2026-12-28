@@ -12,7 +12,15 @@ import type { TaskStatus } from '../api/client'
 import { isStatus } from '../components/taskLabels'
 
 /** A change waiting for a yes, and what each one is. */
-export type ProposalKind = 'move' | 'comment' | 'create_card' | 'unblock' | 'answer_agent'
+export type ProposalKind =
+  | 'move'
+  | 'comment'
+  | 'create_card'
+  | 'unblock'
+  | 'answer_agent'
+  | 'run_agent'
+  | 'run_workflow'
+  | 'approve_step'
 
 /** How a waiting change ended. `stale`: what was read back had stopped being true. */
 export type ProposalOutcome = 'confirmed' | 'cancelled' | 'stale'
@@ -81,6 +89,9 @@ const PROPOSAL_KINDS: readonly ProposalKind[] = [
   'create_card',
   'unblock',
   'answer_agent',
+  'run_agent',
+  'run_workflow',
+  'approve_step',
 ]
 const OUTCOMES: readonly ProposalOutcome[] = ['confirmed', 'cancelled', 'stale']
 
