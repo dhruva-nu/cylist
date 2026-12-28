@@ -49,6 +49,7 @@ class EntityType(StrEnum):
     SESSION = "session"
     SKILL = "skill"
     TASK = "task"
+    TEAM_AGENT = "team_agent"
     TEMPLATE = "template"
     TOKEN = "token"
     VAULT_NODE = "vault_node"
@@ -148,6 +149,8 @@ class Verb(StrEnum):
     SKILL_UPDATED = "skill.updated"
     SKILL_UPLOADED = "skill.uploaded"
 
+    TASK_AGENT_FINISHED = "task.agent_finished"
+    TASK_AGENT_QUEUED = "task.agent_queued"
     TASK_ARCHIVED = "task.archived"
     TASK_CHECKLIST_ADDED = "task.checklist_added"
     TASK_CHECKLIST_DELETED = "task.checklist_deleted"
@@ -163,6 +166,14 @@ class Verb(StrEnum):
     TASK_SUB_STATUS_MOVED = "task.sub_status_moved"
     TASK_SUBTASK_CREATED = "task.subtask_created"
     TASK_UPDATED = "task.updated"
+
+    TEAM_AGENT_CREATED = "team_agent.created"
+    TEAM_AGENT_DELETED = "team_agent.deleted"
+    TEAM_AGENT_TRIGGER_DELETED = "team_agent.trigger_deleted"
+    TEAM_AGENT_TRIGGER_SAVED = "team_agent.trigger_saved"
+    TEAM_AGENT_UPDATED = "team_agent.updated"
+    TEAM_AGENT_WORKFLOW_DELETED = "team_agent.workflow_deleted"
+    TEAM_AGENT_WORKFLOW_SAVED = "team_agent.workflow_saved"
 
     TEMPLATE_CREATED = "template.created"
     TEMPLATE_DELETED = "template.deleted"

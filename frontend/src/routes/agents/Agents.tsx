@@ -1,10 +1,15 @@
 /**
- * What an agent works from on a project: its skills.
+ * Everything about agents on a project, a part at a time.
+ *
+ * Who is working now, the team's agents, the lineups that put them on
+ * cards, the skills they work from, and connecting a machine. Each is
+ * a list of its own that grows, so the page shows one and lists the rest down
+ * its side; which one is in the address (`?show=`), so it can be linked to.
  *
  * Cylist is meant to be driven by an agent as readily as by a person — the
  * MCP server and the CLI already expose the whole surface — but an agent
  * pointed at a board still had to be told what it could do by whoever was
- * holding it. These are the two halves of telling it once:
+ * holding it. These are how it is told once:
  *
  * **Skills** are what you upload: the procedures somebody has written down
  * for this project. Uploads work as the file store's do, and share its blob
@@ -30,31 +35,48 @@
  * agent may do on one board is not what it may do on the next.
  */
 
-import { Link, useParams } from '@tanstack/react-router'
+import { useParams, useSearch } from '@tanstack/react-router'
 import { PageHead } from '../../components/Shell'
 import { useAnnouncer } from '../../components/ui'
-import styles from './Agents.module.css'
+import { AgentsNav } from './AgentsNav'
+import styles from './AgentsNav.module.css'
+import { Lineups } from './LineupsSection'
 import { Connect } from './ConnectSection'
+import { isAgentPart, type AgentPart } from '../../components/agentParts'
 import { Sessions } from './SessionsSection'
 import { Skills } from './SkillsSection'
+import { TeamAgents } from './TeamAgentsSection'
 
 export function Agents() {
   const { projectKey } = useParams({ from: '/p/$projectKey/agents' })
-  const { announce } = useAnnouncer()
+  const search = useSearch({ from: '/p/$projectKey/agents' })
+  // Checked here as well as in the route: the router hands on what the address
+  // said even where the route's own check dropped it.
+  const show = isAgentPart(search.show) ? search.show : 'sessions'
 
   return (
     <>
-      <PageHead title="Agents">
-        What an agent works from on this project. <b>Skills</b> are the procedures you have written
-        down for it. What it learns, it writes back into the project's{' '}
-        <Link to="/p/$projectKey/docs" params={{ projectKey }} className={styles.docsLink}>
-          Docs
-        </Link>{' '}
-        — a line on the <code>learned.md</code> of the topic it belongs to.
-      </PageHead>
-      <Sessions projectKey={projectKey} />
-      <Connect announce={announce} />
-      <Skills projectKey={projectKey} announce={announce} />
+      <PageHead title="Agents" />
+      <div className={styles.layout}>
+        <AgentsNav projectKey={projectKey} showing={show} />
+        <Part part={show} projectKey={projectKey} />
+      </div>
     </>
   )
+}
+
+function Part({ part, projectKey }: { part: AgentPart; projectKey: string }) {
+  const { announce } = useAnnouncer()
+  switch (part) {
+    case 'sessions':
+      return <Sessions projectKey={projectKey} />
+    case 'agents':
+      return <TeamAgents projectKey={projectKey} announce={announce} />
+    case 'lineups':
+      return <Lineups projectKey={projectKey} announce={announce} />
+    case 'skills':
+      return <Skills projectKey={projectKey} announce={announce} />
+    case 'connect':
+      return <Connect announce={announce} />
+  }
 }

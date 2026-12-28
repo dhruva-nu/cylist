@@ -7,6 +7,7 @@ to the imports below.
 
 from app.models.activity import Activity, ActivityArchive, Channel
 from app.models.agent import Skill
+from app.models.agent_flow import AgentFlow, AgentFlowState, AgentTrigger, AgentWorkflow
 from app.models.agent_session import (
     AgentFeedEntry,
     AgentFeedKind,
@@ -61,6 +62,7 @@ from app.models.task import (
     TaskType,
     TaskWaitingOn,
 )
+from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, TeamAgent
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
@@ -78,14 +80,21 @@ __all__ = [
     "EVERYONE_ELSE",
     "Activity",
     "ActivityArchive",
+    "AgentAbility",
     "AgentFeedEntry",
     "AgentFeedKind",
+    "AgentFlow",
+    "AgentFlowState",
     "AgentPrompt",
     "AgentPromptKind",
     "AgentPromptStatus",
+    "AgentRun",
+    "AgentRunState",
     "AgentSession",
     "AgentSessionReason",
     "AgentSessionState",
+    "AgentTrigger",
+    "AgentWorkflow",
     "ApiToken",
     "Base",
     "Blob",
@@ -139,6 +148,7 @@ __all__ = [
     "TaskTemplate",
     "TaskType",
     "TaskWaitingOn",
+    "TeamAgent",
     "TemplateStage",
     "Todo",
     "TodoState",

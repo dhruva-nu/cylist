@@ -10,6 +10,7 @@ from fastapi import APIRouter
 from app.realtime import routes as realtime
 from app.routers import (
     activity,
+    agent_flows,
     agent_sessions,
     agents,
     auth,
@@ -29,6 +30,7 @@ from app.routers import (
     roles,
     setup,
     tasks,
+    team_agents,
     templates,
     today,
     tokens,
@@ -72,6 +74,9 @@ api_router.include_router(docs.router)
 # After `files`, whose blob store and `clean_name` a skill upload shares.
 api_router.include_router(agents.router)
 api_router.include_router(voice.router)
+# After `tasks`, whose cards an agent is put on.
+api_router.include_router(team_agents.router)
+api_router.include_router(agent_flows.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —

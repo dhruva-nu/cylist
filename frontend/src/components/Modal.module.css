@@ -106,9 +106,15 @@
   padding: 9px 12px;
   border: 1px solid var(--line-2);
   border-radius: var(--radius-control);
-  background: var(--paper);
+  /* The colour alone: `background` would take a select's arrow with it. */
+  background-color: var(--paper);
   color: var(--ink);
   font: inherit;
+}
+
+/* Room for that arrow. */
+.field select {
+  padding-right: 34px;
 }
 
 .field textarea {

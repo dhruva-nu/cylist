@@ -1,0 +1,60 @@
+/* The parts down the left, the one that is open beside them. Under 900px, where
+   the frame stacks, the parts are a row over it instead. */
+.layout {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+
+.nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav a {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: var(--radius-control);
+  color: var(--ink-2);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.nav a:hover {
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+/* Lit as the sidebar's areas are: the same statement, this one of these. */
+.nav a.on {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.count {
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  opacity: 0.75;
+}
+
+@media (max-width: 899px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 20px;
+  }
+
+  .nav ul {
+    flex-flow: row wrap;
+  }
+}

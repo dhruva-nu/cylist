@@ -233,21 +233,21 @@ describe('what the voice opens', () => {
   })
 
   it('leaves a page whose only text is what the page suggested', async () => {
-    await speakTo('/p/ATL/agents')
+    await speakTo('/p/ATL/agents?show=connect')
     await screen.findByDisplayValue('Claude Code')
     open({ kind: 'goal', ref: 'ATL-G1' })
     await waitFor(() => expect(address()).toBe('/p/ATL/goals/ATL-G1'))
   })
 
   it('goes nowhere while something typed would be lost, and says why', async () => {
-    await speakTo('/p/ATL/agents')
+    await speakTo('/p/ATL/agents?show=connect')
     const box = await screen.findByLabelText('Which machine this is for')
     await userEvent.clear(box)
     await userEvent.type(box, 'The laptop')
 
     open({ kind: 'goal', ref: 'ATL-G1' })
 
-    expect(address()).toBe('/p/ATL/agents')
+    expect(address()).toBe('/p/ATL/agents?show=connect')
     expect(screen.getByDisplayValue('The laptop')).toBeTruthy()
     expect(screen.getByText('You have a form open. Save or close it, then ask again.')).toBeTruthy()
   })

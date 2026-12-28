@@ -18,6 +18,7 @@ import { History } from './History'
 import { PrRefsRead } from './PullRequests'
 import { StallPanel } from './StallPanel'
 import { SubtasksRead } from './Subtasks'
+import { TeamAgentRuns } from './TeamAgentRuns'
 import { useCommentAuthor } from './useCommentAuthor'
 import { useCommentDeleting } from './useCommentDeleting'
 import { useRefreshTask } from './useRefreshTask'
@@ -237,6 +238,10 @@ export function TaskDetailView({
             announce={announce}
             onDone={onDone}
           />
+        </ReadField>
+
+        <ReadField label="Team agents">
+          <TeamAgentRuns projectKey={projectKey} taskRef={task.reference} announce={announce} />
         </ReadField>
 
         <ReadField label="Timeline">

@@ -4,8 +4,8 @@ One more kind of change for ``voice_proposals`` to hold. Downgrading drops the
 rows of that kind, which are only the record of what was asked: a card that was
 unblocked stays unblocked, and its history says so.
 
-Revision ID: 0057
-Revises: 0056
+Revision ID: 0059
+Revises: 0058
 Created: 2026-12-26
 """
 
@@ -15,8 +15,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0057"
-down_revision: str | None = "0056"
+revision: str = "0059"
+down_revision: str | None = "0058"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
