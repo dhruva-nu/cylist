@@ -1,0 +1,60 @@
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.run {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.run summary {
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  cursor: pointer;
+}
+
+.error {
+  overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}
+
+/* The card's lineup: above the runs, which are what it has done. */
+.flow,
+.compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.decide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.decide input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.link {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+  text-decoration: underline;
+  cursor: pointer;
+}

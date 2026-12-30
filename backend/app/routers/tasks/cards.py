@@ -393,15 +393,7 @@ async def change_status(
     `waiting_on` replaces whoever the task was previously waiting on. Going
     back to `active` clears those tags.
     """
-    updated, entry = await tasks.change_status(session, task, body)
-    status_change = tasks.field_change("status", "status", entry.meta["from"], entry.meta["to"])
-    await record_on_card(
-        session,
-        principal,
-        Verb.TASK_STATUS_CHANGED,
-        updated,
-        {**entry.meta, "changes": [status_change]},
-    )
+    updated = await acts.change_status(session, principal, task, body)
     return await task_detail(session, updated)
 
 

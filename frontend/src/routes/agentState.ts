@@ -181,28 +181,37 @@ export function sessionPill(session: AgentSessionRead): SessionPill {
       return { tone: 'stale', label: 'Disconnected', ...ended }
     return { tone: 'done', label: 'Finished', ...ended }
   }
-  if (session.state === 'working') {
-    return {
-      tone: 'working',
-      label: 'Working',
-      sinceVerb: 'working since',
-      sinceAt: session.state_changed_at,
-    }
+  const { tone, label } = openState(session)
+  if (tone === 'working') {
+    return { tone, label, sinceVerb: 'working since', sinceAt: session.state_changed_at }
   }
-  const waiting = { tone: 'waiting' as const, sinceVerb: 'waiting since' as const }
   const open = isAnswerable(session.prompt) ? session.prompt : null
-  if (open) {
+  return {
+    tone,
+    label,
+    sinceVerb: 'waiting since',
+    sinceAt: open?.asked_at ?? session.state_changed_at,
+  }
+}
+
+/** What an agent that has not finished is doing, in a few words: one session, or a card's. */
+export function openState({
+  state,
+  reason,
+  prompt,
+}: Pick<AgentPresence, 'state' | 'reason' | 'prompt'>): {
+  tone: 'working' | 'waiting'
+  label: string
+} {
+  if (state === 'working') return { tone: 'working', label: 'Working' }
+  if (isAnswerable(prompt)) {
+    const question = prompt.kind === 'question'
     return {
-      ...waiting,
-      label: open.kind === 'question' ? 'Waiting: a question for you' : 'Waiting: permission',
-      sinceAt: open.asked_at,
+      tone: 'waiting',
+      label: question ? 'Waiting: a question for you' : 'Waiting: permission',
     }
   }
-  return {
-    ...waiting,
-    label: session.reason === 'idle' ? 'Waiting: idle' : 'Waiting for your reply',
-    sinceAt: session.state_changed_at,
-  }
+  return { tone: 'waiting', label: reason === 'idle' ? 'Waiting: idle' : 'Waiting for your reply' }
 }
 
 /**

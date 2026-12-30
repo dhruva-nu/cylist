@@ -3075,6 +3075,319 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_ref}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's team agents
+         * @description The roles an agent can be given on this project, by name, a page at a time.
+         */
+        get: operations["list_agents_api_v1_projects__project_ref__agents_get"];
+        put?: never;
+        /**
+         * Add a team agent
+         * @description Write down a role once, for anybody on the project to put on a card.
+         */
+        post: operations["create_agent_api_v1_projects__project_ref__agents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a team agent */
+        get: operations["get_agent_api_v1_agents__agent_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a team agent
+         * @description Take it off the project. Its finished runs stay on their cards.
+         */
+        delete: operations["delete_agent_api_v1_agents__agent_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a team agent
+         * @description Change any of its fields. A run already claimed keeps what it started with.
+         */
+        patch: operations["update_agent_api_v1_agents__agent_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_ref}/agent-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the agents that have been put on a task
+         * @description Newest first, a page at a time, with what each one handed over.
+         */
+        get: operations["list_runs_api_v1_tasks__task_ref__agent_runs_get"];
+        put?: never;
+        /**
+         * Put a team agent on a task
+         * @description Queue a run. It starts when a `cylist runner` claims it — yours, or one
+         *     whose owner takes anybody's.
+         */
+        post: operations["queue_run_api_v1_tasks__task_ref__agent_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-runs/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Take the next agent run waiting on a project
+         * @description For runners. Hands over the oldest run this one can play, marked
+         *     `running`, or null when none is waiting.
+         */
+        post: operations["claim_run_api_v1_projects__project_ref__agent_runs_claim_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/beat": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say that a run's runner is still there
+         * @description For runners, every few seconds. If the answer's `state` is not
+         *     `running`, somebody cancelled it: stop the agent.
+         */
+        post: operations["beat_run_api_v1_agent_runs__run_id__beat_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say how a run went
+         * @description For runners. The handover is what the next agent on the card is given.
+         */
+        post: operations["finish_run_api_v1_agent_runs__run_id__finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an agent run
+         * @description Take a waiting run off the queue, or stop one that is running.
+         */
+        post: operations["cancel_run_api_v1_agent_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's agent workflows
+         * @description The orders of agents the project has named, a page at a time.
+         */
+        get: operations["list_workflows_api_v1_projects__project_ref__agent_workflows_get"];
+        put?: never;
+        /**
+         * Add an agent workflow
+         * @description Name an order of agents. Each is given what those before it handed over.
+         */
+        post: operations["create_workflow_api_v1_projects__project_ref__agent_workflows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-workflows/{workflow_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an agent workflow */
+        delete: operations["delete_workflow_api_v1_agent_workflows__workflow_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an agent workflow
+         * @description Cards already going through it keep the steps they started with.
+         */
+        patch: operations["update_workflow_api_v1_agent_workflows__workflow_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-triggers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's agent triggers
+         * @description The rules that put agents on cards, by name, a page at a time.
+         */
+        get: operations["list_triggers_api_v1_projects__project_ref__agent_triggers_get"];
+        put?: never;
+        /**
+         * Add an agent trigger
+         * @description Start an agent or a workflow whenever a card arrives in a column. What it
+         *     starts is queued for the caller's own runner.
+         */
+        post: operations["create_trigger_api_v1_projects__project_ref__agent_triggers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-triggers/{trigger_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete an agent trigger */
+        delete: operations["delete_trigger_api_v1_agent_triggers__trigger_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an agent trigger
+         * @description Change any of its fields, or turn it off. What it starts from now on is
+         *     queued for the caller's runner.
+         */
+        patch: operations["update_trigger_api_v1_agent_triggers__trigger_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/tasks/{task_ref}/agent-flows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the agent workflows a task has been through
+         * @description Newest first, a page at a time. The runs name the flow they belong to.
+         */
+        get: operations["list_flows_api_v1_tasks__task_ref__agent_flows_get"];
+        put?: never;
+        /**
+         * Send a task through an agent workflow
+         * @description A saved workflow, or steps for this card alone. The first agent is queued now.
+         */
+        post: operations["start_flow_api_v1_tasks__task_ref__agent_flows_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-flows/{flow_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a stopped workflow on, or back
+         * @description Approve what a step handed over, or run that step again with a note. One
+         *     that failed can only be run again, which also unblocks the card.
+         */
+        post: operations["resume_flow_api_v1_agent_flows__flow_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-flows/{flow_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an agent workflow
+         * @description Stop it where it is, with the agent running for it.
+         */
+        post: operations["cancel_flow_api_v1_agent_flows__flow_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3182,6 +3495,12 @@ export interface components {
             };
         };
         /**
+         * AgentAbility
+         * @description One thing an agent may do beyond reading. None of them is read only.
+         * @enum {string}
+         */
+        AgentAbility: "edit_files" | "run_commands" | "move_cards";
+        /**
          * AgentFeedEntryRead
          * @description One line of what an agent read, edited, ran or said on a card.
          */
@@ -3231,6 +3550,89 @@ export interface components {
              */
             next: string | null;
         };
+        /**
+         * AgentFlowPage
+         * @description A page of a card's workflows, newest first.
+         */
+        AgentFlowPage: {
+            /** Items */
+            items: components["schemas"]["AgentFlowRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** AgentFlowRead */
+        AgentFlowRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["WorkflowStepRead"][];
+            /**
+             * Position
+             * @description The step it is on or stopped at, counting from nought.
+             */
+            position: number;
+            state: components["schemas"]["AgentFlowState"];
+            /** Requested By */
+            requested_by: string | null;
+            /**
+             * Triggered
+             * @description Whether a trigger started it, rather than a person.
+             */
+            triggered: boolean;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AgentFlowResume */
+        AgentFlowResume: {
+            /**
+             * Again
+             * @description Run the step it stopped at once more, rather than go on to the next.
+             * @default false
+             */
+            again: boolean;
+            /**
+             * Note
+             * @description Something to tell the agent that runs next.
+             */
+            note?: string | null;
+        };
+        /**
+         * AgentFlowStart
+         * @description A saved workflow, or steps for this card alone.
+         */
+        AgentFlowStart: {
+            /** Workflow Id */
+            workflow_id?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["WorkflowStep"][] | null;
+        };
+        /**
+         * AgentFlowState
+         * @description Where a card is in its workflow.
+         * @enum {string}
+         */
+        AgentFlowState: "pending" | "running" | "waiting" | "done" | "failed" | "cancelled";
         /**
          * AgentPresence
          * @description What a card says about the agents on it, reduced to one border.
@@ -3470,6 +3872,128 @@ export interface components {
             client_session_id?: string | null;
         };
         /**
+         * AgentRunClaim
+         * @description What a runner can play, and whose runs it will take.
+         */
+        AgentRunClaim: {
+            /** Harnesses */
+            harnesses: string[];
+            /**
+             * Anyone
+             * @description Take runs anybody on the project asked for. Off, only the caller's own: a run is instructions somebody else may have written, carried out on this machine.
+             * @default false
+             */
+            anyone: boolean;
+        };
+        /** AgentRunCreate */
+        AgentRunCreate: {
+            /**
+             * Agent Id
+             * Format: uuid
+             * @description One of the project's team agents.
+             */
+            agent_id: string;
+        };
+        /** AgentRunFinish */
+        AgentRunFinish: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "done" | "failed";
+            /** Handover */
+            handover?: string | null;
+            /** Error */
+            error?: string | null;
+        };
+        /** AgentRunOffer */
+        AgentRunOffer: {
+            /** @description Null when nothing is waiting. */
+            claimed: components["schemas"]["ClaimedRun"] | null;
+        };
+        /**
+         * AgentRunPage
+         * @description A page of a card's agent runs, newest first.
+         */
+        AgentRunPage: {
+            /** Items */
+            items: components["schemas"]["AgentRunRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** AgentRunRead */
+        AgentRunRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Task Reference */
+            task_reference: string;
+            /**
+             * Agent Id
+             * @description Null once the agent has been deleted.
+             */
+            agent_id: string | null;
+            /** Agent Name */
+            agent_name: string;
+            state: components["schemas"]["AgentRunState"];
+            /** Requested By */
+            requested_by: string | null;
+            /** Requested By Name */
+            requested_by_name: string | null;
+            /**
+             * Flow Id
+             * @description The workflow it is a step of, if it is one.
+             */
+            flow_id: string | null;
+            /**
+             * Step
+             * @description Which step, counting from nought.
+             */
+            step: number | null;
+            /**
+             * Note
+             * @description What the person who sent it on had to say.
+             */
+            note: string | null;
+            /**
+             * Harness
+             * @description What it was run in. Null until it is claimed.
+             */
+            harness: string | null;
+            /**
+             * Handover
+             * @description What the agent left for whoever is next.
+             */
+            handover: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Finished At */
+            finished_at: string | null;
+        };
+        /**
+         * AgentRunState
+         * @description Where a run is.
+         * @enum {string}
+         */
+        AgentRunState: "queued" | "running" | "done" | "failed" | "cancelled";
+        /**
          * AgentSessionPage
          * @description A page of a card's agent sessions: the open ones first.
          */
@@ -3570,6 +4094,187 @@ export interface components {
          * @enum {string}
          */
         AgentSessionState: "working" | "waiting" | "done";
+        /**
+         * AgentTriggerCreate
+         * @description Exactly one of ``agent_id`` and ``workflow_id``.
+         */
+        AgentTriggerCreate: {
+            /**
+             * Name
+             * @example Review what is dev complete
+             */
+            name: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * To Column Id
+             * Format: uuid
+             * @description The column a card has to arrive in.
+             */
+            to_column_id: string;
+            /**
+             * Needs Pr
+             * @description Only a card with a pull request. One added once the card is in the column counts too.
+             * @default false
+             */
+            needs_pr: boolean;
+            /**
+             * Template Id
+             * @description Only cards of this template.
+             */
+            template_id?: string | null;
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Workflow Id */
+            workflow_id?: string | null;
+        };
+        /**
+         * AgentTriggerPage
+         * @description A page of a project's agent triggers, by name.
+         */
+        AgentTriggerPage: {
+            /** Items */
+            items: components["schemas"]["AgentTriggerRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** AgentTriggerRead */
+        AgentTriggerRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * To Column Id
+             * Format: uuid
+             */
+            to_column_id: string;
+            /** Needs Pr */
+            needs_pr: boolean;
+            /** Template Id */
+            template_id: string | null;
+            /** Agent Id */
+            agent_id: string | null;
+            /** Workflow Id */
+            workflow_id: string | null;
+            /**
+             * Run As
+             * @description Whose runner takes what it starts: its last editor.
+             */
+            run_as: string | null;
+            /** Run As Name */
+            run_as_name: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AgentTriggerUpdate
+         * @description Every field optional. Naming an agent takes the workflow off, and the
+         *     other way round. Saving it makes its runs the caller's.
+         */
+        AgentTriggerUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** To Column Id */
+            to_column_id?: string | null;
+            /** Needs Pr */
+            needs_pr?: boolean | null;
+            /** Template Id */
+            template_id?: string | null;
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Workflow Id */
+            workflow_id?: string | null;
+        };
+        /**
+         * AgentWorkflowCreate
+         * @description An order of agents, by a name to pick it by.
+         */
+        AgentWorkflowCreate: {
+            /**
+             * Name
+             * @example PM, UX, Coding
+             */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["WorkflowStep"][];
+        };
+        /**
+         * AgentWorkflowPage
+         * @description A page of a project's agent workflows, by name.
+         */
+        AgentWorkflowPage: {
+            /** Items */
+            items: components["schemas"]["AgentWorkflowRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** AgentWorkflowRead */
+        AgentWorkflowRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Steps */
+            steps: components["schemas"]["WorkflowStepRead"][];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * AgentWorkflowUpdate
+         * @description Every field optional. A card already going through it is not changed.
+         */
+        AgentWorkflowUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["WorkflowStep"][] | null;
+        };
         /**
          * Alternative
          * @description A section the router weighed and did not choose.
@@ -3702,6 +4407,19 @@ export interface components {
          * @enum {string}
          */
         ChecklistState: "open" | "done" | "cancelled";
+        /**
+         * ClaimedRun
+         * @description Everything a runner needs to start: the run, who to be, and what came before.
+         */
+        ClaimedRun: {
+            run: components["schemas"]["AgentRunRead"];
+            agent: components["schemas"]["TeamAgentRead"];
+            /**
+             * Handovers
+             * @description What earlier runs on this card handed over, oldest first.
+             */
+            handovers: components["schemas"]["PriorHandover"][];
+        };
         /**
          * ClearanceUpdate
          * @description Says how sensitive a thing a role may read.
@@ -6014,6 +6732,13 @@ export interface components {
          * @enum {string}
          */
         PrState: "raised" | "approved" | "merged";
+        /** PriorHandover */
+        PriorHandover: {
+            /** Agent Name */
+            agent_name: string;
+            /** Handover */
+            handover: string;
+        };
         /** ProjectCreate */
         ProjectCreate: {
             /**
@@ -7487,6 +8212,114 @@ export interface components {
              */
             pr_refs?: components["schemas"]["PrRef"][] | null;
         };
+        /**
+         * TeamAgentCreate
+         * @description A role for an agent to play on this project.
+         */
+        TeamAgentCreate: {
+            /**
+             * Name
+             * @example UX
+             */
+            name: string;
+            /**
+             * Instructions
+             * @description Who it is and how it works, in markdown.
+             */
+            instructions: string;
+            /**
+             * Handover
+             * @description What it has to end with, e.g. 'the pull request's link'.
+             */
+            handover?: string | null;
+            /**
+             * Abilities
+             * @description What it may do beyond reading. Empty is read only.
+             */
+            abilities?: components["schemas"]["AgentAbility"][];
+            /**
+             * Skill Ids
+             * @description Skills on this project to hand it.
+             */
+            skill_ids?: string[];
+            /**
+             * Harness
+             * @description The harness that has to play it, e.g. `claude`. Null is any.
+             */
+            harness?: string | null;
+            /** Model */
+            model?: string | null;
+        };
+        /**
+         * TeamAgentPage
+         * @description A page of a project's team agents, by name.
+         */
+        TeamAgentPage: {
+            /** Items */
+            items: components["schemas"]["TeamAgentRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** TeamAgentRead */
+        TeamAgentRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Project Id
+             * Format: uuid
+             */
+            project_id: string;
+            /** Name */
+            name: string;
+            /** Instructions */
+            instructions: string;
+            /** Handover */
+            handover: string | null;
+            /** Abilities */
+            abilities: components["schemas"]["AgentAbility"][];
+            /** Skill Ids */
+            skill_ids: string[];
+            /** Harness */
+            harness: string | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * TeamAgentUpdate
+         * @description Every field optional; one left out is left alone.
+         */
+        TeamAgentUpdate: {
+            /** Name */
+            name?: string | null;
+            /** Instructions */
+            instructions?: string | null;
+            /** Handover */
+            handover?: string | null;
+            /** Abilities */
+            abilities?: components["schemas"]["AgentAbility"][] | null;
+            /** Skill Ids */
+            skill_ids?: string[] | null;
+            /** Harness */
+            harness?: string | null;
+            /** Model */
+            model?: string | null;
+        };
         /** TemplateCreate */
         TemplateCreate: {
             /** Name */
@@ -7977,6 +8810,35 @@ export interface components {
             /** Position */
             position?: number | null;
             default_sensitivity?: components["schemas"]["Sensitivity"] | null;
+        };
+        /**
+         * WorkflowStep
+         * @description One agent's turn.
+         */
+        WorkflowStep: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /**
+             * Approve
+             * @description Wait for a person to look at what it handed over before the next step.
+             * @default false
+             */
+            approve: boolean;
+        };
+        /** WorkflowStepRead */
+        WorkflowStepRead: {
+            /**
+             * Agent Id
+             * Format: uuid
+             */
+            agent_id: string;
+            /** Agent Name */
+            agent_name: string;
+            /** Approve */
+            approve: boolean;
         };
         /** WrapUp */
         WrapUp: {
@@ -13758,6 +14620,876 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    list_agents_api_v1_projects__project_ref__agents_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_agent_api_v1_projects__project_ref__agents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description The project already has an agent by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_agent_api_v1_agents__agent_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_agent_api_v1_agents__agent_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description A workflow or a trigger still uses it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_agent_api_v1_agents__agent_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TeamAgentUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TeamAgentRead"];
+                };
+            };
+            /** @description The project already has an agent by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_tasks__task_ref__agent_runs_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    queue_run_api_v1_tasks__task_ref__agent_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description The card already has an agent queued or running. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    claim_run_api_v1_projects__project_ref__agent_runs_claim_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunClaim"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunOffer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    beat_run_api_v1_agent_runs__run_id__beat_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    finish_run_api_v1_agent_runs__run_id__finish_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRunFinish"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_run_api_v1_agent_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_workflows_api_v1_projects__project_ref__agent_workflows_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_workflow_api_v1_projects__project_ref__agent_workflows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRead"];
+                };
+            };
+            /** @description The project already has a workflow by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_workflow_api_v1_agent_workflows__workflow_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description A trigger still starts it. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workflow_api_v1_agent_workflows__workflow_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workflow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentWorkflowUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentWorkflowRead"];
+                };
+            };
+            /** @description The project already has a workflow by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_triggers_api_v1_projects__project_ref__agent_triggers_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTriggerPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_trigger_api_v1_projects__project_ref__agent_triggers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTriggerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTriggerRead"];
+                };
+            };
+            /** @description The project already has a trigger by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_trigger_api_v1_agent_triggers__trigger_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_trigger_api_v1_agent_triggers__trigger_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trigger_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTriggerUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTriggerRead"];
+                };
+            };
+            /** @description The project already has a trigger by that name. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_flows_api_v1_tasks__task_ref__agent_flows_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFlowPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_flow_api_v1_tasks__task_ref__agent_flows_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The task's id, or its reference such as `ATL-41` (case-insensitive). */
+                task_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentFlowStart"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFlowRead"];
+                };
+            };
+            /** @description The card already has an agent. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_flow_api_v1_agent_flows__flow_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentFlowResume"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFlowRead"];
+                };
+            };
+            /** @description It is not waiting for anybody. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_flow_api_v1_agent_flows__flow_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flow_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentFlowRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
             };
         };
     };

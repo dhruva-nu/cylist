@@ -1,6 +1,5 @@
-/* Two stacked halves — the skills you give an agent, and what it writes back.
-   A wide page, so each is a full-width band rather than a tile in a grid: both
-   are lists that grow, and a list reads down a column. */
+/* One part of the page: its heading over a list that grows, so it is a
+   full-width band rather than a tile in a grid. */
 .section {
   margin-bottom: 40px;
 }

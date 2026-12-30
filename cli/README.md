@@ -223,6 +223,7 @@ cylist repo setup ATL [--path PATH] [--dry-run]
 cylist setup                           token, hooks and MCP, in one command
 cylist work ATL-41 [-- --model opus]   open Claude Code on a card
 cylist run ATL-41 [PROMPT] [--model M] run an agent on a card, answered from the board
+cylist runner ATL [--anyone] [--once]  play the project's team agents on this machine
 cylist hook install                    wire the board up to Claude Code's hooks
 cylist hook uninstall
 ```
@@ -457,6 +458,48 @@ changes. The cylist hooks still fire inside it but stay quiet, since the
 session is not bound through them. A session started this way can be picked
 up later in a terminal with `claude --resume <session id>`; the id is printed
 when it starts.
+
+## Running the team's agents
+
+A **team agent** is a role written down on a project's Agents page: UX, PM,
+Coding. Anybody on the project can put one on a card. It runs on your machine,
+not on the server, once a runner is open in the project's repository:
+
+```sh
+cylist runner ATL                 # takes the runs you asked for
+cylist runner ATL --anyone        # and everybody else's
+cylist runner ATL --base origin/main
+```
+
+`--anyone` runs instructions other people wrote, with this machine's logins, so
+it is off unless you ask for it.
+
+The harness is started through the [Agent Client
+Protocol](https://agentclientprotocol.com), and needs Node.js 22 or later.
+There are two, Claude and Codex. An agent can say which it needs; one that
+takes any gets Claude, or the first you name:
+
+```sh
+cylist runner ATL --harness codex
+```
+
+`CYLIST_ACP_CLAUDE` and `CYLIST_ACP_CODEX` replace the command that starts each.
+Another harness is an entry in `cylist_cli/harnesses.py`.
+
+Several agents can work on a card in order, as a **workflow**. The next one is
+queued as soon as the last is done, or once somebody approves it on the card, so
+an open runner carries a card from one end to the other. A **trigger** starts an
+agent or a workflow when a card reaches a column. Its runs belong to whoever
+saved it last.
+
+Each card gets a git worktree and a branch, `agent/atl-41`, that every agent on
+it shares. What an agent may do is decided by the runner: a tool it was not
+given is taken away, edits inside the worktree go ahead, and commands and
+anything else are approved on the card. Claude does not ask about commands it
+knows only read. Codex runs commands in its own read-only sandbox and asks before
+leaving it, and ends its turn if the answer is no. MCP servers in your own Codex
+configuration are there for the agent too. None of this is a full sandbox: an
+approved command can do whatever you can.
 
 ## Setting a repository up to use a board
 

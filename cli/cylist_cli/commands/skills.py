@@ -336,7 +336,7 @@ def _pull_one(
         folder = ctx.client.get(f"/skills/{skill['id']}/folder")
     except ApiError as exc:
         return Outcome(str(skill["name"]), "-", "failed", destination, reason=exc.message)
-    return _install(project, folder, destination, force=force)
+    return install(project, folder, destination, force=force)
 
 
 def _emit_outcomes(outcomes: list[Outcome], destination: Path, *, new_directory: bool) -> None:
@@ -449,7 +449,7 @@ def _choose(skills: list[dict[str, Any]], names: list[str], project: str) -> lis
     return chosen
 
 
-def _install(project: str, folder: dict[str, Any], destination: Path, *, force: bool) -> Outcome:
+def install(project: str, folder: dict[str, Any], destination: Path, *, force: bool) -> Outcome:
     skill = folder["skill"]
     name = str(folder.get("folder", ""))
     if not FOLDER_NAME.match(name):

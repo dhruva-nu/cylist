@@ -1,0 +1,98 @@
+/* The team's agents: the list on the Agents page, and the dialog that writes one. */
+.name {
+  color: var(--ink);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+/* The first line or two of its instructions, enough to tell it from the rest. */
+.excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-base);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: var(--weight-regular);
+}
+
+.choice input {
+  flex: none;
+  width: auto;
+}
+
+.quiet {
+  color: var(--ink-3);
+}
+
+.toggles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.toggles .toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font-weight: var(--weight-regular);
+  cursor: pointer;
+}
+
+.toggle input {
+  flex: none;
+  width: auto;
+  margin: 0;
+}
+
+.more summary {
+  color: var(--ink-2);
+  cursor: pointer;
+}
+
+.more > div {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 16px;
+}
+
+/* A lineup's start rules, in its dialog. */
+.rules {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rule {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.rule select {
+  flex: 1;
+  min-width: 160px;
+}
