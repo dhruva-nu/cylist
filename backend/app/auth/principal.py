@@ -48,6 +48,14 @@ class Principal:
     scopes: frozenset[Scope]
     channel: Channel
 
+    run_id: UUID | None = None
+    """The agent run this credential was minted for, when an agent on our servers
+    holds it. ``None`` for everybody else."""
+
+    project_id: UUID | None = None
+    """The only project this credential reaches, whatever else its person is on.
+    Set with :attr:`run_id`."""
+
     def has(self, scope: Scope) -> bool:
         return scope in self.scopes
 

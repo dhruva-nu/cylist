@@ -32,6 +32,8 @@ NEW_KEY = base64.urlsafe_b64encode(b"n" * 32).decode()
 
 ATLAS = {"key": "ATL", "name": "Atlas Billing Migration"}
 RECEIVER = "https://ci.example.com/cylist"
+NO_SERVER = {"project_server": 0, "agent_credential": 0}
+"""The other sealed tables, empty here; test_server_runs.py rotates those."""
 
 
 def _rotated(settings: Settings) -> Settings:
@@ -150,7 +152,7 @@ class TestReseal:
         # A batch smaller than either table, so the cursor has to move.
         report = await reseal(database, cipher_for(_rotated(settings).vault_keyring), batch=2)
 
-        assert report.resealed == {"vault_secret": 5, "hook": 2}
+        assert report.resealed == {**NO_SERVER, "vault_secret": 5, "hook": 2}
         assert report.unreadable == []
         assert report.remaining == {2: 7}
         assert report.retirable == (1,)
@@ -192,7 +194,7 @@ class TestReseal:
 
         again = await reseal(database, cipher)
 
-        assert again.resealed == {"vault_secret": 0, "hook": 0}
+        assert again.resealed == {**NO_SERVER, "vault_secret": 0, "hook": 0}
         assert again.remaining == {2: 7}
 
     async def test_the_binding_survives(
@@ -242,7 +244,7 @@ class TestReseal:
         assert [(row.table, row.row_id, row.key_version) for row in report.unreadable] == [
             ("vault_secret", broken, 1)
         ]
-        assert report.resealed == {"vault_secret": 4, "hook": 2}
+        assert report.resealed == {**NO_SERVER, "vault_secret": 4, "hook": 2}
         assert report.remaining == {1: 1, 2: 6}
         # Still needed by that row, so not offered for retirement.
         assert report.retirable == ()

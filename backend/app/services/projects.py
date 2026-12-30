@@ -186,12 +186,17 @@ async def require_reachable(
     nobody behind it reaches nothing (CYLIST-119): see
     :func:`app.services.people.is_bootstrap`.
 
+    A credential minted for an agent run is narrower than its person: it
+    reaches the run's own project and no other they are on.
+
     Raises:
         NotFoundError: ``refusal``, if the caller may not see the project.
     """
     if principal.person_id is None:
         if await people.is_bootstrap(session, principal):
             return
+        raise refusal
+    if principal.project_id not in (None, project_id):
         raise refusal
     if not await is_member(session, project_id, principal.person_id):
         raise refusal
@@ -205,11 +210,10 @@ async def reachable_ids(session: AsyncSession, principal: Principal) -> list[UUI
     """
     if principal.person_id is None:
         return None if await people.is_bootstrap(session, principal) else []
-    return list(
-        await session.scalars(
-            select(ProjectMember.project_id).where(ProjectMember.person_id == principal.person_id)
-        )
-    )
+    mine = select(ProjectMember.project_id).where(ProjectMember.person_id == principal.person_id)
+    if principal.project_id is not None:
+        mine = mine.where(ProjectMember.project_id == principal.project_id)
+    return list(await session.scalars(mine))
 
 
 async def list_projects(

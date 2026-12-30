@@ -13,6 +13,7 @@ from app.models.team_agent import (
     NAME_MAX_LENGTH,
     AgentAbility,
     AgentRunState,
+    RunPlace,
 )
 from app.services.commands.base import Command
 
@@ -28,6 +29,17 @@ Instructions = Annotated[
 ]
 Harness = Annotated[
     str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=HARNESS_MAX_LENGTH)
+]
+
+
+Place = Annotated[
+    RunPlace,
+    Field(
+        description=(
+            "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever "
+            "asked and has to be on for the project."
+        )
+    ),
 ]
 
 
@@ -107,6 +119,7 @@ class AgentTriggerCreate(Command):
     template_id: UUID | None = Field(default=None, description="Only cards of this template.")
     agent_id: UUID | None = None
     workflow_id: UUID | None = None
+    place: Place = RunPlace.MACHINE
 
 
 class AgentTriggerUpdate(Command):
@@ -120,6 +133,7 @@ class AgentTriggerUpdate(Command):
     template_id: UUID | None = None
     agent_id: UUID | None = None
     workflow_id: UUID | None = None
+    place: Place | None = None
 
 
 class AgentFlowStart(Command):
@@ -127,6 +141,7 @@ class AgentFlowStart(Command):
 
     workflow_id: UUID | None = None
     steps: Steps | None = None
+    place: Place = RunPlace.MACHINE
 
 
 class AgentFlowResume(Command):
@@ -141,6 +156,7 @@ class AgentFlowResume(Command):
 
 class AgentRunCreate(Command):
     agent_id: UUID = Field(description="One of the project's team agents.")
+    place: Place = RunPlace.MACHINE
 
 
 class AgentRunClaim(Command):

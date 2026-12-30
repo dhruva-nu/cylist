@@ -79,6 +79,29 @@ kubectl -n "$STAGING" exec -i "$POSTGRES_POD" -c postgres -- sh -c \
    } | psql --quiet --output=/dev/null -v ON_ERROR_STOP=1 --single-transaction \
        -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < "$work/prod.dump"
 
+step "Taking out what runs agents on the server"
+# Staging shares production's vault key, so it could open people's Claude and
+# Codex keys and push to production's repositories; and a run queued in
+# production would be run twice. All of it goes before the app comes back. The
+# check is for a production not yet migrated to have these tables.
+# shellcheck disable=SC2016  # expanded in the pod
+kubectl -n "$STAGING" exec -i "$POSTGRES_POD" -c postgres -- sh -c \
+  'psql --quiet -v ON_ERROR_STOP=1 --single-transaction -U "$POSTGRES_USER" -d "$POSTGRES_DB"' << 'SQL'
+DO $$
+BEGIN
+  IF to_regclass('public.agent_credential') IS NOT NULL THEN
+    DELETE FROM agent_credential;
+    DELETE FROM project_server;
+    DELETE FROM api_token WHERE run_id IS NOT NULL;
+    UPDATE agent_run SET state = 'cancelled', finished_at = now()
+      WHERE place = 'server' AND state IN ('queued', 'running');
+    UPDATE agent_flow SET state = 'cancelled'
+      WHERE place = 'server' AND state IN ('pending', 'running', 'waiting');
+  END IF;
+END
+$$;
+SQL
+
 step "Copying the uploaded files"
 # A short-lived pod holding staging's blobs volume while the app is down,
 # running as the app's uid so the files stay the app's.

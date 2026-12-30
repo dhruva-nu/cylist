@@ -145,7 +145,7 @@ def main(argv: list[str] | None = None) -> int:
     subcommands.add_parser("generate-vault-key", help="Generate CYLIST_VAULT_KEY.")
     resealing = subcommands.add_parser(
         "vault-reseal",
-        help="Re-encrypt every vault and hook secret under the newest vault key.",
+        help="Re-encrypt every stored secret under the newest vault key.",
     )
     resealing.add_argument(
         "--batch-size",

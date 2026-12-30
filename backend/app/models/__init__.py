@@ -37,6 +37,7 @@ from app.models.permission import (
 from app.models.person import Person, PersonKind
 from app.models.project import Project, ProjectMember
 from app.models.role import ProjectRole
+from app.models.server_run import AgentCredential, ProjectServer
 from app.models.task import (
     ChecklistState,
     CommentKind,
@@ -49,7 +50,7 @@ from app.models.task import (
     TaskType,
     TaskWaitingOn,
 )
-from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, TeamAgent
+from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, RunPlace, TeamAgent
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
@@ -59,6 +60,7 @@ __all__ = [
     "Activity",
     "ActivityArchive",
     "AgentAbility",
+    "AgentCredential",
     "AgentFeedEntry",
     "AgentFeedKind",
     "AgentFlow",
@@ -101,9 +103,11 @@ __all__ = [
     "ProjectMember",
     "ProjectPermission",
     "ProjectRole",
+    "ProjectServer",
     "PushDevice",
     "RoleClearance",
     "RoleColumnRule",
+    "RunPlace",
     "SessionKey",
     "Skill",
     "Task",

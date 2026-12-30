@@ -122,6 +122,7 @@ async def _trigger_read(session: AsyncSession, trigger: AgentTrigger) -> AgentTr
         workflow_id=trigger.workflow_id,
         run_as=trigger.run_as,
         run_as_name=person.name if person is not None else None,
+        place=trigger.place,
         created_at=trigger.created_at,
         updated_at=trigger.updated_at,
     )
@@ -248,7 +249,7 @@ async def create_trigger(
     session: AsyncSession = SessionDependency,
 ) -> AgentTriggerRead:
     """Start an agent or a workflow whenever a card arrives in a column. What it
-    starts is queued for the caller's own runner."""
+    starts is queued for the caller's own runner, or the server with their key."""
     trigger = await agent_flows.create_trigger(session, principal, project, body)
     await _record(session, principal, Verb.TEAM_AGENT_TRIGGER_SAVED, trigger)
     return await _trigger_read(session, trigger)
@@ -267,7 +268,7 @@ async def update_trigger(
     session: AsyncSession = SessionDependency,
 ) -> AgentTriggerRead:
     """Change any of its fields, or turn it off. What it starts from now on is
-    queued for the caller's runner."""
+    queued for the caller's runner, or the server with their key."""
     await agent_flows.change_trigger(session, principal, trigger, body)
     await _record(session, principal, Verb.TEAM_AGENT_TRIGGER_SAVED, trigger)
     return await _trigger_read(session, trigger)

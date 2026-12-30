@@ -31,7 +31,7 @@ from app.auth.dependencies import resolve_principal
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
 from app.config import Settings
-from app.core.errors import UnauthorizedError
+from app.core.errors import ForbiddenError, UnauthorizedError
 from app.models.activity import Channel
 
 # --- Close codes -----------------------------------------------------------
@@ -113,7 +113,10 @@ async def admit(
     caller to turn into a close code; it does not close the socket itself,
     because the handler owns that and has a frame to send first.
     """
-    principal = await resolve_principal(websocket, session)
+    try:
+        principal = await resolve_principal(websocket, session)
+    except ForbiddenError as exc:
+        raise SocketForbiddenError(exc.message) from exc
 
     if api_only and principal.channel is not Channel.API:
         raise SocketForbiddenError(

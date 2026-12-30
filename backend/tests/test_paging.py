@@ -88,6 +88,8 @@ class TestEveryList:
             "/api/v1/hooks/events",
             # At most ten: older sessions are ended as new ones are made.
             "/api/v1/me/sessions",
+            # One for each harness the server can play.
+            "/api/v1/me/agent-credentials",
         }
         bare = {
             path

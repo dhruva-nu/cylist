@@ -21,8 +21,8 @@ from app.db import flush_or_refuse
 from app.models.activity import EntityType, Verb
 from app.models.agent_flow import AgentFlow, AgentFlowState
 from app.models.task import Task, TaskStatus
-from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, TeamAgent
-from app.services import activity, projects
+from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, RunPlace, TeamAgent
+from app.services import activity, projects, tokens
 from app.services.commands.tasks import TaskStatusChange
 from app.services.tasks import acts
 
@@ -39,6 +39,11 @@ async def lock_card(session: AsyncSession, task_id: UUID) -> None:
     await session.execute(
         select(Task.id).where(Task.id == task_id).with_for_update(key_share=True, of=Task)
     )
+
+
+async def lock_run(session: AsyncSession, run: AgentRun) -> None:
+    """Take turns with anything else ending this run, and see what it left."""
+    await session.refresh(run, with_for_update={"of": AgentRun})
 
 
 async def is_busy(session: AsyncSession, task_id: UUID) -> bool:
@@ -64,6 +69,7 @@ async def put_on(
     agent: TeamAgent,
     *,
     requested_by: UUID | None,
+    place: RunPlace,
     flow: AgentFlow | None = None,
     note: str | None = None,
 ) -> AgentRun:
@@ -74,6 +80,7 @@ async def put_on(
         agent_name=agent.name,
         state=AgentRunState.QUEUED,
         requested_by=requested_by,
+        place=place,
         flow_id=flow.id if flow else None,
         step=flow.position if flow else None,
         note=note,
@@ -100,7 +107,14 @@ async def take_step(
     flow.state = AgentFlowState.RUNNING
     await flush_or_refuse(session, busy(task))
     await put_on(
-        session, principal, task, agent, requested_by=flow.requested_by, flow=flow, note=note
+        session,
+        principal,
+        task,
+        agent,
+        requested_by=flow.requested_by,
+        place=flow.place,
+        flow=flow,
+        note=note,
     )
 
 
@@ -108,6 +122,7 @@ async def run_ended(session: AsyncSession, principal: Principal, run: AgentRun) 
     """Carry on from a run that is over. The caller holds the card's lock and has
     written how the run ended."""
     task = run.task
+    await tokens.wind_down(session, run.id)
     await record(session, principal, Verb.TASK_AGENT_FINISHED, task, run)
     flow = await session.get(AgentFlow, run.flow_id) if run.flow_id else None
     if flow is not None:

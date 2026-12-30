@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.models.agent_flow import AgentFlowState
-from app.models.team_agent import AgentAbility, AgentRunState
+from app.models.team_agent import AgentAbility, AgentRunState, RunPlace
 from app.schemas.common import Page, Schema
 from app.services.commands.team_agents import (
     AgentFlowResume as AgentFlowResume,
@@ -73,6 +73,7 @@ class AgentRunRead(Schema):
     agent_id: UUID | None = Field(description="Null once the agent has been deleted.")
     agent_name: str
     state: AgentRunState
+    place: RunPlace = Field(description="Whether it runs on the server or somebody's machine.")
     requested_by: UUID | None
     requested_by_name: str | None
     flow_id: UUID | None = Field(description="The workflow it is a step of, if it is one.")
@@ -138,8 +139,11 @@ class AgentTriggerRead(Schema):
     template_id: UUID | None
     agent_id: UUID | None
     workflow_id: UUID | None
-    run_as: UUID | None = Field(description="Whose runner takes what it starts: its last editor.")
+    run_as: UUID | None = Field(
+        description="Whose runner, or whose key, what it starts uses: its last editor."
+    )
     run_as_name: str | None
+    place: RunPlace
     created_at: datetime
     updated_at: datetime
 
@@ -156,6 +160,7 @@ class AgentFlowRead(Schema):
     position: int = Field(description="The step it is on or stopped at, counting from nought.")
     state: AgentFlowState
     requested_by: UUID | None
+    place: RunPlace
     triggered: bool = Field(description="Whether a trigger started it, rather than a person.")
     created_at: datetime
     updated_at: datetime

@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.team_agent import RunPlace, place_column
 
 NAME_MAX_LENGTH = 80
 
@@ -101,6 +102,7 @@ class AgentTrigger(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     """Who last saved it, and so whose runner its runs are for. Not whoever
     moved the card: they asked for nothing to be run on their machine."""
+    place: Mapped[RunPlace] = place_column()
 
 
 class AgentFlow(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -143,6 +145,8 @@ class AgentFlow(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         postgresql.UUID(as_uuid=True), ForeignKey("person.id", ondelete="SET NULL")
     )
     """Whose runner every step is for."""
+    place: Mapped[RunPlace] = place_column()
+    """Where every step runs."""
     trigger_id: Mapped[UUID | None] = mapped_column(
         postgresql.UUID(as_uuid=True), ForeignKey("agent_trigger.id", ondelete="SET NULL")
     )

@@ -31,9 +31,9 @@ from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import Project
 from app.models.task import Task, TaskStatus
-from app.models.team_agent import OPEN_STATES, AgentRun, TeamAgent
+from app.models.team_agent import OPEN_STATES, AgentRun, RunPlace, TeamAgent
 from app.models.template import TaskTemplate
-from app.services import agent_progress, projects, team_agents
+from app.services import agent_progress, projects, server_runs, team_agents
 from app.services.commands.tasks import TaskStatusChange
 from app.services.commands.team_agents import (
     AgentFlowResume,
@@ -160,7 +160,7 @@ async def change_trigger(
     session: AsyncSession, principal: Principal, trigger: AgentTrigger, data: AgentTriggerUpdate
 ) -> AgentTrigger:
     fields = data.model_dump(exclude_unset=True)
-    for required in ("name", "enabled", "to_column_id", "needs_pr"):
+    for required in ("name", "enabled", "to_column_id", "needs_pr", "place"):
         if required in fields and fields[required] is None:
             raise UnprocessableRequestError(f"A trigger's {required} cannot be null.")
     if fields.get("agent_id") and "workflow_id" not in fields:
@@ -198,6 +198,25 @@ async def _require_sound(session: AsyncSession, trigger: AgentTrigger) -> None:
         found: Any = await session.get(model, wanted)
         if found is None or found.project_id != trigger.project_id:
             raise not_on_this_project(noun, **{f"{noun}_id": wanted})
+    # One switched off may be saved without a key, or nobody but its owner
+    # could switch it off.
+    if trigger.enabled and trigger.place is RunPlace.SERVER:
+        if trigger.workflow_id is not None:
+            steps = _parsed((await get_workflow(session, trigger.workflow_id)).steps)
+        else:
+            assert trigger.agent_id is not None
+            steps = [WorkflowStep(agent_id=trigger.agent_id)]
+        await _require_server(session, trigger.project_id, trigger.run_as, steps)
+
+
+async def _require_server(
+    session: AsyncSession, project_id: UUID, person_id: UUID | None, steps: Sequence[WorkflowStep]
+) -> None:
+    """Every step up front: better refused now than stopped half way through."""
+    agents = await session.scalars(
+        select(TeamAgent).where(TeamAgent.id.in_([step.agent_id for step in steps]))
+    )
+    await server_runs.require_ready(session, project_id, person_id, agents.all())
 
 
 async def fire(
@@ -277,7 +296,7 @@ async def _start_triggered(session: AsyncSession, trigger: AgentTrigger, task: T
         scopes=frozenset(),
         channel=Channel.API,
     )
-    await _begin(session, principal, task, name, steps, trigger=trigger)
+    await _begin(session, principal, task, name, steps, trigger.place, trigger=trigger)
 
 
 # --- One card's way through -----------------------------------------------------
@@ -308,7 +327,8 @@ async def start(
     Raises:
         UnprocessableRequestError: unless exactly one of the two is given, and
             every agent in it is on the card's project.
-        ConflictError: if the card already has an agent.
+        ConflictError: if the card already has an agent, or a step could not
+            start on the server.
     """
     if (data.workflow_id is None) == (data.steps is None):
         raise UnprocessableRequestError("Give a workflow, or steps for this card alone.")
@@ -319,11 +339,14 @@ async def start(
         name, steps = workflow.name, _parsed(workflow.steps)
     else:
         name, steps = "Workflow", list(data.steps or [])
+    if data.place is RunPlace.SERVER:
+        await _agents_named(session, task.project_id, steps)
+        await _require_server(session, task.project_id, principal.person_id, steps)
     await agent_progress.fail_silent(session, principal, task.project_id)
     await agent_progress.lock_card(session, task.id)
     if await agent_progress.is_busy(session, task.id):
         raise agent_progress.busy(task)
-    return await _begin(session, principal, task, name, steps)
+    return await _begin(session, principal, task, name, steps, data.place)
 
 
 async def _begin(
@@ -332,6 +355,7 @@ async def _begin(
     task: Task,
     name: str,
     steps: Sequence[WorkflowStep],
+    place: RunPlace,
     *,
     trigger: AgentTrigger | None = None,
 ) -> AgentFlow:
@@ -350,6 +374,7 @@ async def _begin(
         position=0,
         state=AgentFlowState.PENDING,
         requested_by=principal.person_id,
+        place=place,
         trigger_id=trigger.id if trigger else None,
         triggered=trigger is not None,
     )

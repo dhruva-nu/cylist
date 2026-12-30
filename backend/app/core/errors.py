@@ -54,6 +54,8 @@ class Reason(StrEnum):
     PARENT_FINISHED = "parent_finished"
     AGENT_IN_USE = "agent_in_use"
     AGENT_RUN_OPEN = "agent_run_open"
+    AGENT_KEY_MISSING = "agent_key_missing"
+    SERVER_RUNS_OFF = "server_runs_off"
     PROMPT_CLOSED = "prompt_closed"
     PROMPT_NOT_WAITING = "prompt_not_waiting"
     PROMPT_BAD_ANSWER = "prompt_bad_answer"

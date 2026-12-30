@@ -5,9 +5,11 @@ skills it works from, what it may do and what it has to hand over. It names no
 harness's prompt format and holds no code, so whatever speaks the Agent Client
 Protocol can play it.
 
-An **agent run** is one agent put on one card. The server never runs it: it
-waits here, queued, until somebody's ``cylist runner`` claims it, and what the
-agent hands over is kept on the row for whoever works on the card next.
+An **agent run** is one agent put on one card. This process never plays it: it
+waits here, queued, until something that can claims it — somebody's own
+``cylist runner``, or the dispatcher that starts containers on our servers, by
+its :class:`RunPlace`. What the agent hands over is kept on the row for whoever
+works on the card next.
 """
 
 from __future__ import annotations
@@ -47,6 +49,31 @@ class AgentRunState(StrEnum):
     DONE = "done"
     FAILED = "failed"
     CANCELLED = "cancelled"
+
+
+class RunPlace(StrEnum):
+    """Where a run is played, and so who may claim it."""
+
+    MACHINE = "machine"
+    """On the computer of whoever asked, by their ``cylist runner``."""
+    SERVER = "server"
+    """In a container on our servers, with the key of whoever asked."""
+
+
+def place_column() -> Mapped[RunPlace]:
+    """The same column on a run, a flow and a trigger: each hands it to the next."""
+    return mapped_column(
+        Enum(
+            RunPlace,
+            name="run_place",
+            native_enum=False,
+            create_constraint=True,
+            values_callable=lambda enum: [member.value for member in enum],
+        ),
+        nullable=False,
+        default=RunPlace.MACHINE,
+        server_default=sql_text("'machine'"),
+    )
 
 
 OPEN_STATES = (AgentRunState.QUEUED, AgentRunState.RUNNING)
@@ -139,7 +166,10 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     requested_by: Mapped[UUID | None] = mapped_column(
         postgresql.UUID(as_uuid=True), ForeignKey("person.id", ondelete="SET NULL")
     )
-    """Whose runner takes it, unless a runner offered to take anybody's."""
+    """Whose runner takes it, unless a runner offered to take anybody's. On the
+    server, whose key it uses."""
+
+    place: Mapped[RunPlace] = place_column()
 
     claimed_by: Mapped[UUID | None] = mapped_column(
         postgresql.UUID(as_uuid=True), ForeignKey("person.id", ondelete="SET NULL")

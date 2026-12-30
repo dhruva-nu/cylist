@@ -9096,7 +9096,7 @@
           "team agents"
         ],
         "summary": "Put a team agent on a task",
-        "description": "Queue a run. It starts when a `cylist runner` claims it — yours, or one\nwhose owner takes anybody's.",
+        "description": "Queue a run. On a `machine` it starts when a `cylist runner` claims it —\nyours, or one whose owner takes anybody's. On the `server` it starts as soon\nas there is room, with your own key.",
         "operationId": "queue_run_api_v1_tasks__task_ref__agent_runs_post",
         "parameters": [
           {
@@ -9136,7 +9136,7 @@
             }
           },
           "409": {
-            "description": "The card already has an agent queued or running."
+            "description": "The card already has an agent queued or running, or it cannot run on the server: that is off for the project, or you have no key for the agent."
           },
           "422": {
             "description": "Validation Error",
@@ -9677,7 +9677,7 @@
           "team agents"
         ],
         "summary": "Add an agent trigger",
-        "description": "Start an agent or a workflow whenever a card arrives in a column. What it\nstarts is queued for the caller's own runner.",
+        "description": "Start an agent or a workflow whenever a card arrives in a column. What it\nstarts is queued for the caller's own runner, or the server with their key.",
         "operationId": "create_trigger_api_v1_projects__project_ref__agent_triggers_post",
         "parameters": [
           {
@@ -9738,7 +9738,7 @@
           "team agents"
         ],
         "summary": "Change an agent trigger",
-        "description": "Change any of its fields, or turn it off. What it starts from now on is\nqueued for the caller's runner.",
+        "description": "Change any of its fields, or turn it off. What it starts from now on is\nqueued for the caller's runner, or the server with their key.",
         "operationId": "update_trigger_api_v1_agent_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -10071,6 +10071,359 @@
         }
       }
     },
+    "/api/v1/projects/{project_ref}/server": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Get where a project's agents run on the server",
+        "description": "Whether agents may run on the server, and in which repository. The token\nthat pushes to it is never returned.",
+        "operationId": "get_server_api_v1_projects__project_ref__server_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectServerRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Set where a project's agents run on the server",
+        "description": "For the project's admin. Switched off, nothing new starts there; what is\nalready running finishes.",
+        "operationId": "save_server_api_v1_projects__project_ref__server_put",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectServerSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectServerRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This Cylist is not set up to run agents on its server."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Forget a project's repository and its token",
+        "operationId": "forget_server_api_v1_projects__project_ref__server_delete",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/server/runs": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List a project's agent runs waiting for the server or on it",
+        "description": "Newest first, a page at a time. One that is over is on its card.",
+        "operationId": "list_server_runs_api_v1_projects__project_ref__server_runs_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/agent-credentials": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List your own keys for running agents on the server",
+        "description": "At most one for each harness, and only its last characters.",
+        "operationId": "list_credentials_api_v1_me_agent_credentials_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentCredentialRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Credentials Api V1 Me Agent Credentials Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/agent-credentials/{harness}": {
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Save your own key for running agents on the server",
+        "description": "Encrypted, never shown again, and used only for runs you ask for. Only\nfrom the web app: an API token cannot change it.",
+        "operationId": "save_credential_api_v1_me_agent_credentials__harness__put",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCredentialSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Delete your own key for running agents on the server",
+        "description": "An agent already running keeps the copy it started with.",
+        "operationId": "forget_credential_api_v1_me_agent_credentials__harness__delete",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -10328,6 +10681,55 @@
         "title": "AgentAbility",
         "description": "One thing an agent may do beyond reading. None of them is read only."
       },
+      "AgentCredentialRead": {
+        "properties": {
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "secret_hint": {
+            "type": "string",
+            "title": "Secret Hint",
+            "description": "The key's last characters."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "harness",
+          "secret_hint",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AgentCredentialRead"
+      },
+      "AgentCredentialSave": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 20,
+            "format": "password",
+            "title": "Api Key",
+            "description": "Your own API key. Never shown again.",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_key"
+        ],
+        "title": "AgentCredentialSave"
+      },
       "AgentFeedEntryRead": {
         "properties": {
           "id": {
@@ -10508,6 +10910,9 @@
             ],
             "title": "Requested By"
           },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace"
+          },
           "triggered": {
             "type": "boolean",
             "title": "Triggered",
@@ -10533,6 +10938,7 @@
           "position",
           "state",
           "requested_by",
+          "place",
           "triggered",
           "created_at",
           "updated_at"
@@ -10593,6 +10999,11 @@
               }
             ],
             "title": "Steps"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11105,6 +11516,11 @@
             "format": "uuid",
             "title": "Agent Id",
             "description": "One of the project's team agents."
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11241,6 +11657,10 @@
           "state": {
             "$ref": "#/components/schemas/AgentRunState"
           },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "Whether it runs on the server or somebody's machine."
+          },
           "requested_by": {
             "anyOf": [
               {
@@ -11374,6 +11794,7 @@
           "agent_id",
           "agent_name",
           "state",
+          "place",
           "requested_by",
           "requested_by_name",
           "flow_id",
@@ -11693,6 +12114,11 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11810,7 +12236,7 @@
               }
             ],
             "title": "Run As",
-            "description": "Whose runner takes what it starts: its last editor."
+            "description": "Whose runner, or whose key, what it starts uses: its last editor."
           },
           "run_as_name": {
             "anyOf": [
@@ -11822,6 +12248,9 @@
               }
             ],
             "title": "Run As Name"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace"
           },
           "created_at": {
             "type": "string",
@@ -11847,6 +12276,7 @@
           "workflow_id",
           "run_as",
           "run_as_name",
+          "place",
           "created_at",
           "updated_at"
         ],
@@ -11936,6 +12366,17 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPlace",
+                "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -17263,6 +17704,134 @@
         ],
         "title": "ProjectRead"
       },
+      "ProjectServerRead": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "Whether this Cylist can run agents on its server at all."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether this project's agents may run there."
+          },
+          "harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Harnesses",
+            "description": "What the server can play."
+          },
+          "repo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Url"
+          },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
+          "token_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Hint",
+            "description": "The saved token's last characters."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "enabled",
+          "harnesses",
+          "repo_url",
+          "base_branch",
+          "token_hint",
+          "updated_at"
+        ],
+        "title": "ProjectServerRead"
+      },
+      "ProjectServerSave": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "repo_url": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+            "title": "Repo Url",
+            "examples": [
+              "https://github.com/acme/atlas"
+            ]
+          },
+          "base_branch": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._/-]*$",
+            "title": "Base Branch",
+            "description": "What a card's branch starts from.",
+            "default": "main"
+          },
+          "repo_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 20,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Token",
+            "description": "A GitHub token for this repository alone, which may read and push it. Never shown again. Left out, the one already saved is kept, unless the repository changed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo_url"
+        ],
+        "title": "ProjectServerSave",
+        "description": "Where a project's agents work on the server, and whether they may."
+      },
       "ProjectSummary": {
         "properties": {
           "id": {
@@ -17819,6 +18388,15 @@
         "type": "object",
         "title": "RoleUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "RunPlace": {
+        "type": "string",
+        "enum": [
+          "machine",
+          "server"
+        ],
+        "title": "RunPlace",
+        "description": "Where a run is played, and so who may claim it."
       },
       "Scope": {
         "type": "string",

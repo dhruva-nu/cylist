@@ -27,6 +27,7 @@ from app.routers import (
     projects,
     reports,
     roles,
+    server_runs,
     setup,
     tasks,
     team_agents,
@@ -72,6 +73,7 @@ api_router.include_router(agents.router)
 # After `tasks`, whose cards an agent is put on.
 api_router.include_router(team_agents.router)
 api_router.include_router(agent_flows.router)
+api_router.include_router(server_runs.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —
