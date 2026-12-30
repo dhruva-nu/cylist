@@ -69,7 +69,11 @@ def brains_for(settings: Settings) -> dict[VoiceKind, BrainFor]:
     reader = PatientReader(GeminiReader(client, settings.voice_meeting_model))
     return {
         VoiceKind.BOARD: lambda call: BoardBrain(
-            call, client=client, model=settings.voice_model, library=library
+            call,
+            client=client,
+            model=settings.voice_model,
+            backup=settings.voice_backup_model,
+            library=library,
         ),
         VoiceKind.MEETING: lambda call: MeetingBrain(
             call, lambda call: MeetingListener(call, reader)

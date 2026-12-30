@@ -19,6 +19,8 @@ class Call:
 
     tool: str
     args: dict[str, Any] = field(default_factory=dict)
+    bare: bool = False
+    """Whether it sends the fields by themselves, as a real one now and then does."""
 
 
 type Part = str | Call
@@ -35,6 +37,9 @@ class ScriptedModel:
         self.thinks_for = 0.0
         """Seconds before each reply: a real one takes several hundred ms, which
         is when the reads a tool collects are made."""
+
+        self.models: list[str] = []
+        """Which model each request was made of."""
 
         self.stalls = 0
         """How many of the next requests are never answered."""
@@ -55,6 +60,7 @@ class ScriptedModel:
         config: types.GenerateContentConfig,
     ) -> AsyncIterator[types.GenerateContentResponse]:
         self.requests.append((contents, config))
+        self.models.append(model)
         if self.stalls:
             self.stalls -= 1
             await asyncio.Event().wait()
@@ -109,4 +115,5 @@ class ScriptedModel:
 def _part(part: Part) -> types.Part:
     if isinstance(part, str):
         return types.Part(text=part)
-    return types.Part(function_call=types.FunctionCall(name=part.tool, args={"args": part.args}))
+    args = part.args if part.bare else {"args": part.args}
+    return types.Part(function_call=types.FunctionCall(name=part.tool, args=args))

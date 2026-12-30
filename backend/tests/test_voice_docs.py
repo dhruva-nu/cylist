@@ -284,7 +284,7 @@ class TestWhenTheyCannotBeAsked:
 
     async def test_a_model_that_fails_over_the_answer(self, board: Filed, worker: WithDocs) -> None:
         async with worker.on(board.me) as voice:
-            assert await voice.ask("How?", [ASK], RuntimeError("no")) == COULD_NOT
+            assert await voice.ask("How?", [ASK], *[RuntimeError("no")] * 3) == COULD_NOT
 
     async def test_not_on_a_project_that_is_out_of_reach(
         self, database: Database, board: Filed, worker: WithDocs, engine: FakeEngine

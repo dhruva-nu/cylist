@@ -753,6 +753,7 @@ CYLIST_VOQALIZE_AGENT_ID=
 CYLIST_VOQALIZE_CORTEX_URL=  wss://…/agent
 CYLIST_GEMINI_API_KEY=
 CYLIST_VOICE_MODEL=          optional; talks to people, so a fast one
+CYLIST_VOICE_BACKUP_MODEL=   optional; asked as well when that one is slow
 CYLIST_VOICE_MEETING_MODEL=  optional; reads what is said in meetings
 ```
 

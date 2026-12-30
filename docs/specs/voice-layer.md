@@ -65,7 +65,9 @@ misheard name is matched against real ones.
   Engineering, and reads it back against the question. Only a section that passes
   is answered from. The doc is named and opened at that section. When none
   passes, it says the docs don't answer that and names the closest one without
-  reading it out. It takes a few seconds, and can be spoken over.
+  reading it out. It takes a few seconds, and can be spoken over. Where a project
+  has twelve docs or fewer, everything the search may need to ask is asked at
+  once, as somebody is waiting to hear.
 
 For anything else, board voice says where in Cylist to do it. A meeting leaves
 the line in the transcript and changes nothing.
@@ -203,7 +205,9 @@ history.
 | Network drop | Board voice ends and any waiting change is dropped: "Voice lost its connection. Nothing was changed." If a yes had already been given, it instead says whether the change was made; if that cannot be read either, it says which card to open to see. A meeting becomes Paused: "Connection lost. Nothing is being heard." with **Resume** |
 | Voqalize or our brain unreachable, busy or out of credit | "Voice isn't available right now. Try again in a minute." |
 | The docs cannot be searched, or take over 20 seconds | "I couldn't search the docs just now. Try again in a minute." Voice stays on |
-| Gemini fails | Board voice says it could not do that and stays on. A meeting keeps the line and marks it "Not checked" |
+| Gemini is slow to start | After 1.5 seconds another model is asked as well, and after 3 the first one again. Whichever answers first is heard; the others are stopped |
+| Gemini calls a tool wrongly | It is told what was wrong and asked once more. Only then: "I didn't get that. Could you say it another way?" |
+| Gemini fails, or nothing answers in 10 seconds | Board voice says it could not do that and stays on. A meeting keeps the line and marks it "Not checked" |
 | One-hour limit | At 55 minutes: "Voice stops in 5 minutes." At the hour board voice ends, and a meeting becomes Paused with **Resume** |
 | Silence | Board voice ends after two minutes. A meeting stays on |
 | Already on in another tab | Starting board voice moves it here and ends it there. While a meeting is live, starting anything else is refused, naming the meeting |
@@ -308,6 +312,10 @@ history.
 - **AC48** A question the docs do not answer is said to be unanswered, in fixed
   words, without asking the model. So is one they could not be asked, and neither
   the question nor what jev said about it is logged.
+- **AC49** A model that does not start to answer, or fails, is covered for by
+  another request made beside it, and the answer that comes first is the one heard.
+- **AC50** A tool called with its fields bare, or a number for words, is run. One
+  called wrongly is asked for again once, and what it was given is not logged.
 - **AC44** Tagged members appear as `@Name` in the comment and are named before
   the yes; an unknown name writes nothing.
 

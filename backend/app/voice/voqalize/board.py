@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import time
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
 from typing import Any, Final, Literal
@@ -73,17 +74,26 @@ from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM, who
 from app.voice.board.turn import PATIENCE, StillReadingError
 from app.voice.calls import CallOverError, OpenCall
 from app.voice.failures import described
-from app.voice.gemini.client import least_thinking
+from app.voice.gemini.calling import MisusedToolError, fitted
+from app.voice.gemini.client import (
+    from_another_model,
+    from_another_model_part,
+    least_thinking,
+)
+from app.voice.gemini.racing import first_to_answer
 from app.voice.voqalize.silence import silence
 
 logger = logging.getLogger(__name__)
 
-MODEL_PATIENCE: Final = 4.0
-"""Seconds a model may say nothing. An answer starts within one or two, or, now
-and then, not for a minute; asking again is then quicker than waiting."""
+MODEL_PATIENCE: Final = 10.0
+"""Seconds before the person is told it failed, when nothing has answered."""
 
-MODEL_TRIES: Final = 3
-"""How often it is asked before the person is told it failed."""
+ASK_AGAIN_AFTER: Final = 1.5
+"""Seconds a model may say nothing before another is asked beside it. An answer
+mostly starts within this; one that does not may take ten."""
+
+MODEL_STALLED: Final = 4.0
+"""Seconds an answer that has started may stop for."""
 
 OPENING_PATIENCE: Final = 5.0
 
@@ -116,6 +126,10 @@ person spoke first."""
 ONE_QUESTION: Final = (
     "NOT DONE: the docs are asked one question at a time, and are being asked one. NEXT: say "
     "nothing."
+)
+MISUSED: Final = (
+    "NOT DONE: it was not called as it has to be. {wrong}. NEXT: call it again now with that put "
+    "right, silently. If they have not said what is missing, ask them for it."
 )
 ONE_AT_A_TIME: Final = (
     "NOT DONE: only one change can wait for a yes, and one does. NEXT: say nothing. They can "
@@ -303,9 +317,11 @@ class BoardBrain(GeminiBrain):
         *,
         client: genai.Client,
         model: str,
+        backup: str = "",
         library: Library | None = None,
         patience: float = PATIENCE,
         model_patience: float = MODEL_PATIENCE,
+        ask_again_after: float = ASK_AGAIN_AFTER,
         docs_patience: float = DOCS_PATIENCE,
         yes_after: float = YES_AFTER,
         yes_within: float = YES_WITHIN,
@@ -315,6 +331,12 @@ class BoardBrain(GeminiBrain):
         )
         self._call = call
         self._model_patience = model_patience
+        self._ask_again_after = ask_again_after
+        self._backup = (
+            GeminiBrain(client=client, system_instruction="", model=backup) if backup else None
+        )
+        """Only ever asked for :meth:`_model_stream`: the same request, of another model."""
+
         self._docs_patience = docs_patience
         self._desk = Desk(call, library=library, patience=patience)
         self._pacer = Pacer(self._look)
@@ -330,6 +352,9 @@ class BoardBrain(GeminiBrain):
 
         self._docs_question: DocsQuestion | None = None
         """What this turn asks the docs, once the model has finished with it."""
+
+        self._misused = False
+        """Whether this turn called a tool in a way it could not be run."""
 
         self._questions: dict[int, tuple[UUID, str]] = {}
         """Which change each question on the wire is of, and how it was written."""
@@ -389,6 +414,7 @@ class BoardBrain(GeminiBrain):
         self._openings = []
         self._wanted = None
         self._docs_question = None
+        self._misused = False
         if TAKEN_BACK.match(msg.text):
             self._take_back()
         # Before the model, and never by it: whether they said yes.
@@ -406,6 +432,14 @@ class BoardBrain(GeminiBrain):
                 async for event in reply:
                     spoke = True
                     yield event
+            if self._misused and not (spoke or self._asked_for_anything):
+                # The model has been told what was wrong, but reads it only when
+                # asked again. Once: one that gets it wrong twice will a third time.
+                again = self.respond_with(session, tools=ToolChoice.AUTO)
+                async with aclosing(self._paced(again)) as reply:
+                    async for event in reply:
+                        spoke = True
+                        yield event
             if self._docs_question is not None:
                 async with aclosing(self._from_docs(session, self._docs_question)) as reply:
                     async for event in reply:
@@ -432,6 +466,32 @@ class BoardBrain(GeminiBrain):
         if not spoke:
             async for event in self._line(NOT_CAUGHT):
                 yield event
+
+    @property
+    def _asked_for_anything(self) -> bool:
+        """Whether a tool has left something for the turn to do."""
+        return bool(self._openings) or self._wanted is not None or self._docs_question is not None
+
+    async def _run(self, tool: Callable[..., Any] | None, call: types.FunctionCall) -> types.Part:
+        """Run a tool, with what it was given made to fit where that is plain."""
+        if tool is None:
+            self._misused = True
+            return await super()._run(tool, call)
+        try:
+            args = fitted(tool, call.args)
+        except MisusedToolError as wrong:
+            self._misused = True
+            # Not what it was given: those are words somebody spoke.
+            logger.warning(
+                "A board voice tool was called wrongly",
+                extra={"context": {"voice_session_id": str(self._call.id), "tool": call.name}},
+            )
+            return types.Part(
+                function_response=types.FunctionResponse(
+                    id=call.id, name=call.name, response={"result": MISUSED.format(wrong=wrong)}
+                )
+            )
+        return await super()._run(tool, call.model_copy(update={"args": args}))
 
     async def _from_docs(
         self, session: Session, asked: DocsQuestion
@@ -615,22 +675,54 @@ class BoardBrain(GeminiBrain):
     async def _model_stream(
         self, contents: list[types.Content], request: types.GenerateContentConfig
     ) -> AsyncIterator[ModelChunk]:
-        """The model's answer, asked for again if nothing of it comes."""
+        """The model's answer, or another's if that comes first."""
         request = await self._knowing_who(request)
-        for last_try in (n == MODEL_TRIES for n in range(1, MODEL_TRIES + 1)):
-            async with aclosing(self._timed(super()._model_stream(contents, request))) as answer:
-                try:
-                    first = await anext(answer, None)
-                except TimeoutError:
-                    # Nothing has been said or called yet, so nothing is repeated.
-                    if last_try:
-                        raise
-                    continue
-                if first is not None:
-                    yield first
-                    async for chunk in answer:
-                        yield chunk
-                return
+        ask = super()._model_stream
+
+        def asked() -> AsyncGenerator[ModelChunk]:
+            return _generator(ask(contents, request))
+
+        attempts = [asked, self._asked_of_backup(contents, request) or asked, asked]
+        began = time.monotonic()
+        number, first, rest = await first_to_answer(
+            attempts, again_after=self._ask_again_after, patience=self._model_patience
+        )
+        if number:
+            logger.info(
+                "A board voice request was slow, and a later one answered",
+                extra={
+                    "context": {
+                        "voice_session_id": str(self._call.id),
+                        "answered_by": number + 1,
+                        "took_ms": round((time.monotonic() - began) * 1000),
+                    }
+                },
+            )
+        async with aclosing(rest):
+            if first is not None:
+                yield first
+            async for chunk in self._timed(rest):
+                yield chunk
+
+    def _asked_of_backup(
+        self, contents: list[types.Content], request: types.GenerateContentConfig
+    ) -> Callable[[], AsyncGenerator[ModelChunk]] | None:
+        """The same request of the other model, if there is one."""
+        backup = self._backup
+        if backup is None:
+            return None
+
+        async def asked() -> AsyncGenerator[ModelChunk]:
+            theirs = request.model_copy(update={"thinking_config": least_thinking(backup.model)})
+            stream = backup._model_stream([from_another_model(each) for each in contents], theirs)
+            async with aclosing(_generator(stream)) as answer:
+                async for chunk in answer:
+                    # What it calls is read by the first model from here on.
+                    for part in chunk.parts:
+                        part.raw = from_another_model_part(part.raw)
+                    yield chunk
+
+        return asked
 
     async def _knowing_who(
         self, request: types.GenerateContentConfig
@@ -652,7 +744,7 @@ class BoardBrain(GeminiBrain):
     async def _timed(self, stream: AsyncIterator[ModelChunk]) -> AsyncGenerator[ModelChunk, None]:
         """The same, giving up when it stops in the middle."""
         while True:
-            async with asyncio.timeout(self._model_patience):
+            async with asyncio.timeout(MODEL_STALLED):
                 chunk = await anext(stream, None)
             if chunk is None:
                 return
@@ -920,3 +1012,13 @@ class BoardBrain(GeminiBrain):
         """Ask to approve what a team agent handed over, so that the next one in the
         workflow starts. Not a permission an agent is waiting for."""
         return self._want(lambda: wanting.approving(self._desk, args.card, args.note))
+
+
+async def _generator[T](stream: AsyncIterator[T]) -> AsyncGenerator[T]:
+    """One that closes what it reads from, and so the request behind it, with itself."""
+    try:
+        async for each in stream:
+            yield each
+    finally:
+        if isinstance(stream, AsyncGenerator):
+            await stream.aclose()

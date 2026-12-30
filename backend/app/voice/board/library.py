@@ -11,6 +11,8 @@ no connection is held while it runs.
 
 from __future__ import annotations
 
+import logging
+import time
 from dataclasses import dataclass, field
 from typing import Final
 
@@ -21,6 +23,8 @@ from app.services import docs, projects
 from app.services.doc_engine import DocEngine, EngineUnavailableError, engine_for
 from app.services.docs import CorpusCache, Found
 from app.voice.board.facts import Asker
+
+logger = logging.getLogger(__name__)
 
 PROJECTS_KEPT: Final = 4
 """How many projects' docs the worker keeps read. Its memory is a third of the app's."""
@@ -85,7 +89,13 @@ class Library:
             project = await projects.resolve_reachable(session, key, principal)
             filed = await docs.corpus_for(session, project, self.corpora)
         engine = _Discreet(self.engine) if self.engine is not None else None
+        began = time.monotonic()
         answer = await docs.ask(filed, project, question, engine)
+        took = round((time.monotonic() - began) * 1000)
+        logger.info(
+            "Board voice searched the docs",
+            extra={"context": {"took_ms": took, "status": answer.status}},
+        )
         passed = []
         if answer.found is not None and answer.status in ("ok", "ambiguous"):
             passed.append(answer.found)
@@ -103,4 +113,4 @@ class Library:
 
 
 def library_for(settings: Settings) -> Library:
-    return Library(engine_for(settings), settings.doc_relevance_threshold)
+    return Library(engine_for(settings, hurried=True), settings.doc_relevance_threshold)
