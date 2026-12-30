@@ -732,7 +732,8 @@ class TestWhatItCannotDo:
                 "read_my_day",
                 "read_day_report",
                 "list_people",
-                # These five ask, and only a person's own yes makes it so.
+                "ask_docs",
+                # These ask, and only a person's own yes makes it so.
                 "move_card",
                 "comment_on_card",
                 "create_card",

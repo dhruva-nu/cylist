@@ -62,6 +62,20 @@ const CARDS = [
   card(3, 'Index rebuild', { agent_session: AGENT }),
 ]
 
+const DOC = {
+  id: '01a2c5ee-860d-7150-95c2-39776d638887',
+  project_id: 'atl',
+  topic_id: 'apis',
+  topic_name: 'APIs',
+  section: 'engineering',
+  title: 'webhooks.md',
+  position: 0,
+  author: null,
+  created_at: '2026-12-25T10:00:00Z',
+  updated_at: '2026-12-25T10:00:00Z',
+  body: '## Signing\n\nHMAC.\n\n## Retries\n\nFive times.',
+}
+
 const empty = { items: [], next: null }
 const ANSWERS: Record<string, unknown> = {
   '/me': { person: ME, scopes: [] },
@@ -70,6 +84,8 @@ const ANSWERS: Record<string, unknown> = {
   '/projects/ATL/members': { members: [ME, RAHUL] },
   '/projects/ATL/templates': empty,
   '/projects/ATL/goals': empty,
+  '/projects/ATL/docs': { sections: [], doc_count: 1 },
+  [`/docs/${DOC.id}`]: DOC,
   '/projects/ATL/tasks': {
     columns: [{ column_id: 'todo', total: CARDS.length, next: null, items: CARDS }],
   },
@@ -222,6 +238,31 @@ describe('what the voice opens', () => {
 
     open({ kind: 'goal', ref: 'ATL-G1' })
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('opens the doc an answer came from, at its section, and looks at it', async () => {
+    const target = {
+      kind: 'doc',
+      projectKey: 'ATL',
+      docId: DOC.id,
+      section: 'Retries',
+    } as const
+    const marked = (heading: string) => screen.getByRole('heading', { name: heading }).className
+    await speakTo()
+    open(target)
+    const retries = await screen.findByRole('heading', { name: 'Retries' })
+    expect(address()).toBe(`/p/ATL/docs?doc=${DOC.id}&section=Retries`)
+    await waitFor(() => expect(retries.className).not.toBe(''))
+    expect(marked('Signing')).toBe('')
+
+    act(() => session.command({ type: 'look', target: `doc:${DOC.id}`, label: 'webhooks' }))
+    await waitFor(() => expect(retries.closest('[data-voice-looking]')).toBeTruthy())
+
+    // Another section of the same doc: the mark moves.
+    open({ ...target, section: 'Signing' })
+    await waitFor(() => expect(marked('Signing')).not.toBe(''))
+    expect(marked('Retries')).toBe('')
+    expect(asked.filter((request) => !request.startsWith('GET'))).toEqual([])
   })
 
   it('leaves what it opened when the session ends', async () => {

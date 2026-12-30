@@ -1,7 +1,7 @@
 """Ask the real model the fixed list of things people say to board voice.
 
 Usage, with ``CYLIST_DATABASE_URL`` naming an **empty** migrated database and
-``CYLIST_GEMINI_API_KEY`` set::
+``CYLIST_GEMINI_API_KEY`` set, and ``JEV_API_KEY`` for the questions to the docs::
 
     uv run python -m scripts.voice_phrases
     uv run python -m scripts.voice_phrases --only 2,5 --every 20
@@ -49,11 +49,13 @@ from app.models.agent_session import (
     AgentSessionState,
 )
 from app.models.api_token import ApiToken, TokenKind
+from app.models.doc import DocSection
 from app.models.person import Person, PersonKind
 from app.models.project import Project
 from app.models.task import TaskStatus, TaskType
 from app.models.voice import VoiceKind, VoiceSession
-from app.services import goals, projects, tasks
+from app.services import docs, goals, projects, tasks
+from app.services.commands.docs import DocCreate, DocTopicCreate
 from app.services.commands.goals import GoalCreate
 from app.services.commands.projects import ProjectCreate
 from app.services.commands.tasks import (
@@ -109,6 +111,28 @@ PHRASES = (
     Phrase("Tell the agent on two hundred to use the staging bucket.", "asks, with its question"),
     Phrase("Yeah, go ahead.", "after 26: sent"),
     Phrase("Assign one ninety six to me.", "can't change that by voice"),
+    Phrase("How do we retry a failed web hook?", "from the docs: five times; opens Webhooks"),
+    Phrase("And why do we bother retrying at all?", "from the docs: receivers deploy"),
+    Phrase("How does our billing work?", "the docs don't answer that"),
+)
+
+
+DOCS = (
+    (
+        DocSection.ENGINEERING,
+        "APIs",
+        "webhooks.md",
+        "# Webhooks\n\nHow the board tells other systems what changed.\n\n## Signing\n\nEach "
+        "delivery carries an HMAC of its body.\n\n## Retries\n\nA failed delivery is tried again "
+        "five times, a minute apart, and is then marked failed.",
+    ),
+    (
+        DocSection.PRODUCT,
+        "Decisions",
+        "webhook-delivery.md",
+        "# Webhook delivery\n\n## Why deliveries are retried\n\nA receiver is often down for a "
+        "moment while it deploys, and a lost event is a board nobody can trust.",
+    ),
 )
 
 
@@ -185,6 +209,13 @@ async def make_board(database: Database, email: str | None) -> UUID:
         await tasks.comment(
             session, made[1], CommentCreate(body="Disk is ordered.", author_id=rahul.id)
         )
+        for section, topic_name, title, body in DOCS:
+            topic = await docs.create_topic(
+                session, project, DocTopicCreate(section=section, name=topic_name)
+            )
+            await docs.create_doc(
+                session, topic, DocCreate(title=title, body=body), author_id=me.id
+            )
         moment = now_at()
         session.add(
             AgentSession(

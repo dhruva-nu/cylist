@@ -30,6 +30,13 @@ describe('parseCommand', () => {
       open: { kind: 'report', projectKey: 'HWL', day: '2026-12-25' },
     })
     expect(onHwl({ kind: 'report', day: 'yesterday' })).toBeNull()
+    const docId = '01a2c5ee-860d-7150-95c2-39776d638887'
+    expect(onHwl({ kind: 'doc', ref: docId, section: 'Retries' })).toEqual({
+      type: 'open',
+      open: { kind: 'doc', projectKey: 'HWL', docId, section: 'Retries' },
+    })
+    expect(onHwl({ kind: 'doc', ref: docId })).toMatchObject({ open: { section: null } })
+    expect(onHwl({ kind: 'doc', ref: '../vault' })).toBeNull()
     expect(onHwl({ kind: 'today' })).toEqual({
       type: 'open',
       open: { kind: 'today', projectKey: 'HWL' },

@@ -10,6 +10,7 @@ import { IconButton } from './IconButton'
 import styles from './ProjectDocs.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { invalidates, affects } from '../../api/queries'
+import { voiceTarget } from '../../voice/targets'
 
 /**
  * Scroll to and mark the part of a doc an answer pointed into.
@@ -18,6 +19,7 @@ import { invalidates, affects } from '../../api/queries'
  * no ids. A heading of that title first — before an `## Index` entry that
  * starts with the same words — and otherwise the list item or paragraph a
  * section jev-docs made from it opens with, its title being those words.
+ * The answer takes the mark off again.
  */
 function markSection(body: HTMLElement, section: string, className: string) {
   const wanted = section.replace(/…$/, '').trim().toLowerCase()
@@ -26,9 +28,10 @@ function markSection(body: HTMLElement, section: string, className: string) {
   const target =
     all('h1, h2, h3, h4').find((element) => textOf(element) === wanted) ??
     all('li, p').find((element) => textOf(element).startsWith(wanted))
-  if (!target) return
+  if (!target) return undefined
   target.classList.add(className)
   target.scrollIntoView({ block: 'start' })
+  return () => target.classList.remove(className)
 }
 
 export function DocReader({
@@ -57,9 +60,8 @@ export function DocReader({
   const body = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    if (focusSection && body.current) {
-      markSection(body.current, focusSection, styles.answered ?? '')
-    }
+    if (!focusSection || !body.current) return undefined
+    return markSection(body.current, focusSection, styles.answered ?? '')
   }, [focusSection, doc.body])
 
   /** Every change made from here goes through this, so they share one error line. */
@@ -98,7 +100,7 @@ export function DocReader({
   }
 
   return (
-    <article className={styles.reader}>
+    <article className={styles.reader} {...voiceTarget(`doc:${doc.id}`)}>
       {onBack ? (
         <button type="button" className={styles.back} onClick={onBack}>
           ← Back to the answer

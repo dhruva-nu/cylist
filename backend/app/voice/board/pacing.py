@@ -196,6 +196,12 @@ class Pacer:
         self._point_at_nothing_more()
         self._about = None
 
+    def point(self, subject: Subject) -> None:
+        """Look at what the whole answer is about, named in it or not."""
+        self.spotter.know([subject])
+        self._about = subject
+        self._look(subject)
+
     def _point_at_nothing_more(self) -> None:
         for stretch in self._unplayed:
             stretch.subject = None

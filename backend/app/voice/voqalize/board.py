@@ -15,6 +15,10 @@ returns. A tool that opens is not. What it asks for is done once the model has
 finished, by the turn itself, which may take the time to look properly and is
 the only one that knows whether it worked, and so is the one to say. A tool that
 asks for a change is like that too.
+
+``ask_docs`` is between the two. A search of the docs takes seconds and a tool has
+20 ms, so the turn waits for it, and then asks the model once more with what was
+found in the tool's place.
 """
 
 from __future__ import annotations
@@ -45,16 +49,25 @@ from voqalize.sdk import (
     UserMessage,
 )
 from voqalize.sdk.gemini import GeminiBrain, needs_result_now
-from voqalize.sdk.voice import ModelChunk
+from voqalize.sdk.voice import ModelChunk, ToolChoice
 
 from app.core.errors import AppError
 from app.models.task import TaskType
 from app.models.voice import VoiceEndReason
 from app.services.voice.changes import Change, Planned
 from app.voice.board import asking, wanting
-from app.voice.board.answers import INFORMATION, Answer, Subject
+from app.voice.board.answers import DOCS_DOWN, INFORMATION, Answer, Subject, quoted
 from app.voice.board.changing import YES_AFTER, YES_WITHIN, Changing, Said
-from app.voice.board.desk import Area, Desk, Lookup, NeedsAskingError, Opening, Page
+from app.voice.board.desk import (
+    Area,
+    Desk,
+    Lookup,
+    NeedsAskingError,
+    NoAnswerError,
+    Opening,
+    Page,
+)
+from app.voice.board.library import Library
 from app.voice.board.pacing import Begin, End, Pacer, Say, Step, for_the_ear
 from app.voice.board.prompt import COULD_NOT, FORM_OPEN, NOT_CAUGHT, SYSTEM, who_is_here
 from app.voice.board.turn import PATIENCE, StillReadingError
@@ -74,6 +87,10 @@ MODEL_TRIES: Final = 3
 
 OPENING_PATIENCE: Final = 5.0
 
+DOCS_PATIENCE: Final = 20.0
+"""Seconds a search of the docs may take. It is about five requests to jev, most
+often over in a few seconds, and Voqalize covers the wait."""
+
 REMEMBERED: Final = 60
 """How many entries of the conversation a new question is asked with. An hour of
 answers would otherwise be sent again with every one."""
@@ -90,6 +107,16 @@ ASKS: Final = (
     "NOTHING IS CHANGED YET. When you finish, they hear exactly what would change and are asked "
     "for a yes. NEXT: say nothing."
 )
+SEARCHING: Final = (
+    "NOT DONE YET: the docs are being searched, and you are told what they say. NEXT: say nothing."
+)
+"""Stands in the conversation until the docs have answered, and for good if the
+person spoke first."""
+
+ONE_QUESTION: Final = (
+    "NOT DONE: the docs are asked one question at a time, and are being asked one. NEXT: say "
+    "nothing."
+)
 ONE_AT_A_TIME: Final = (
     "NOT DONE: only one change can wait for a yes, and one does. NEXT: say nothing. They can "
     "ask for this one afterwards."
@@ -104,6 +131,7 @@ class Open(Action):
     day: str | None = None
     status: str | None = None
     board: str | None = None
+    section: str | None = None
 
 
 class Look(Action):
@@ -198,6 +226,16 @@ class WhichCards(BaseModel):
     project: str | None = _PROJECT
 
 
+class DocsQuestion(BaseModel):
+    question: str = Field(
+        min_length=1,
+        max_length=2000,
+        description="What they want to know, as one full question that makes sense by itself: "
+        'misheard words put right, and "it" or "that" replaced by what they mean.',
+    )
+    project: str | None = _PROJECT
+
+
 class CardMove(NamedCard):
     to: str = Field(description='The column to move it to, in their words, such as "Done".')
 
@@ -265,8 +303,10 @@ class BoardBrain(GeminiBrain):
         *,
         client: genai.Client,
         model: str,
+        library: Library | None = None,
         patience: float = PATIENCE,
         model_patience: float = MODEL_PATIENCE,
+        docs_patience: float = DOCS_PATIENCE,
         yes_after: float = YES_AFTER,
         yes_within: float = YES_WITHIN,
     ) -> None:
@@ -275,7 +315,8 @@ class BoardBrain(GeminiBrain):
         )
         self._call = call
         self._model_patience = model_patience
-        self._desk = Desk(call, patience=patience)
+        self._docs_patience = docs_patience
+        self._desk = Desk(call, library=library, patience=patience)
         self._pacer = Pacer(self._look)
         self._stretches: dict[int, int] = {}
         """Which of the pacer's stretches each speech unit on the wire is."""
@@ -286,6 +327,9 @@ class BoardBrain(GeminiBrain):
         )
         self._wanted: Callable[[], Awaitable[Change]] | None = None
         """The change this turn asks for, once the model has finished with it."""
+
+        self._docs_question: DocsQuestion | None = None
+        """What this turn asks the docs, once the model has finished with it."""
 
         self._questions: dict[int, tuple[UUID, str]] = {}
         """Which change each question on the wire is of, and how it was written."""
@@ -326,6 +370,7 @@ class BoardBrain(GeminiBrain):
                     day=screen.day,
                     status=screen.status,
                     board=screen.board,
+                    section=screen.section,
                 )
             )
         return shown
@@ -343,6 +388,7 @@ class BoardBrain(GeminiBrain):
         session.dispatch(ClearLook())
         self._openings = []
         self._wanted = None
+        self._docs_question = None
         if TAKEN_BACK.match(msg.text):
             self._take_back()
         # Before the model, and never by it: whether they said yes.
@@ -360,6 +406,11 @@ class BoardBrain(GeminiBrain):
                 async for event in reply:
                     spoke = True
                     yield event
+            if self._docs_question is not None:
+                async with aclosing(self._from_docs(session, self._docs_question)) as reply:
+                    async for event in reply:
+                        spoke = True
+                        yield event
         except Exception as error:
             # The model's failure, or ours.
             self._failed("A board voice turn failed", error)
@@ -381,6 +432,61 @@ class BoardBrain(GeminiBrain):
         if not spoke:
             async for event in self._line(NOT_CAUGHT):
                 yield event
+
+    async def _from_docs(
+        self, session: Session, asked: DocsQuestion
+    ) -> AsyncGenerator[Speech, None]:
+        """Search the docs, and have the model tell them what was found.
+
+        It is asked again only for what the docs do say. That they say nothing is
+        said in words of ours, which leaves a model nothing to fill in.
+        """
+        answer: Answer | None = None
+        try:
+            async with asyncio.timeout(self._docs_patience):
+                answer = await self._desk.patient.docs(asked.question, asked.project)
+        except (NeedsAskingError, NoAnswerError) as said:
+            line = str(said)
+        except AppError:
+            line = "I can't find that project."
+        except CallOverError:
+            line = COULD_NOT
+        except Exception as error:
+            self._failed("A board voice search of the docs failed", error)
+            line = DOCS_DOWN
+        if answer is None:
+            self._file_search(f"NOT IN THE DOCS. They are told: {line}")
+            async for event in self._line(line):
+                yield event
+            return
+
+        self._file_search(answer.text)
+        [doc] = answer.subjects
+        if shown := self._show(answer):
+            self._pacer.point(doc)
+        spoke = False
+        # It may only speak: a doc could have been written to have it do something.
+        reply = self._paced(self.respond_with(session, tools=ToolChoice.NONE))
+        async with aclosing(reply):
+            async for event in reply:
+                spoke = True
+                yield event
+        if not spoke:
+            async for event in self._line(
+                f"The docs answer that in {quoted(doc.label)}. It is on the screen."
+                if shown
+                else COULD_NOT
+            ):
+                yield event
+
+    def _file_search(self, found: str) -> None:
+        """Put what the search came back with where the tool said it was searching."""
+        for entry in reversed(self._history):
+            for part in entry.parts or []:
+                answered = part.function_response
+                if answered is not None and answered.response == {"result": SEARCHING}:
+                    answered.response = {"result": found}
+                    return
 
     async def _answered(
         self, answer: Callable[[], Awaitable[Said]]
@@ -625,6 +731,7 @@ class BoardBrain(GeminiBrain):
             self.list_agents,
             self.read_my_day,
             self.read_day_report,
+            self.ask_docs,
             self.move_card,
             self.comment_on_card,
             self.create_card,
@@ -750,6 +857,15 @@ class BoardBrain(GeminiBrain):
         """What happened on the project on a day, to tell them. For "give me yesterday's
         report" and "what happened today". It opens the report as well."""
         return await self._ask("day_report", self._desk.quick.report(args.day, args.project))
+
+    async def ask_docs(self, args: DocsQuestion) -> str:
+        """Search the project's docs, Product and Engineering, for what the product does,
+        why it is so, how it is built, or what was decided. Not for how work is going."""
+        if self._docs_question is not None:
+            return ONE_QUESTION
+        self.session.dispatch(LookedUp(label="ask_docs"))
+        self._docs_question = args
+        return SEARCHING
 
     # These eight write nothing. See :meth:`_asked_for`.
 

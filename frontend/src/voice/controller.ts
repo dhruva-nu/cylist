@@ -89,7 +89,7 @@ export interface VoiceState {
 
 /** What can be opened that has a page of its own. */
 export type Destination =
-  | Extract<OpenTarget, { kind: 'board' | 'goal' | 'area' }>
+  | Extract<OpenTarget, { kind: 'board' | 'goal' | 'area' | 'doc' }>
   /** The board that is already on screen, with nothing on it filtered out. */
   | { kind: 'whole-board'; projectKey: string }
 
