@@ -17,7 +17,7 @@ from typing import Any, get_args
 from uuid import UUID, uuid4
 
 import pytest
-from google.genai import errors
+from google.genai import errors, types
 from httpx import AsyncClient
 from sqlalchemy import delete, func, select, text, update
 from voqalize.conformance.driver import VoqalizeDriver
@@ -138,7 +138,9 @@ class OnBoard(Worker):
         self.database = database
         self.model.thinks_for = 0.15
         self.patience = 1.0
-        self.model_patience = 2.0
+        self.model_patience = 4.0
+        self.ask_again_after = 2.0
+        self.backup = ""
         self.yes_after = 0.0
         self.yes_within = 30.0
         self.brains = {
@@ -146,8 +148,10 @@ class OnBoard(Worker):
                 call,
                 client=self.model.client,
                 model="gemini-2.5-flash",
+                backup=self.backup,
                 patience=self.patience,
                 model_patience=self.model_patience,
+                ask_again_after=self.ask_again_after,
                 yes_after=self.yes_after,
                 yes_within=self.yes_within,
             )
@@ -732,7 +736,8 @@ class TestWhatItCannotDo:
                 "read_my_day",
                 "read_day_report",
                 "list_people",
-                # These five ask, and only a person's own yes makes it so.
+                "ask_docs",
+                # These ask, and only a person's own yes makes it so.
                 "move_card",
                 "comment_on_card",
                 "create_card",
@@ -830,7 +835,7 @@ class TestWhenItGoesWrong:
         self, database: Database, board: Board, worker: OnBoard, failure: Exception
     ) -> None:
         async with worker.on(board.me) as voice:
-            assert await voice.ask("What's blocked?", failure) == COULD_NOT
+            assert await voice.ask("What's blocked?", failure, failure, failure) == COULD_NOT
             assert voice.told("notice") == [{"code": "could_not_answer"}]
             assert not hung_up(voice.driver)
             assert await voice.ask("Hello?", ["Hello."]) == "Hello."
@@ -874,11 +879,63 @@ class TestWhenItGoesWrong:
             assert await voice.ask("What's blocked?", ["Never."]) == COULD_NOT
 
     async def test_a_request_that_stalls_is_made_again(self, board: Board, worker: OnBoard) -> None:
-        worker.model_patience = 0.3
+        worker.ask_again_after = 0.3
         worker.model.stalls = 1
         async with worker.on(board.me) as voice:
             assert await voice.ask("Hello?", ["Hello."]) == "Hello."
             assert voice.told("notice") == []
+            assert len(worker.model.requests) == 2
+
+    async def test_a_request_that_fails_is_made_again(self, board: Board, worker: OnBoard) -> None:
+        overloaded = errors.ServerError(503, {"error": {"message": "overloaded"}})
+        async with worker.on(board.me) as voice:
+            assert await voice.ask("Hello?", overloaded, ["Hello."]) == "Hello."
+            assert voice.told("notice") == []
+
+    async def test_a_slow_model_is_covered_for_by_another(
+        self, board: Board, worker: OnBoard
+    ) -> None:
+        worker.backup = "gemini-3.5-flash"
+        worker.ask_again_after = 0.3
+        worker.model.stalls = 1
+        async with worker.on(board.me) as voice:
+            said = await voice.ask("What's blocked?", [Call("list_blocked")], ["One card is."])
+            assert said == "One card is."
+        first, second, after = worker.model.requests
+        assert worker.model.models == ["gemini-2.5-flash", "gemini-3.5-flash", "gemini-2.5-flash"]
+        # Each model takes its own setting for how little to think.
+        assert first[1].thinking_config == types.ThinkingConfig(thinking_budget=0)
+        assert second[1].thinking_config == types.ThinkingConfig(
+            thinking_level=types.ThinkingLevel.MINIMAL
+        )
+        # And is told which calls are not its own, or it refuses them.
+        [call] = [p for c in after[0] for p in c.parts or [] if p.function_call]
+        assert call.thought_signature == b"skip_thought_signature_validator"
+
+    async def test_a_tool_given_its_fields_bare_is_run(self, board: Board, worker: OnBoard) -> None:
+        async with worker.on(board.me) as voice:
+            said = await voice.ask("Open one", [Call("open_card", {"card": 1}, bare=True)])
+            assert said == "Here is C Y L 1, “Scrape interval”."
+
+    async def test_a_tool_called_wrongly_is_called_again(
+        self, board: Board, worker: OnBoard, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        async with worker.on(board.me) as voice:
+            said = await voice.ask(
+                "Open the first one",
+                [Call("open_card", {"named": SECRET})],
+                [Call("open_card", {"card": "CYL-1"})],
+            )
+            assert said == "Here is C Y L 1, “Scrape interval”."
+            assert "card: Field required" in worker.model.results[0]
+        assert SECRET not in logged(caplog)
+
+    async def test_a_tool_called_wrongly_twice_is_not_tried_for_ever(
+        self, board: Board, worker: OnBoard
+    ) -> None:
+        wrong = Call("open_card", {"named": "it"})
+        async with worker.on(board.me) as voice:
+            assert await voice.ask("Open it", [wrong], [wrong], ["Never."]) == NOT_CAUGHT
             assert len(worker.model.requests) == 2
 
     async def test_silence_from_the_model_is_not_silence_on_the_call(

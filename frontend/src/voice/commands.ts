@@ -46,6 +46,8 @@ export type OpenTarget =
   | { kind: 'today'; projectKey: string }
   /** Null is today. */
   | { kind: 'report'; projectKey: string; day: string | null }
+  /** One of the project's docs, by id, at the section with that heading if it says one. */
+  | { kind: 'doc'; projectKey: string; docId: string; section: string | null }
 
 export interface Proposal {
   id: string
@@ -95,6 +97,8 @@ const PROPOSAL_KINDS: readonly ProposalKind[] = [
 ]
 const OUTCOMES: readonly ProposalOutcome[] = ['confirmed', 'cancelled', 'stale']
 
+const DOC_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
 function openIn(fields: Fields): OpenTarget | null {
   const ref = textIn(fields, 'ref')
   const projectKey = textIn(fields, 'project_key')
@@ -121,6 +125,10 @@ function openIn(fields: Fields): OpenTarget | null {
       if (!projectKey || (day !== null && !/^\d{4}-\d{2}-\d{2}$/.test(day))) return null
       return { kind: 'report', projectKey, day }
     }
+    case 'doc':
+      return projectKey && ref && DOC_ID.test(ref)
+        ? { kind: 'doc', projectKey, docId: ref, section: textIn(fields, 'section') }
+        : null
     default:
       return null
   }

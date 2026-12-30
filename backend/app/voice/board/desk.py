@@ -24,6 +24,7 @@ from app.services import references
 from app.voice.board import answers, facts, hearing
 from app.voice.board.answers import Answer, Screen, Subject, quoted
 from app.voice.board.facts import Asker, BoardFact, CardDetail, GoalFact, Team
+from app.voice.board.library import Library
 from app.voice.board.turn import PATIENCE, TurnReads
 
 Area = Literal[
@@ -53,6 +54,10 @@ _REPORT_WORDS: Final = frozenset({"report", "yesterday", "happened", "standup"})
 
 class NeedsAskingError(Exception):
     """It is not clear what was meant. The message is what to say about it."""
+
+
+class NoAnswerError(Exception):
+    """There is nothing to answer from. The message is what to say about it."""
 
 
 @dataclass(frozen=True)
@@ -86,8 +91,11 @@ class Get(Protocol):
 
 
 class Desk:
-    def __init__(self, person: Asker, *, patience: float = PATIENCE) -> None:
+    def __init__(
+        self, person: Asker, *, library: Library | None = None, patience: float = PATIENCE
+    ) -> None:
         self._person = person
+        self.library = library or Library()
         self._patience = patience
         self._reads = TurnReads(patience)
         self._last_project: str | None = None
@@ -383,6 +391,21 @@ class Lookup:
             ("report", key, day), partial(facts.report, self._desk.person, key, day)
         )
         return answers.report(found, self._desk.today)
+
+    async def docs(self, question: str, project: str | None) -> Answer:
+        """What the project's docs say to a question. Takes seconds.
+
+        Raises:
+            NoAnswerError: if they do not say, or could not be asked.
+        """
+        key = await self.project(project)
+        found = await self._get(
+            ("docs", key, question),
+            partial(self._desk.library.ask, self._desk.person, key, question),
+        )
+        if not found.passages:
+            raise NoAnswerError(answers.not_in_the_docs(found))
+        return answers.from_the_docs(found)
 
     def _day(self, said: str) -> date:
         day = hearing.day_named(said, self._desk.today) if said else self._desk.today

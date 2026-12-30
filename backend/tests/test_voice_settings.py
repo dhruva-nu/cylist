@@ -56,12 +56,19 @@ def test_each_kind_of_session_is_read_by_its_own_model(monkeypatch: pytest.Monke
         worker, "GeminiReader", lambda client, model: asked.setdefault("meeting", model)
     )
     monkeypatch.setattr(
-        worker, "BoardBrain", lambda call, *, client, model: asked.setdefault("board", model)
+        worker,
+        "BoardBrain",
+        lambda call, *, client, model, backup, library: asked.update(board=model, backup=backup),
     )
 
     brains = worker.brains_for(
-        Settings(**VOICE_KEYS, voice_model="talks", voice_meeting_model="listens")
+        Settings(
+            **VOICE_KEYS,
+            voice_model="talks",
+            voice_backup_model="covers",
+            voice_meeting_model="listens",
+        )
     )
     brains[VoiceKind.BOARD](Mock())
 
-    assert asked == {"meeting": "listens", "board": "talks"}
+    assert asked == {"meeting": "listens", "board": "talks", "backup": "covers"}

@@ -35,7 +35,7 @@ deployment to dev slot 1. English only.
 | | Board voice | Meeting |
 |---|---|---|
 | **Open** (no confirmation) | A card, a goal, any of my projects' boards, any project area, Today, a day report | – |
-| **Ask** (reads only) | Cards, what is blocked, goals, agent sessions, what team agents handed over and where a workflow is, my cards due today, a day report | – |
+| **Ask** (reads only) | Cards, what is blocked, goals, agent sessions, what team agents handed over and where a workflow is, my cards due today, a day report, and a doubt about the product or the engineering, from the project's docs | – |
 | **Writes** | After a yes: move a card, comment, create a card, unblock a card, answer an agent's question, put a team agent on a card, start a workflow, approve a handover | At once, with Undo: comment, add a checklist item, set a due date, set an assignee, block or unblock, create a card for a named person |
 | **Asks on screen first** | – | A task with no named owner, an unclear card, an answer to a waiting agent |
 | **Never** | Delete, vault, deploys and merges, sharing and permissions, an agent's *permission* prompt | The same, and also moving, finishing or cancelling cards |
@@ -58,6 +58,16 @@ misheard name is matched against real ones.
   handover sends the card to the next agent, with a note if one was said. That
   is not a permission: what an agent asks to run is still allowed on the card
   only. Sending a step back, and cancelling, are done on the card.
+
+- **A doubt about the product or the engineering** is answered from the project's
+  docs and nothing else. The question goes through the same search as `ask_docs`
+  and the Docs page: jev-docs picks the section that answers it, of Product or of
+  Engineering, and reads it back against the question. Only a section that passes
+  is answered from. The doc is named and opened at that section. When none
+  passes, it says the docs don't answer that and names the closest one without
+  reading it out. It takes a few seconds, and can be spoken over. Where a project
+  has twelve docs or fewer, everything the search may need to ask is asked at
+  once, as somebody is waiting to hear.
 
 For anything else, board voice says where in Cylist to do it. A meeting leaves
 the line in the transcript and changes nothing.
@@ -194,7 +204,10 @@ history.
 | Connecting | "Connecting" shows; the glow waits until the mic is live |
 | Network drop | Board voice ends and any waiting change is dropped: "Voice lost its connection. Nothing was changed." If a yes had already been given, it instead says whether the change was made; if that cannot be read either, it says which card to open to see. A meeting becomes Paused: "Connection lost. Nothing is being heard." with **Resume** |
 | Voqalize or our brain unreachable, busy or out of credit | "Voice isn't available right now. Try again in a minute." |
-| Gemini fails | Board voice says it could not do that and stays on. A meeting keeps the line and marks it "Not checked" |
+| The docs cannot be searched, or take over 20 seconds | "I couldn't search the docs just now. Try again in a minute." Voice stays on |
+| Gemini is slow to start | After 1.5 seconds another model is asked as well, and after 3 the first one again. Whichever answers first is heard; the others are stopped |
+| Gemini calls a tool wrongly | It is told what was wrong and asked once more. Only then: "I didn't get that. Could you say it another way?" |
+| Gemini fails, or nothing answers in 10 seconds | Board voice says it could not do that and stays on. A meeting keeps the line and marks it "Not checked" |
 | One-hour limit | At 55 minutes: "Voice stops in 5 minutes." At the hour board voice ends, and a meeting becomes Paused with **Resume** |
 | Silence | Board voice ends after two minutes. A meeting stays on |
 | Already on in another tab | Starting board voice moves it here and ends it there. While a meeting is live, starting anything else is refused, naming the meeting |
@@ -223,8 +236,10 @@ history.
 - **Third parties.** Voqalize keeps its own copy of the transcript as part of its
   session record, in India, under its own policy, and its docs give no way to
   delete it. Only ids go in the data we attach to a session: no names, titles or
-  addresses. Card text goes to Gemini; vault contents, file contents and anything
-  above the person's clearance never do.
+  addresses. Card text goes to Gemini, and so does the section of a doc that
+  answers a question; the question itself goes to jev, with the docs it is routed
+  over, as one typed on the Docs page does. Vault contents, file contents and
+  anything above the person's clearance never do.
 - **Keys** stay on the server. The browser holds only the short-lived session
   token.
 
@@ -291,6 +306,16 @@ history.
   nothing waiting, it says so.
 - **AC46** Starting an agent or a workflow names the agents in order and where it
   stops for approval, and a card that already has an agent is refused.
+- **AC47** "How are webhooks retried?" is answered aloud from the section of the
+  docs that says so, which opens on that section, and writes nothing. While
+  answering, the model may call no tool.
+- **AC48** A question the docs do not answer is said to be unanswered, in fixed
+  words, without asking the model. So is one they could not be asked, and neither
+  the question nor what jev said about it is logged.
+- **AC49** A model that does not start to answer, or fails, is covered for by
+  another request made beside it, and the answer that comes first is the one heard.
+- **AC50** A tool called with its fields bare, or a number for words, is run. One
+  called wrongly is asked for again once, and what it was given is not logged.
 - **AC44** Tagged members appear as `@Name` in the comment and are named before
   the yes; an unknown name writes nothing.
 

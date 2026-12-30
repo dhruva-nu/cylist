@@ -66,6 +66,13 @@ export function go(navigate: ReturnType<typeof useNavigate>, target: Destination
         params: { projectKey: target.ref.replace(/-G\d+$/, ''), goalRef: target.ref },
       })
       return
+    case 'doc':
+      void navigate({
+        to: '/p/$projectKey/docs',
+        params: { projectKey: target.projectKey },
+        search: { doc: target.docId, ...(target.section ? { section: target.section } : {}) },
+      })
+      return
     case 'area':
       if (!isArea(target.area)) return
       void navigate({ to: AREAS[target.area], params: { projectKey: target.projectKey } })

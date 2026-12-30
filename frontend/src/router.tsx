@@ -87,15 +87,19 @@ const projectFilesRoute = createRoute({
 
 // `?doc=` so a doc can be linked to — pasted into a card or a chat — and open
 // on the doc rather than on the tree it is somewhere in. `?ask=` the same for
-// a question put to the docs, so an answer can be passed on too. Anything else
+// a question put to the docs, so an answer can be passed on too. `?section=` is
+// the heading in the open doc to scroll to and mark. Anything else
 // in the query string is dropped, as the board drops it.
 const projectDocsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/docs',
   component: lazyRouteComponent(() => import('./routes/docs/ProjectDocs'), 'ProjectDocs'),
-  validateSearch: (search: Record<string, unknown>): { doc?: string; ask?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { doc?: string; ask?: string; section?: string } => ({
     ...(typeof search.doc === 'string' && search.doc ? { doc: search.doc } : {}),
     ...(typeof search.ask === 'string' && search.ask.trim() ? { ask: search.ask } : {}),
+    ...(typeof search.section === 'string' && search.section ? { section: search.section } : {}),
   }),
 })
 

@@ -39,6 +39,7 @@ from app.realtime.hub import Hub
 from app.services import consequences
 from app.services.push.delivery import Pusher
 from app.services.push.fcm import sender_for
+from app.voice.board.library import library_for
 from app.voice.calls import Calls
 from app.voice.gemini.client import client_for
 from app.voice.gemini.meeting import GeminiReader
@@ -64,9 +65,16 @@ GOODBYE_SECONDS: Final = 2.0
 def brains_for(settings: Settings) -> dict[VoiceKind, BrainFor]:
     """Which brain answers which kind of session."""
     client = client_for(settings)
+    library = library_for(settings)
     reader = PatientReader(GeminiReader(client, settings.voice_meeting_model))
     return {
-        VoiceKind.BOARD: lambda call: BoardBrain(call, client=client, model=settings.voice_model),
+        VoiceKind.BOARD: lambda call: BoardBrain(
+            call,
+            client=client,
+            model=settings.voice_model,
+            backup=settings.voice_backup_model,
+            library=library,
+        ),
         VoiceKind.MEETING: lambda call: MeetingBrain(
             call, lambda call: MeetingListener(call, reader)
         ),
