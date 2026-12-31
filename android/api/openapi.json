@@ -10424,6 +10424,180 @@
         }
       }
     },
+    "/api/v1/projects/{project_ref}/agent-credentials": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List the keys a project shares for running agents on the server",
+        "description": "At most one for each harness, and only its last characters.",
+        "operationId": "list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentCredentialRead"
+                  },
+                  "title": "Response List Shared Credentials Api V1 Projects  Project Ref  Agent Credentials Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/agent-credentials/{harness}": {
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Share a key with a project for running agents on the server",
+        "description": "For the project's admin, in the web app. Used for the runs of any member\nwho has no key of their own that fits. Encrypted and never shown again.",
+        "operationId": "save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          },
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCredentialSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Stop sharing a project's key for running agents on the server",
+        "description": "An agent already running keeps the copy it started with.",
+        "operationId": "forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          },
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/activity": {
       "get": {
         "tags": [
@@ -10720,7 +10894,7 @@
             "minLength": 20,
             "format": "password",
             "title": "Api Key",
-            "description": "Your own API key. Never shown again.",
+            "description": "The API key. Never shown again.",
             "writeOnly": true
           }
         },

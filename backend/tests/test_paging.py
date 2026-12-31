@@ -90,6 +90,7 @@ class TestEveryList:
             "/api/v1/me/sessions",
             # One for each harness the server can play.
             "/api/v1/me/agent-credentials",
+            "/api/v1/projects/{project_ref}/agent-credentials",
         }
         bare = {
             path

@@ -487,6 +487,12 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
         f"in {p.get('repo_url')}."
     ),
     Verb.PROJECT_SERVER_REMOVED: lambda p: "Removed the repository agents work in on the server.",
+    Verb.PROJECT_AGENT_KEY_SAVED: lambda p: (
+        f"Shared a {p.get('harness')} key with the project for agents on the server."
+    ),
+    Verb.PROJECT_AGENT_KEY_REMOVED: lambda p: (
+        f"Stopped sharing the project's {p.get('harness')} key for agents on the server."
+    ),
     # --- The team's agents ------------------------------------------------------
     Verb.TEAM_AGENT_CREATED: lambda p: f"Added the agent {_quoted(p.get('name'))}.",
     Verb.TEAM_AGENT_UPDATED: lambda p: (

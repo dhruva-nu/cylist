@@ -29,6 +29,8 @@ from tests.conftest import client_for, client_on, open_account, put_members, sig
 
 DISPATCHER = "dispatcher-token-of-at-least-32-characters"
 CLAUDE_KEY = "sk-ant-api03-aditi-own-key-0001"
+COLLEAGUE_KEY = "sk-ant-api03-a-colleagues-key-0004"
+SHARED_KEY = "sk-ant-api03-the-projects-key-0005"
 CODEX_KEY = "sk-proj-aditi-own-key-000000002"
 REPO_TOKEN = "github_pat_atlas_only_00000003"
 SERVER = {"repo_url": "https://github.com/acme/atlas", "repo_token": REPO_TOKEN}
@@ -242,6 +244,61 @@ class TestKeys:
         assert refused.status_code == 403
 
 
+class TestSharedKeys:
+    """One key for the whole project, given by its admin."""
+
+    URL = "/projects/ATL/agent-credentials/claude"
+
+    async def test_it_runs_a_member_who_has_none(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        await web.put("/projects/ATL/server", json=SERVER)
+        saved = await web.put(self.URL, json={"api_key": SHARED_KEY})
+        assert (saved.status_code, saved.json()["secret_hint"]) == (200, "0005")
+        await _join(web, bare)
+        listed = await bare.get("/projects/ATL/agent-credentials")
+        assert [found["harness"] for found in listed.json()] == ["claude"]
+        assert SHARED_KEY not in saved.text + listed.text
+        assert (await bare.get("/me/agent-credentials")).json() == []
+        assert (await _queue(bare, card, await _agent(web))).status_code == 201
+        job = await _claim(bare)
+        assert job is not None
+        assert job["api_key"] == SHARED_KEY
+
+    async def test_somebodys_own_key_comes_first(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        await web.put(self.URL, json={"api_key": SHARED_KEY})
+        await web.put("/projects/ATL/server", json=SERVER)
+        await web.put("/me/agent-credentials/codex", json={"api_key": CODEX_KEY})
+        await _queue(web, card, await _agent(web))
+        job = await _claim(bare)
+        assert job is not None
+        # Claude is tried first, but only among keys of the same owner.
+        assert (job["run"]["harness"], job["api_key"]) == ("codex", CODEX_KEY)
+
+    async def test_it_is_for_that_project_alone(self, web: AsyncClient, card: str) -> None:
+        await web.post("/projects", json={"key": "OTH", "name": "Other"})
+        await web.put("/projects/OTH/agent-credentials/claude", json={"api_key": SHARED_KEY})
+        await web.put("/projects/ATL/server", json=SERVER)
+        refused = await _queue(web, card, await _agent(web))
+        assert refused.json()["error"]["reason"] == "agent_key_missing"
+
+    async def test_only_an_admin_in_the_web_app_changes_it(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        minted = await web.post("/tokens", json={"name": "CLI", "scopes": ["read", "write"]})
+        bare.headers.update(_bearer(minted.json()["token"]))
+        assert (await bare.put(self.URL, json={"api_key": SHARED_KEY})).status_code == 403
+        del bare.headers["Authorization"]
+        await _join(web, bare)
+        assert (await bare.put(self.URL, json={"api_key": SHARED_KEY})).status_code == 403
+        await web.put(self.URL, json={"api_key": SHARED_KEY})
+        assert (await bare.delete(self.URL)).status_code == 403
+        assert (await web.delete(self.URL)).status_code == 200
+        assert (await web.delete(self.URL)).status_code == 404
+
+
 class TestQueueing:
     async def test_what_is_missing_is_said_at_once(self, web: AsyncClient, card: str) -> None:
         agent = await _agent(web)
@@ -322,7 +379,7 @@ class TestDispatcher:
         assert await _claim(bare) is None
         [run] = await _runs(web, card)
         assert run["state"] == "failed"
-        assert "your own API key" in run["error"]
+        assert "needs an API key" in run["error"]
 
     async def test_somebody_taken_off_the_project_has_nothing_started(
         self, web: AsyncClient, bare: AsyncClient, card: str
@@ -410,6 +467,78 @@ class TestLineups:
             f"/tasks/{card}/agent-flows", json={"steps": steps, "place": "server"}
         )
         assert refused.json()["error"]["reason"] == "agent_key_missing"
+
+    async def test_a_step_done_again_is_paid_for_by_whoever_asked(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        await _set_up(web)
+        await _join(web, bare)
+        steps = [
+            {"agent_id": await _agent(web, "UX"), "approve": True},
+            {"agent_id": await _agent(web, "Coding")},
+        ]
+        flow = (
+            await web.post(f"/tasks/{card}/agent-flows", json={"steps": steps, "place": "server"})
+        ).json()
+        again = f"/agent-flows/{flow['id']}/resume"
+        assert await self._done(bare) == CLAUDE_KEY
+
+        refused = await bare.post(again, json={"again": True})
+        assert refused.json()["error"]["reason"] == "agent_key_missing"
+        await bare.put("/me/agent-credentials/claude", json={"api_key": COLLEAGUE_KEY})
+        assert (await bare.post(again, json={"again": True})).status_code == 200
+        assert await self._done(bare) == COLLEAGUE_KEY
+
+        # Approving it is not asking for it: what follows is the starter's.
+        assert (await bare.post(again, json={})).status_code == 200
+        assert await self._done(bare) == CLAUDE_KEY
+
+    async def test_a_failed_step_done_again_is_too(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        await _set_up(web)
+        await _join(web, bare)
+        await bare.put("/me/agent-credentials/claude", json={"api_key": COLLEAGUE_KEY})
+        steps = [{"agent_id": await _agent(web, "UX")}, {"agent_id": await _agent(web, "Coding")}]
+        flow = (
+            await web.post(f"/tasks/{card}/agent-flows", json={"steps": steps, "place": "server"})
+        ).json()
+        assert await self._done(bare, state="failed", error="No.") == CLAUDE_KEY
+        await bare.post(f"/agent-flows/{flow['id']}/resume", json={"again": True})
+        assert await self._done(bare) == COLLEAGUE_KEY
+        assert await self._done(bare) == CLAUDE_KEY
+
+    async def test_on_a_laptop_it_stays_with_the_starter(
+        self, web: AsyncClient, bare: AsyncClient, card: str
+    ) -> None:
+        await _join(web, bare)
+        me = (await web.get("/me")).json()["person"]["id"]
+        flow = (
+            await web.post(
+                f"/tasks/{card}/agent-flows",
+                json={"steps": [{"agent_id": await _agent(web)}]},
+            )
+        ).json()
+        [run] = await _runs(web, card)
+        claimed = await web.post("/projects/ATL/agent-runs/claim", json={"harnesses": ["claude"]})
+        assert claimed.status_code == 200, claimed.text
+        await web.post(f"/agent-runs/{run['id']}/finish", json={"state": "failed", "error": "No."})
+        done = await bare.post(f"/agent-flows/{flow['id']}/resume", json={"again": True})
+        assert done.status_code == 200, done.text
+        assert (await _runs(web, card))[0]["requested_by"] == me
+
+    @staticmethod
+    async def _done(bare: AsyncClient, **how: str) -> str:
+        """Play the run whose turn it is, and say whose key it was given."""
+        job = await _claim(bare)
+        assert job is not None
+        ended = await bare.post(
+            f"/agent-runs/{job['run']['id']}/finish",
+            json={"state": "done", **how},
+            headers=_bearer(job["run_token"]),
+        )
+        assert ended.status_code == 200, ended.text
+        return str(job["api_key"])
 
     async def test_a_rule_is_saved_only_by_somebody_whose_key_it_can_use(
         self, web: AsyncClient, card: str

@@ -129,6 +129,8 @@ class Verb(StrEnum):
     PROJECT_DELETED = "project.deleted"
     PROJECT_MEMBERS_CHANGED = "project.members_changed"
     PROJECT_RESTORED = "project.restored"
+    PROJECT_AGENT_KEY_REMOVED = "project.agent_key_removed"
+    PROJECT_AGENT_KEY_SAVED = "project.agent_key_saved"
     PROJECT_SERVER_REMOVED = "project.server_removed"
     PROJECT_SERVER_SAVED = "project.server_saved"
     PROJECT_UPDATED = "project.updated"

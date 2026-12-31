@@ -395,8 +395,26 @@ async def resume(
     flow: AgentFlow,
     data: AgentFlowResume,
 ) -> AgentFlow:
-    """A person's decision: go on, or have the step it stopped at done again."""
+    """A person's decision: go on, or have the step it stopped at done again.
+
+    On the server, a step done again runs for whoever asked for that, with a key
+    of theirs; the steps after it are for whoever started the workflow. On a
+    laptop it stays with the runner that has the work so far.
+
+    Raises:
+        ConflictError: if there is nothing to decide, the card has another
+            agent, or the step done again could not start on the server.
+    """
     await _lock_flow(session, flow)
+    asker = None
+    if (
+        data.again
+        and flow.place is RunPlace.SERVER
+        and flow.state in (AgentFlowState.WAITING, AgentFlowState.FAILED)
+    ):
+        asker = principal.person_id
+        step = WorkflowStep(agent_id=UUID(flow.steps[flow.position]["agent_id"]))
+        await _require_server(session, task.project_id, asker, [step])
     if flow.state is AgentFlowState.WAITING:
         if not data.again:
             flow.position += 1
@@ -416,7 +434,7 @@ async def resume(
     else:
         raise ConflictError(f"This workflow is {flow.state.value}, not waiting for anybody.")
     await agent_progress.take_step(
-        session, principal, task, flow, (data.note or "").strip() or None
+        session, principal, task, flow, (data.note or "").strip() or None, requested_by=asker
     )
     await session.flush()
     await session.refresh(flow)

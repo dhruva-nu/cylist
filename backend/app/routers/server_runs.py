@@ -42,10 +42,12 @@ from app.schemas.server_runs import (
 from app.schemas.team_agents import AgentRunPage, AgentRunRead, PriorHandover, TeamAgentRead
 from app.services import activity, server_runs, team_agents
 from app.services.paging import PageRequest
+from app.services.server_runs import KeyOwner
 
 router = APIRouter(tags=["team agents"])
 
 may_change_server = guards.project_admin_only("change where its agents run", Scope.WRITE)
+may_share_key = guards.project_admin_only("share a key with its agents", Scope.WRITE)
 
 
 def _server_read(server: ProjectServer | None, settings: Settings) -> ProjectServerRead:
@@ -165,9 +167,10 @@ async def list_credentials(
     """At most one for each harness, and only its last characters."""
     if principal.person_id is None:
         return []
+    owner = KeyOwner(person_id=principal.person_id)
     return [
         AgentCredentialRead.model_validate(found)
-        for found in await server_runs.list_credentials(session, principal.person_id)
+        for found in await server_runs.list_credentials(session, owner)
     ]
 
 
@@ -185,7 +188,8 @@ async def save_credential(
 ) -> AgentCredentialRead:
     """Encrypted, never shown again, and used only for runs you ask for. Only
     from the web app: an API token cannot change it."""
-    found = await server_runs.save_credential(session, cipher, principal, harness, body)
+    owner = KeyOwner(person_id=server_runs.somebody_in_a_browser(principal))
+    found = await server_runs.save_credential(session, cipher, owner, harness, body)
     await _record_key(session, principal, Verb.PERSON_AGENT_KEY_SAVED, harness)
     return AgentCredentialRead.model_validate(found)
 
@@ -201,7 +205,8 @@ async def forget_credential(
     session: AsyncSession = SessionDependency,
 ) -> Acknowledged:
     """An agent already running keeps the copy it started with."""
-    await server_runs.forget_credential(session, principal, harness)
+    owner = KeyOwner(person_id=server_runs.somebody_in_a_browser(principal))
+    await server_runs.forget_credential(session, owner, harness)
     await _record_key(session, principal, Verb.PERSON_AGENT_KEY_REMOVED, harness)
     return Acknowledged()
 
@@ -215,6 +220,81 @@ async def _record_key(
         verb,
         entity_type=EntityType.PERSON,
         entity_id=principal.person_id,
+        payload={"harness": harness},
+    )
+
+
+# --- A project's shared keys -----------------------------------------------------
+
+
+@router.get(
+    "/projects/{project_ref}/agent-credentials",
+    response_model=list[AgentCredentialRead],
+    summary="List the keys a project shares for running agents on the server",
+)
+async def list_shared_credentials(
+    project: Project = Depends(resolved_project),
+    _: Principal = Depends(require(Scope.READ)),
+    session: AsyncSession = SessionDependency,
+) -> list[AgentCredentialRead]:
+    """At most one for each harness, and only its last characters."""
+    owner = KeyOwner(project_id=project.id)
+    return [
+        AgentCredentialRead.model_validate(found)
+        for found in await server_runs.list_credentials(session, owner)
+    ]
+
+
+@router.put(
+    "/projects/{project_ref}/agent-credentials/{harness}",
+    response_model=AgentCredentialRead,
+    summary="Share a key with a project for running agents on the server",
+)
+async def save_shared_credential(
+    harness: str,
+    body: AgentCredentialSave,
+    project: Project = Depends(resolved_project),
+    principal: Principal = Depends(may_share_key),
+    cipher: VaultCipher = Depends(vault_cipher),
+    session: AsyncSession = SessionDependency,
+) -> AgentCredentialRead:
+    """For the project's admin, in the web app. Used for the runs of any member
+    who has no key of their own that fits. Encrypted and never shown again."""
+    server_runs.somebody_in_a_browser(principal)
+    owner = KeyOwner(project_id=project.id)
+    found = await server_runs.save_credential(session, cipher, owner, harness, body)
+    await _record_shared_key(session, principal, Verb.PROJECT_AGENT_KEY_SAVED, project, harness)
+    return AgentCredentialRead.model_validate(found)
+
+
+@router.delete(
+    "/projects/{project_ref}/agent-credentials/{harness}",
+    response_model=Acknowledged,
+    summary="Stop sharing a project's key for running agents on the server",
+)
+async def forget_shared_credential(
+    harness: str,
+    project: Project = Depends(resolved_project),
+    principal: Principal = Depends(may_share_key),
+    session: AsyncSession = SessionDependency,
+) -> Acknowledged:
+    """An agent already running keeps the copy it started with."""
+    server_runs.somebody_in_a_browser(principal)
+    await server_runs.forget_credential(session, KeyOwner(project_id=project.id), harness)
+    await _record_shared_key(session, principal, Verb.PROJECT_AGENT_KEY_REMOVED, project, harness)
+    return Acknowledged()
+
+
+async def _record_shared_key(
+    session: AsyncSession, principal: Principal, verb: Verb, project: Project, harness: str
+) -> None:
+    await activity.record(
+        session,
+        principal,
+        verb,
+        entity_type=EntityType.PROJECT,
+        entity_id=project.id,
+        project_id=project.id,
         payload={"harness": harness},
     )
 

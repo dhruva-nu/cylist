@@ -3481,6 +3481,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{project_ref}/agent-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the keys a project shares for running agents on the server
+         * @description At most one for each harness, and only its last characters.
+         */
+        get: operations["list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-credentials/{harness}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Share a key with a project for running agents on the server
+         * @description For the project's admin, in the web app. Used for the runs of any member
+         *     who has no key of their own that fits. Encrypted and never shown again.
+         */
+        put: operations["save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put"];
+        post?: never;
+        /**
+         * Stop sharing a project's key for running agents on the server
+         * @description An agent already running keeps the copy it started with.
+         */
+        delete: operations["forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/activity": {
         parameters: {
             query?: never;
@@ -3618,7 +3663,7 @@ export interface components {
             /**
              * Api Key
              * Format: password
-             * @description Your own API key. Never shown again.
+             * @description The API key. Never shown again.
              */
             api_key: string;
         };
@@ -15902,6 +15947,108 @@ export interface operations {
             header?: never;
             path: {
                 harness: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCredentialSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
             };
             cookie?: never;
         };

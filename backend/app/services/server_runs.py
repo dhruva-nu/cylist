@@ -1,7 +1,7 @@
 """Running team agents on our own servers.
 
 This process never starts a container. It keeps what one needs — the project's
-repository and each person's own key — and hands a queued run, with both, to
+repository, each person's own key and any the project shares — and hands a queued run, with both, to
 the **dispatcher**: a small separate program that may start containers and does
 nothing else. So the application that faces the internet holds no access to the
 cluster, and the program that has it faces nobody.
@@ -14,12 +14,12 @@ that can no longer start is failed with the reason rather than left waiting.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.principal import Principal
@@ -142,15 +142,21 @@ async def list_open(session: AsyncSession, project: Project, page: PageRequest) 
     )
 
 
-# --- A person's keys ---------------------------------------------------------------
+# --- Keys ------------------------------------------------------------------------
 
 
-async def list_credentials(session: AsyncSession, person_id: UUID) -> list[AgentCredential]:
+@dataclass(frozen=True)
+class KeyOwner:
+    """Whose key it is: one person's own, or a project's, shared with its members."""
+
+    person_id: UUID | None = None
+    project_id: UUID | None = None
+
+
+async def list_credentials(session: AsyncSession, owner: KeyOwner) -> list[AgentCredential]:
     return list(
         await session.scalars(
-            select(AgentCredential)
-            .where(AgentCredential.person_id == person_id)
-            .order_by(AgentCredential.harness)
+            select(AgentCredential).where(*_owned_by(owner)).order_by(AgentCredential.harness)
         )
     )
 
@@ -158,17 +164,18 @@ async def list_credentials(session: AsyncSession, person_id: UUID) -> list[Agent
 async def save_credential(
     session: AsyncSession,
     cipher: VaultCipher,
-    principal: Principal,
+    owner: KeyOwner,
     harness: str,
     data: AgentCredentialSave,
 ) -> AgentCredential:
-    """Keep the caller's own key for one harness, in place of any they had."""
-    person_id = _somebody_in_a_browser(principal)
+    """Keep a key for one harness, in place of any its owner had."""
     key = data.api_key.get_secret_value().strip()
     _require_api_key(harness, key)
-    credential = await _credential(session, person_id, harness)
+    credential = await _credential(session, owner, harness)
     if credential is None:
-        credential = AgentCredential(id=uuid7(), person_id=person_id, harness=harness)
+        credential = AgentCredential(
+            id=uuid7(), person_id=owner.person_id, project_id=owner.project_id, harness=harness
+        )
         session.add(credential)
     credential.secret_ciphertext = cipher.seal(
         key, node_id=credential.id, domain=AGENT_CREDENTIAL_DOMAIN
@@ -178,7 +185,7 @@ async def save_credential(
     await flush_or_refuse(
         session,
         ConflictError(
-            "You saved a key at the same moment somewhere else. Look at it again.",
+            "This key was saved at the same moment somewhere else. Look at it again.",
             reason=Reason.CHANGED_CONCURRENTLY,
         ),
     )
@@ -186,19 +193,19 @@ async def save_credential(
     return credential
 
 
-async def forget_credential(session: AsyncSession, principal: Principal, harness: str) -> None:
-    credential = await _credential(session, _somebody_in_a_browser(principal), harness)
+async def forget_credential(session: AsyncSession, owner: KeyOwner, harness: str) -> None:
+    credential = await _credential(session, owner, harness)
     if credential is None:
-        raise NotFoundError(f"You have no key for {harness}.")
+        raise NotFoundError(f"There is no key for {harness}.")
     await session.delete(credential)
     await session.flush()
 
 
-def _somebody_in_a_browser(principal: Principal) -> UUID:
-    """Whose key it is. Not over the API: a token there is an agent's, and one
-    that could swap its owner's key could have their work billed or read elsewhere."""
+def somebody_in_a_browser(principal: Principal) -> UUID:
+    """Who is changing a key. Not over the API: a token there is an agent's, and one
+    that could swap a key could have the work billed or read elsewhere."""
     if principal.person_id is None or principal.channel is not Channel.WEB:
-        raise ForbiddenError("Only a person signed in to the web app can change their own keys.")
+        raise ForbiddenError("Only a person signed in to the web app can change agent keys.")
     return principal.person_id
 
 
@@ -222,14 +229,19 @@ def _require_api_key(harness: str, key: str) -> None:
 
 
 async def _credential(
-    session: AsyncSession, person_id: UUID, harness: str
+    session: AsyncSession, owner: KeyOwner, harness: str
 ) -> AgentCredential | None:
     found: AgentCredential | None = await session.scalar(
-        select(AgentCredential).where(
-            AgentCredential.person_id == person_id, AgentCredential.harness == harness
-        )
+        select(AgentCredential).where(*_owned_by(owner), AgentCredential.harness == harness)
     )
     return found
+
+
+def _owned_by(owner: KeyOwner) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
+    return (
+        AgentCredential.person_id.is_not_distinct_from(owner.person_id),
+        AgentCredential.project_id.is_not_distinct_from(owner.project_id),
+    )
 
 
 # --- Whether a run can start ---------------------------------------------------------
@@ -246,10 +258,12 @@ async def require_ready(
     """
     await _require_on(session, project_id)
     if person_id is None:
-        raise ForbiddenError("A run on the server uses somebody's own key, and you are nobody yet.")
-    held = await _held(session, person_id)
+        raise ForbiddenError(
+            "A run on the server is asked for by a person, and you are nobody yet."
+        )
+    held = await _held(session, project_id, person_id)
     for agent in agents:
-        _harness_for(agent, held)
+        _key_for(agent, held)
 
 
 async def _require_on(session: AsyncSession, project_id: UUID) -> ProjectServer:
@@ -263,20 +277,24 @@ async def _require_on(session: AsyncSession, project_id: UUID) -> ProjectServer:
     return server
 
 
-async def _held(session: AsyncSession, person_id: UUID) -> dict[str, AgentCredential]:
-    return {found.harness: found for found in await list_credentials(session, person_id)}
+async def _held(session: AsyncSession, project_id: UUID, person_id: UUID) -> list[AgentCredential]:
+    """The keys a person's runs may use on a project: their own, then its shared ones."""
+    return [
+        *await list_credentials(session, KeyOwner(person_id=person_id)),
+        *await list_credentials(session, KeyOwner(project_id=project_id)),
+    ]
 
 
-def _harness_for(agent: TeamAgent, held: dict[str, AgentCredential]) -> str:
+def _key_for(agent: TeamAgent, held: Sequence[AgentCredential]) -> AgentCredential:
     if agent.harness is not None and agent.harness not in HARNESSES:
         raise _unsupported(agent.harness)
     wanted = HARNESSES if agent.harness is None else (agent.harness,)
-    for harness in wanted:
-        if harness in held:
-            return harness
+    for credential in held:
+        if credential.harness in wanted:
+            return credential
     raise ConflictError(
-        f"{agent.name} needs your own API key for {' or '.join(wanted)}. "
-        "Add one under Agents, Server.",
+        f"{agent.name} needs an API key for {' or '.join(wanted)}. Add your own under Agents, "
+        "Server, or ask a project admin to share one.",
         details={"harnesses": list(wanted)},
         reason=Reason.AGENT_KEY_MISSING,
     )
@@ -362,12 +380,11 @@ async def _start(
         raise ForbiddenError("Whoever asked for this is no longer on the project.")
     if run.agent is None:
         raise ConflictError(f"{run.agent_name} has been deleted.")
-    held = await _held(session, person.id)
-    harness = _harness_for(run.agent, held)
+    key = _key_for(run.agent, await _held(session, project_id, person.id))
     api_key = cipher.open(
-        held[harness].secret_ciphertext,
-        node_id=held[harness].id,
-        key_version=held[harness].key_version,
+        key.secret_ciphertext,
+        node_id=key.id,
+        key_version=key.key_version,
         domain=AGENT_CREDENTIAL_DOMAIN,
     )
     repo_token = cipher.open(
@@ -387,7 +404,7 @@ async def _start(
     )
     run.state = AgentRunState.RUNNING
     run.claimed_by = person.id
-    run.harness = harness
+    run.harness = key.harness
     run.started_at = run.beat_at = now()
     await session.flush()
     await session.refresh(run)

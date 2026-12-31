@@ -3,8 +3,9 @@ and an account to be billed.
 
 Two kinds of secret, held by two kinds of owner. A **project's server** says
 which repository its agents work in and carries the token that pushes to it; a
-project admin sets it. An **agent credential** is one person's own key for
-Claude or Codex, used only for the runs that person asked for.
+project admin sets it. An **agent credential** is a key for Claude or Codex: one
+person's own, used only for the runs that person asked for, or one a project
+admin shares, used for the runs of any member without their own.
 
 Both are sealed with the vault's key and neither is ever shown again. They sit
 outside the vault because nobody looks them up: the dispatcher is their only
@@ -15,7 +16,7 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from sqlalchemy import Boolean, ForeignKey, Index, Integer, LargeBinary, String
+from sqlalchemy import Boolean, CheckConstraint, ForeignKey, Index, Integer, LargeBinary, String
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column
@@ -55,15 +56,20 @@ class ProjectServer(Base, TimestampMixin):
 
 
 class AgentCredential(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """One person's own API key for one harness."""
+    """An API key for one harness: one person's own, or one shared by a project."""
 
     __tablename__ = "agent_credential"
     __table_args__ = (
         Index("ix_agent_credential_person_id_harness", "person_id", "harness", unique=True),
+        Index("ix_agent_credential_project_id_harness", "project_id", "harness", unique=True),
+        CheckConstraint("num_nonnulls(person_id, project_id) = 1", name="one_owner"),
     )
 
-    person_id: Mapped[UUID] = mapped_column(
-        postgresql.UUID(as_uuid=True), ForeignKey("person.id", ondelete="CASCADE"), nullable=False
+    person_id: Mapped[UUID | None] = mapped_column(
+        postgresql.UUID(as_uuid=True), ForeignKey("person.id", ondelete="CASCADE")
+    )
+    project_id: Mapped[UUID | None] = mapped_column(
+        postgresql.UUID(as_uuid=True), ForeignKey("project.id", ondelete="CASCADE")
     )
     harness: Mapped[str] = mapped_column(String(HARNESS_MAX_LENGTH), nullable=False)
     secret_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)

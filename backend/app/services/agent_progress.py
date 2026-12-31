@@ -97,8 +97,12 @@ async def take_step(
     task: Task,
     flow: AgentFlow,
     note: str | None = None,
+    *,
+    requested_by: UUID | None = None,
 ) -> None:
-    """Queue the agent whose turn it is, or stop the flow if there is no such agent."""
+    """Queue the agent whose turn it is, or stop the flow if there is no such agent.
+
+    It runs for whoever started the flow, unless ``requested_by`` asked for this step."""
     step = flow.steps[flow.position]
     agent = await session.get(TeamAgent, UUID(step["agent_id"]))
     if agent is None:
@@ -111,7 +115,7 @@ async def take_step(
         principal,
         task,
         agent,
-        requested_by=flow.requested_by,
+        requested_by=requested_by or flow.requested_by,
         place=flow.place,
         flow=flow,
         note=note,

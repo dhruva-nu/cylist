@@ -62,7 +62,8 @@ def upgrade() -> None:
     op.create_table(
         "agent_credential",
         sa.Column("id", UUID, nullable=False),
-        sa.Column("person_id", UUID, nullable=False),
+        sa.Column("person_id", UUID, nullable=True),
+        sa.Column("project_id", UUID, nullable=True),
         sa.Column("harness", sa.String(40), nullable=False),
         sa.Column("secret_ciphertext", sa.LargeBinary(), nullable=False),
         sa.Column("secret_hint", sa.String(4), nullable=False),
@@ -74,14 +75,24 @@ def upgrade() -> None:
             name=op.f("fk_agent_credential_person_id_person"),
             ondelete="CASCADE",
         ),
+        sa.ForeignKeyConstraint(
+            ["project_id"],
+            ["project.id"],
+            name=op.f("fk_agent_credential_project_id_project"),
+            ondelete="CASCADE",
+        ),
+        sa.CheckConstraint(
+            "num_nonnulls(person_id, project_id) = 1", name=op.f("ck_agent_credential_one_owner")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_agent_credential")),
     )
-    op.create_index(
-        "ix_agent_credential_person_id_harness",
-        "agent_credential",
-        ["person_id", "harness"],
-        unique=True,
-    )
+    for owner in ("person_id", "project_id"):
+        op.create_index(
+            f"ix_agent_credential_{owner}_harness",
+            "agent_credential",
+            [owner, "harness"],
+            unique=True,
+        )
 
     op.add_column("api_token", sa.Column("run_id", UUID, nullable=True))
     op.create_foreign_key(

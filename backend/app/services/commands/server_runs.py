@@ -51,7 +51,7 @@ class ProjectServerSave(Command):
 
 
 class AgentCredentialSave(Command):
-    api_key: Secret = Field(description="Your own API key. Never shown again.")
+    api_key: Secret = Field(description="The API key. Never shown again.")
 
 
 class ServerRunFailed(Command):
