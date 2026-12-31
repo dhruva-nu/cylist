@@ -18,7 +18,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -284,8 +284,9 @@ def briefing(
     claimed: Json,
     task: Json,
     skill_paths: Sequence[Path],
-    branch: str,
+    tree: worktrees.Worktree,
     on_commands: str | None = None,
+    notes: Sequence[str] = (),
 ) -> str:
     """Who to be, the card, what came before, and how to end.
 
@@ -315,14 +316,14 @@ def briefing(
             + "\n".join(f"- {path}" for path in skill_paths)
         )
     rules = [
-        f"You are in a git worktree on branch `{branch}`. Work only here.",
+        f"You are in a git {'clone' if tree.pushed_after else 'worktree'} on branch "
+        f"`{tree.branch}`. Work only here.",
         "The `cylist` tools read and comment on the card. Use `ask_human` when a decision "
         "is not yours to make; nobody is watching this terminal.",
         "You may edit files here. Commit what you want the next agent to have."
         if "edit_files" in abilities
         else "You may not edit files.",
-        "You may run commands. Somebody approves them on the board. If you raise a pull "
-        "request, put it on the card with `update_task`, passing only `task` and `pr_refs`."
+        f"You may run commands. Somebody approves them on the board. {_pull_requests(tree)}"
         if "run_commands" in abilities
         else "You may not run commands.",
         "You may move the card."
@@ -331,6 +332,7 @@ def briefing(
     ]
     if on_commands and "run_commands" in abilities:
         rules.append(on_commands)
+    rules.extend(notes)
     parts.append("# How you work here\n\n" + "\n".join(f"- {rule}" for rule in rules))
     wanted = f" It has to include: {agent['handover']}" if agent.get("handover") else ""
     parts.append(
@@ -339,6 +341,18 @@ def briefing(
         "agent, who sees nothing else you said."
     )
     return "\n\n".join(parts)
+
+
+def _pull_requests(tree: worktrees.Worktree) -> str:
+    if tree.pushed_after:
+        return (
+            "You cannot push: when you are done this branch is pushed for you, and a draft "
+            "pull request opened."
+        )
+    return (
+        "If you raise a pull request, put it on the card with `update_task`, passing only "
+        "`task` and `pr_refs`."
+    )
 
 
 # --- One run ----------------------------------------------------------------------
@@ -352,9 +366,20 @@ class Outcome:
 
 
 async def play(
-    ctx: Context, claimed: Json, harness: Harness, tree: worktrees.Worktree, skill_dir: Path
+    ctx: Context,
+    claimed: Json,
+    harness: Harness,
+    tree: worktrees.Worktree,
+    skill_dir: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    notes: Sequence[str] = (),
 ) -> Outcome:
-    """Play one claimed run to its end, with its card watching."""
+    """Play one claimed run to its end, with its card watching.
+
+    ``env`` is the harness's whole environment, this process's own unless given.
+    ``notes`` are told to the agent with the rules it works by.
+    """
     agent, run = claimed["agent"], claimed["run"]
     ref = str(run["task_reference"])
     task = await in_thread(ctx.client.get, f"/tasks/{ref}")
@@ -386,7 +411,7 @@ async def play(
         connection = await acp.Connection.start(
             harness.command(),
             cwd=tree.path,
-            env=environment(),
+            env=environment() if env is None else env,
             on_update=scribe.saw,
             on_permission=permission,
         )
@@ -402,7 +427,8 @@ async def play(
         bridge.turn(ended=False)
         turn = asyncio.ensure_future(
             connection.prompt(
-                session_id, briefing(claimed, task, skill_paths, tree.branch, harness.on_commands)
+                session_id,
+                briefing(claimed, task, skill_paths, tree, harness.on_commands, notes),
             )
         )
         try:
@@ -451,7 +477,7 @@ CALLED_OFF = "called off"
 
 def outcome(stopped: str, last_words: str, tree: worktrees.Worktree) -> Outcome:
     handover = last_words[:HANDOVER_MAX]
-    if handover and tree.changed():
+    if handover and not tree.pushed_after and tree.changed():
         note = f"\n\nThe work is on branch `{tree.branch}`, on the runner's machine until pushed."
         handover = handover[: HANDOVER_MAX - len(note)] + note
     if stopped == "end_turn" and handover:
