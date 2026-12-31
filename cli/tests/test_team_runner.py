@@ -21,6 +21,7 @@ from tests.test_runner import FakeSocket, frames
 
 FAKE = Path(__file__).with_name("fake_acp_agent.py")
 RUN_ID = "0192f3c4-0009-7000-8000-000000000001"
+TREE = worktrees.Worktree(Path("/r"), Path("/w"), "agent/atl-1", "0" * 40, fresh=True)
 
 
 def git(where: Path, *args: str) -> str:
@@ -222,7 +223,7 @@ def test_the_briefing_carries_what_a_person_said() -> None:
     claimed = Server(abilities=[]).claimed
     assert claimed is not None
     claimed["run"]["note"] = "Leave out the export."
-    text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1")
+    text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], TREE)
     assert "Leave out the export." in text
 
 
@@ -232,7 +233,7 @@ def test_only_an_agent_that_may_run_commands_is_told_how_to_ask() -> None:
     for abilities, told in ((["run_commands"], True), ([], False)):
         claimed = Server(abilities=abilities).claimed
         assert claimed is not None
-        text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1", how)
+        text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], TREE, how)
         assert (how in text) is told
 
 
