@@ -36,6 +36,8 @@ const KEYS: Record<string, (projectKey: string) => QueryKey[]> = {
     queryKeys.members(p),
     queryKeys.roles(p),
     queryKeys.permissions(p),
+    queryKeys.projectServer(p),
+    queryKeys.sharedAgentKeys(p),
   ],
   person: (p) => [queryKeys.people, queryKeys.members(p), queryKeys.tasks(p)],
   hook: () => [...affects.hooks],

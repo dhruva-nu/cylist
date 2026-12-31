@@ -28,6 +28,9 @@ export type TeamAgentInput = Omit<TeamAgent, 'id' | 'project_id' | 'created_at' 
 
 export type AgentRunState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
+/** Where an agent runs: on this Cylist's server, or on somebody's machine. */
+export type RunPlace = 'server' | 'machine'
+
 /** One agent's turn. `approve` waits for a person before the next one's. */
 export interface WorkflowStepInput {
   agent_id: string
@@ -65,16 +68,24 @@ export interface AgentTrigger {
   /** Exactly one of this and `workflow_id`. */
   agent_id: string | null
   workflow_id: string | null
-  /** Whose runner takes what it starts: whoever saved it last. */
+  /** Whose runner, or whose key, what it starts uses: whoever saved it last. */
   run_as: string | null
   run_as_name: string | null
+  place: RunPlace
   created_at: string
   updated_at: string
 }
 
 export type AgentTriggerInput = Pick<
   AgentTrigger,
-  'name' | 'enabled' | 'to_column_id' | 'needs_pr' | 'template_id' | 'agent_id' | 'workflow_id'
+  | 'name'
+  | 'enabled'
+  | 'to_column_id'
+  | 'needs_pr'
+  | 'template_id'
+  | 'agent_id'
+  | 'workflow_id'
+  | 'place'
 >
 
 export type AgentFlowState = 'pending' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
@@ -88,6 +99,7 @@ export interface AgentFlow {
   /** The step it is on or stopped at, counting from nought. */
   position: number
   state: AgentFlowState
+  place: RunPlace
   requested_by: string | null
   triggered: boolean
   created_at: string
@@ -102,6 +114,7 @@ export interface AgentRun {
   agent_id: string | null
   agent_name: string
   state: AgentRunState
+  place: RunPlace
   requested_by: string | null
   requested_by_name: string | null
   flow_id: string | null
@@ -128,10 +141,10 @@ export const teamAgentsApi = {
   deleteTeamAgent: (id: string) => request<{ ok: boolean }>(`/agents/${id}`, { method: 'DELETE' }),
   listAgentRuns: (taskRef: string, signal?: AbortSignal) =>
     fetchAllPages<AgentRun>(`/tasks/${taskRef}/agent-runs`, signal),
-  queueAgentRun: (taskRef: string, agentId: string) =>
+  queueAgentRun: (taskRef: string, agentId: string, place: RunPlace) =>
     request<AgentRun>(`/tasks/${taskRef}/agent-runs`, {
       method: 'POST',
-      body: jsonBody({ agent_id: agentId }),
+      body: jsonBody({ agent_id: agentId, place }),
     }),
   cancelAgentRun: (id: string) => request<AgentRun>(`/agent-runs/${id}/cancel`, { method: 'POST' }),
 
@@ -164,7 +177,7 @@ export const teamAgentsApi = {
   /** A saved workflow, or steps for this card alone. */
   startAgentFlow: (
     taskRef: string,
-    input: { workflow_id: string } | { steps: WorkflowStepInput[] },
+    input: ({ workflow_id: string } | { steps: WorkflowStepInput[] }) & { place: RunPlace },
   ) =>
     request<AgentFlow>(`/tasks/${taskRef}/agent-flows`, { method: 'POST', body: jsonBody(input) }),
   /** Send it on to the next step, or have the one it stopped at done `again`. */

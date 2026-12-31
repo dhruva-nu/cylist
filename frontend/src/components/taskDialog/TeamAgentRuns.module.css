@@ -58,3 +58,10 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* As wide as its words, where a select in a form fills its line. */
+.place {
+  width: auto;
+  padding-block: 3px;
+  font-size: var(--text-md);
+}

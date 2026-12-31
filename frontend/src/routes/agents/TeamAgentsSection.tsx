@@ -6,6 +6,7 @@ import { api, type TeamAgent } from '../../api/client'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { affects, invalidates, queryKeys } from '../../api/queries'
 import { Button, EmptyState, ErrorNotice } from '../../components/ui'
+import { AgentsLink } from '../../components/ServerRefusal'
 import { usePermissions } from '../usePermissions'
 import { abilitiesLine } from './abilities'
 import agentStyles from './Agents.module.css'
@@ -38,7 +39,11 @@ export function TeamAgents({
       title="Team agents"
       blurb={
         <>
-          Roles anybody here can put on a card. They run on your own machine: keep{' '}
+          Roles anybody here can put on a card. They run on the{' '}
+          <AgentsLink projectKey={projectKey} part="server">
+            server
+          </AgentsLink>{' '}
+          where it is turned on, or on your own machine: keep{' '}
           <code>cylist runner {projectKey}</code> open in the project&apos;s repository.
         </>
       }

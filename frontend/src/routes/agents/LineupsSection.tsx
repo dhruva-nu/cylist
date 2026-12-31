@@ -20,8 +20,16 @@ import {
   type WorkflowStepInput,
 } from '../../api/client'
 import { handlesOwnErrors } from '../../api/mutationErrors'
-import { affects, invalidates, queryKeys, useBoard, useTemplates } from '../../api/queries'
+import {
+  affects,
+  invalidates,
+  queryKeys,
+  useBoard,
+  useProjectServer,
+  useTemplates,
+} from '../../api/queries'
 import { LineupRow, Person } from '../../components/LineupRow'
+import { ServerRefusal } from '../../components/ServerRefusal'
 import { DialogActions, Field, Modal, ModalBody } from '../../components/Modal'
 import { Button, EmptyState, ErrorNotice } from '../../components/ui'
 import { AgentsFirst, Section } from './AgentsSection'
@@ -40,7 +48,10 @@ interface Lineup {
 }
 
 /** One "starts when" line. No id until it has been saved. */
-type Rule = Pick<AgentTrigger, 'enabled' | 'to_column_id' | 'needs_pr' | 'template_id'> & {
+type Rule = Pick<
+  AgentTrigger,
+  'enabled' | 'to_column_id' | 'needs_pr' | 'template_id' | 'place'
+> & {
   id: string | null
 }
 
@@ -205,7 +216,9 @@ function sentence(trigger: AgentTrigger, board: Board): string {
   const pr = trigger.needs_pr ? ' with a pull request' : ''
   const off = trigger.enabled ? '' : ' (off)'
   const who = trigger.run_as_name
-    ? `, on ${trigger.run_as_name}'s runner`
+    ? trigger.place === 'server'
+      ? `, on the server for ${trigger.run_as_name}`
+      : `, on ${trigger.run_as_name}'s runner`
     : ', but has nobody to run it: save it again'
   return `Starts when ${which} reaches ${column}${pr}${who}${off}`
 }
@@ -233,6 +246,9 @@ function LineupDialog({
   const [rules, setRules] = useState<Rule[]>(() => lineup?.triggers.map(ruleOf) ?? [])
   // Kept as it goes, so saving again after a refusal changes what was made rather than adding more.
   const [workflowId, setWorkflowId] = useState(lineup?.workflow?.id ?? null)
+
+  const server = useProjectServer(projectKey)
+  const hasServer = server.data?.enabled ?? false
 
   const save = useMutation({
     meta: { ...handlesOwnErrors, ...invalidates(...affects.teamAgents) },
@@ -295,7 +311,7 @@ function LineupDialog({
       }
     >
       <ModalBody>
-        <ErrorNotice error={save.error} />
+        <ServerRefusal projectKey={projectKey} error={save.error} />
         <Field label="Name" required>
           <input
             aria-label="Name"
@@ -312,7 +328,7 @@ function LineupDialog({
           label="Starts"
           hint={
             rules.length
-              ? 'What starts by itself runs on the runner of whoever saved the rule. At most five a day on one card.'
+              ? 'What starts by itself uses the runner, or on the server the key, of whoever saved the rule. At most five a day on one card.'
               : 'By hand, from a card.'
           }
         >
@@ -353,6 +369,20 @@ function LineupDialog({
                   />
                   with a pull request
                 </label>
+                {hasServer || rule.place === 'server' ? (
+                  <select
+                    aria-label="Run on"
+                    value={rule.place}
+                    onChange={(event) =>
+                      patch(index, {
+                        place: event.target.value === 'server' ? 'server' : 'machine',
+                      })
+                    }
+                  >
+                    <option value="machine">runs on my machine</option>
+                    <option value="server">runs on the server</option>
+                  </select>
+                ) : null}
                 <Button
                   small
                   aria-label="Remove this rule"
@@ -374,6 +404,7 @@ function LineupDialog({
                       to_column_id: '',
                       needs_pr: false,
                       template_id: null,
+                      place: 'machine',
                     },
                   ])
                 }
@@ -388,8 +419,9 @@ function LineupDialog({
   )
 }
 
-function ruleOf({ id, enabled, to_column_id, needs_pr, template_id }: AgentTrigger): Rule {
-  return { id, enabled, to_column_id, needs_pr, template_id }
+function ruleOf(trigger: AgentTrigger): Rule {
+  const { id, enabled, to_column_id, needs_pr, template_id, place } = trigger
+  return { id, enabled, to_column_id, needs_pr, template_id, place }
 }
 
 function same(a: Rule, b: Rule): boolean {
@@ -397,7 +429,8 @@ function same(a: Rule, b: Rule): boolean {
     a.enabled === b.enabled &&
     a.to_column_id === b.to_column_id &&
     a.needs_pr === b.needs_pr &&
-    a.template_id === b.template_id
+    a.template_id === b.template_id &&
+    a.place === b.place
   )
 }
 

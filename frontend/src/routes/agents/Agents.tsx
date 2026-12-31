@@ -2,7 +2,8 @@
  * Everything about agents on a project, a part at a time.
  *
  * Who is working now, the team's agents, the lineups that put them on
- * cards, the skills they work from, and connecting a machine. Each is
+ * cards, running them on the server, the skills they work from, and connecting
+ * a machine. Each is
  * a list of its own that grows, so the page shows one and lists the rest down
  * its side; which one is in the address (`?show=`), so it can be linked to.
  *
@@ -43,6 +44,7 @@ import styles from './AgentsNav.module.css'
 import { Lineups } from './LineupsSection'
 import { Connect } from './ConnectSection'
 import { isAgentPart, type AgentPart } from '../../components/agentParts'
+import { Server } from './ServerSection'
 import { Sessions } from './SessionsSection'
 import { Skills } from './SkillsSection'
 import { TeamAgents } from './TeamAgentsSection'
@@ -74,6 +76,8 @@ function Part({ part, projectKey }: { part: AgentPart; projectKey: string }) {
       return <TeamAgents projectKey={projectKey} announce={announce} />
     case 'lineups':
       return <Lineups projectKey={projectKey} announce={announce} />
+    case 'server':
+      return <Server projectKey={projectKey} announce={announce} />
     case 'skills':
       return <Skills projectKey={projectKey} announce={announce} />
     case 'connect':

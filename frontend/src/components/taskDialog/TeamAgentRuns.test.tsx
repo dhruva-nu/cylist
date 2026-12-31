@@ -2,11 +2,29 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, type AgentFlow, type AgentRun, type TeamAgent } from '../../api/client'
+import {
+  ApiError,
+  api,
+  type AgentFlow,
+  type AgentRun,
+  type ProjectServer,
+  type TeamAgent,
+} from '../../api/client'
 import { TeamAgentRuns } from './TeamAgentRuns'
 
 vi.mock('../../routes/usePermissions', () => ({ usePermissions: () => () => true }))
+vi.mock('@tanstack/react-router', async (original) => ({
+  ...(await original<object>()),
+  Link: ({ children }: { children: ReactNode }) => <a href="#there">{children}</a>,
+}))
+// This jsdom has no localStorage, so what is remembered is kept here.
+const stored = vi.hoisted(() => new Map<string, string>())
+vi.mock('../../storage', () => ({
+  readStored: (key: string) => stored.get(key) ?? null,
+  writeStored: (key: string, value: string) => stored.set(key, value),
+}))
 vi.mock('../../routes/useViewerId', () => ({ useViewerId: () => 'me' }))
 
 const UX = { id: 'a1', name: 'UX' } as TeamAgent
@@ -18,6 +36,7 @@ const RUN: AgentRun = {
   agent_id: 'a1',
   agent_name: 'UX',
   state: 'queued',
+  place: 'machine',
   requested_by: 'me',
   requested_by_name: 'Aditi K',
   flow_id: null,
@@ -41,13 +60,15 @@ const FLOW: AgentFlow = {
   ],
   position: 0,
   state: 'waiting',
+  place: 'machine',
   requested_by: 'me',
   triggered: false,
   created_at: '2026-12-27T10:00:00Z',
   updated_at: '2026-12-27T10:00:00Z',
 }
 
-function show(runs: AgentRun[], flows: AgentFlow[] = []) {
+function show(runs: AgentRun[], flows: AgentFlow[] = [], enabled = false) {
+  vi.spyOn(api, 'getProjectServer').mockResolvedValue({ enabled } as ProjectServer)
   vi.spyOn(api, 'listTeamAgents').mockResolvedValue([PM, UX])
   vi.spyOn(api, 'listAgentWorkflows').mockResolvedValue([])
   vi.spyOn(api, 'listAgentFlows').mockResolvedValue(flows)
@@ -61,6 +82,7 @@ function show(runs: AgentRun[], flows: AgentFlow[] = []) {
 
 afterEach(() => {
   cleanup()
+  stored.clear()
   vi.restoreAllMocks()
 })
 
@@ -75,7 +97,53 @@ describe('TeamAgentRuns', () => {
     show([])
     await add('UX')
     await userEvent.click(screen.getByRole('button', { name: 'Start' }))
-    expect(queue).toHaveBeenCalledWith('ATL-1', 'a1')
+    expect(queue).toHaveBeenCalledWith('ATL-1', 'a1', 'machine')
+  })
+
+  it('offers the server only where it is on, and remembers the choice', async () => {
+    const queue = vi.spyOn(api, 'queueAgentRun').mockResolvedValue({ ...RUN, place: 'server' })
+    show([])
+    await add('UX')
+    expect(screen.queryByLabelText('Run on')).toBeNull()
+    cleanup()
+
+    show([], [], true)
+    await add('UX')
+    await userEvent.selectOptions(await screen.findByLabelText('Run on'), 'server')
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(queue).toHaveBeenCalledWith('ATL-1', 'a1', 'server')
+    cleanup()
+
+    show([], [], true)
+    await add('UX')
+    expect((await screen.findByLabelText<HTMLSelectElement>('Run on')).value).toBe('server')
+  })
+
+  it('goes back to the machine where the server has been turned off', async () => {
+    stored.set('cylist.agents.place', 'server')
+    const queue = vi.spyOn(api, 'queueAgentRun').mockResolvedValue(RUN)
+    show([])
+    await add('UX')
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(queue).toHaveBeenCalledWith('ATL-1', 'a1', 'machine')
+  })
+
+  it('leads from a missing key to where one is added', async () => {
+    stored.set('cylist.agents.place', 'server')
+    vi.spyOn(api, 'queueAgentRun').mockRejectedValue(
+      new ApiError(409, 'conflict', 'UX needs an API key.', {}, 'agent_key_missing'),
+    )
+    show([], [], true)
+    await add('UX')
+    await userEvent.click(screen.getByRole('button', { name: 'Start' }))
+    expect(await screen.findByText(/UX needs an API key/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Open the Server tab' })).toBeTruthy()
+  })
+
+  it('does not send somebody waiting for the server to their runner', async () => {
+    show([{ ...RUN, place: 'server' }], [], true)
+    expect(await screen.findByText('Waiting for its turn on the server.')).toBeTruthy()
+    expect(screen.queryByText('cylist runner ATL')).toBeNull()
   })
 
   it('says what a waiting run needs, and offers no second one', async () => {
@@ -103,6 +171,7 @@ describe('TeamAgentRuns', () => {
         { agent_id: 'a1', approve: true },
         { agent_id: 'a0', approve: false },
       ],
+      place: 'machine',
     })
   })
 

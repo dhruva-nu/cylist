@@ -14,14 +14,17 @@ import {
   type AgentRun,
   type AgentRunState,
   type AgentWorkflow,
+  type RunPlace,
   type WorkflowStepInput,
 } from '../../api/client'
 import { handlesOwnErrors } from '../../api/mutationErrors'
-import { affects, invalidates, queryKeys } from '../../api/queries'
+import { affects, invalidates, queryKeys, useProjectServer } from '../../api/queries'
+import { readStored, writeStored } from '../../storage'
 import { usePermissions } from '../../routes/usePermissions'
 import { useViewerId } from '../../routes/useViewerId'
 import { formatStamp } from '../format'
 import { LineupRow, type StepState } from '../LineupRow'
+import { ServerRefusal } from '../ServerRefusal'
 import { Markdown } from '../Markdown'
 import { Button, ErrorNotice } from '../ui'
 import shared from './shared.module.css'
@@ -36,6 +39,9 @@ const STATES: Record<AgentRunState, string> = {
 }
 
 const POLL_MS = 10_000
+
+/** Where this reader last started an agent, which is where the next one starts. */
+const PLACE_KEY = 'cylist.agents.place'
 
 export function TeamAgentRuns({
   projectKey,
@@ -54,6 +60,14 @@ export function TeamAgentRuns({
   const [saveAs, setSaveAs] = useState<string | null>(null)
   /** The note to send the agent back with, while one is being written. */
   const [note, setNote] = useState<string | null>(null)
+
+  const [chosen, setChosen] = useState<RunPlace>(() =>
+    readStored(PLACE_KEY) === 'server' ? 'server' : 'machine',
+  )
+  const server = useProjectServer(projectKey)
+  // Only a choice where there is one: a project that has not turned its server on has runners.
+  const hasServer = server.data?.enabled ?? false
+  const place: RunPlace = hasServer ? chosen : 'machine'
 
   const agents = useQuery({
     queryKey: queryKeys.teamAgents(projectKey),
@@ -83,9 +97,9 @@ export function TeamAgentRuns({
   const start = useMutation({
     meta,
     mutationFn: async () => {
-      if (picked) await api.startAgentFlow(taskRef, { workflow_id: picked.id })
-      else if (steps.length === 1) await api.queueAgentRun(taskRef, steps[0]!.agent_id)
-      else await api.startAgentFlow(taskRef, { steps })
+      if (picked) await api.startAgentFlow(taskRef, { workflow_id: picked.id, place })
+      else if (steps.length === 1) await api.queueAgentRun(taskRef, steps[0]!.agent_id, place)
+      else await api.startAgentFlow(taskRef, { steps, place })
     },
     onSuccess: () => {
       clear()
@@ -153,13 +167,12 @@ export function TeamAgentRuns({
           flows.error ??
           agents.error ??
           lineups.error ??
-          start.error ??
           save.error ??
-          resume.error ??
           stopFlow.error ??
           stopRun.error
         }
       />
+      <ServerRefusal projectKey={projectKey} error={start.error ?? resume.error} />
 
       {alone ? (
         <div className={styles.line}>
@@ -243,7 +256,9 @@ export function TeamAgentRuns({
 
       {queued ? (
         <span className={shared.empty}>
-          {queued.requested_by === viewerId ? (
+          {queued.place === 'server' ? (
+            'Waiting for its turn on the server.'
+          ) : queued.requested_by === viewerId ? (
             <>
               Starts when <code>cylist runner {projectKey}</code> is running on your machine.
             </>
@@ -269,6 +284,22 @@ export function TeamAgentRuns({
                 setSteps(next)
               }}
             />
+            {steps.length && hasServer ? (
+              <select
+                className={styles.place}
+                aria-label="Run on"
+                value={place}
+                onChange={(event) => {
+                  const next = event.target.value === 'server' ? 'server' : 'machine'
+                  setChosen(next)
+                  start.reset()
+                  writeStored(PLACE_KEY, next)
+                }}
+              >
+                <option value="machine">On my machine</option>
+                <option value="server">On the server</option>
+              </select>
+            ) : null}
             {steps.length ? (
               <Button small variant="go" disabled={start.isPending} onClick={() => start.mutate()}>
                 {start.isPending ? 'Starting…' : 'Start'}
@@ -311,9 +342,13 @@ export function TeamAgentRuns({
       {runs.data?.map((run) => (
         <div key={run.id} className={styles.run}>
           <span>
-            <b>{run.agent_name}</b> {STATES[run.state]}{' '}
+            <b>{run.agent_name}</b>{' '}
+            {run.state === 'queued' && run.place === 'server'
+              ? 'Waiting for the server'
+              : STATES[run.state]}{' '}
             <span className={shared.aside}>
               · {formatStamp(run.finished_at ?? run.started_at ?? run.created_at)}
+              {run.place === 'server' && run.state !== 'queued' ? ' · on the server' : null}
               {run.requested_by_name ? ` · asked by ${run.requested_by_name}` : null}
             </span>
           </span>
