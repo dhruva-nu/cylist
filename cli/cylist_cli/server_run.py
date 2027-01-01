@@ -74,11 +74,17 @@ class Job:
             claimed = json.loads(where.read_text())
         except (OSError, ValueError) as exc:
             raise CylistError(f"Cannot read the job at {where}: {exc}") from exc
+        scratch = Path(os.environ.get("CYLIST_SCRATCH", "/work/scratch"))
+        clone = Path(os.environ.get("CYLIST_CLONE", "/work/clone"))
+        reads_only = not team_runner.WRITING & set(claimed.get("agent", {}).get("abilities") or [])
+        if claimed["run"].get("flow_id") and reads_only:
+            # It may have company, and opening the card's clone is not for two at once.
+            clone = scratch / "clone"
         return cls(
             claimed,
             main=Path(os.environ.get("CYLIST_MAIN", "/work/main")),
-            clone=Path(os.environ.get("CYLIST_CLONE", "/work/clone")),
-            scratch=Path(os.environ.get("CYLIST_SCRATCH", "/work/scratch")),
+            clone=clone,
+            scratch=scratch,
         )
 
     @property

@@ -449,6 +449,20 @@ def test_the_job_is_read_from_where_the_container_has_it(
     assert (job.branch, job.clone) == ("agent/atl-41", Path("/work/clone"))
 
 
+@pytest.mark.parametrize(
+    ("abilities", "clone"),
+    [(["move_cards"], "/work/scratch/clone"), (["edit_files"], "/work/clone")],
+)
+def test_an_agent_that_only_reads_beside_others_has_a_clone_of_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, abilities: list[str], clone: str
+) -> None:
+    where = tmp_path / "job.json"
+    monkeypatch.setenv("CYLIST_JOB", str(where))
+    run = {"id": RUN_ID, "task_reference": "ATL-41", "flow_id": RUN_ID}
+    where.write_text(json.dumps({"run": run, "agent": {"abilities": abilities}}))
+    assert server_run.Job.load().clone == Path(clone)
+
+
 def test_a_long_fetch_says_the_run_is_alive(world: World) -> None:
     world.patch.setattr(server_run, "BEAT_SECONDS", 0.01)
     beats: list[str] = []

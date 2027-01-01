@@ -46,6 +46,7 @@ from app.services.commands.team_agents import (
 from app.services.commands.team_agents import (
     WorkflowStep as WorkflowStep,
 )
+from app.services.lineups import StepKind, StepState
 
 
 class TeamAgentRead(Schema):
@@ -77,7 +78,7 @@ class AgentRunRead(Schema):
     requested_by: UUID | None
     requested_by_name: str | None
     flow_id: UUID | None = Field(description="The workflow it is a step of, if it is one.")
-    step: int | None = Field(description="Which step, counting from nought.")
+    step: int | None = Field(description="The number of its step in that workflow.")
     note: str | None = Field(description="What the person who sent it on had to say.")
     harness: str | None = Field(description="What it was run in. Null until it is claimed.")
     handover: str | None = Field(description="What the agent left for whoever is next.")
@@ -111,9 +112,26 @@ class AgentRunOffer(Schema):
 
 
 class WorkflowStepRead(Schema):
-    agent_id: UUID
-    agent_name: str
-    approve: bool
+    kind: StepKind
+    agent_id: UUID | None = None
+    workflow_id: UUID | None = None
+    name: str | None = Field(default=None, description="The agent's, or the workflow's.")
+    note: str | None = None
+    branches: list[list[WorkflowStepRead]] | None = None
+
+
+class FlowStepRead(Schema):
+    """A workflow's step on a card. Workflows within it are written out in place."""
+
+    kind: StepKind = Field(description="`agent`, `human` or `parallel`.")
+    step: int | None = Field(
+        default=None, description="Its number in this flow, which its runs carry. Not its place."
+    )
+    state: StepState | None = Field(default=None, description="Null for a `parallel` step.")
+    agent_id: UUID | None = None
+    name: str | None = None
+    note: str | None = None
+    branches: list[list[FlowStepRead]] | None = None
 
 
 class AgentWorkflowRead(Schema):
@@ -156,8 +174,7 @@ class AgentFlowRead(Schema):
     id: UUID
     task_id: UUID
     name: str
-    steps: list[WorkflowStepRead]
-    position: int = Field(description="The step it is on or stopped at, counting from nought.")
+    steps: list[FlowStepRead]
     state: AgentFlowState
     requested_by: UUID | None
     place: RunPlace

@@ -11,7 +11,7 @@ from app.api import guards
 from app.api.card_deps import WRITE_THIS_CARD, may_write_card, resolved_task
 from app.api.deps import resolved_project
 from app.api.paging import PageQuery
-from app.api.presenters.team_agents import run_read
+from app.api.presenters.team_agents import agent_for, run_read
 from app.auth.dependencies import current_principal, require
 from app.auth.permissions import Permission
 from app.auth.principal import Principal
@@ -236,13 +236,13 @@ async def claim_run(
     """For runners. Hands over the oldest run this one can play, marked
     `running`, or null when none is waiting."""
     run = await team_agents.claim(session, principal, project, body)
-    if run is None:
+    if run is None or run.agent is None:
         return AgentRunOffer(claimed=None)
     prior = await team_agents.prior_handovers(session, run)
     return AgentRunOffer(
         claimed=ClaimedRun(
             run=run_read(run),
-            agent=TeamAgentRead.model_validate(run.agent),
+            agent=agent_for(run, run.agent),
             handovers=[
                 PriorHandover(agent_name=earlier.agent_name, handover=earlier.handover or "")
                 for earlier in prior

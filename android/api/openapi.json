@@ -9436,7 +9436,7 @@
           "team agents"
         ],
         "summary": "Add an agent workflow",
-        "description": "Name an order of agents. Each is given what those before it handed over.",
+        "description": "Name an order of agents, with branches and checks by people if need be. Each\nagent is given what those before it handed over.",
         "operationId": "create_workflow_api_v1_projects__project_ref__agent_workflows_post",
         "parameters": [
           {
@@ -9577,7 +9577,7 @@
             }
           },
           "409": {
-            "description": "A trigger still starts it."
+            "description": "A trigger still starts it, or another workflow has it as a step."
           },
           "422": {
             "description": "Validation Error",
@@ -9915,7 +9915,7 @@
           "team agents"
         ],
         "summary": "Send a task through an agent workflow",
-        "description": "A saved workflow, or steps for this card alone. The first agent is queued now.",
+        "description": "A saved workflow, or steps for this card alone. What comes first is queued now.",
         "operationId": "start_flow_api_v1_tasks__task_ref__agent_flows_post",
         "parameters": [
           {
@@ -9976,7 +9976,7 @@
           "team agents"
         ],
         "summary": "Send a stopped workflow on, or back",
-        "description": "Approve what a step handed over, or run that step again with a note. One\nthat failed can only be run again, which also unblocks the card.",
+        "description": "Answer a human check: send the work on, or back to the agent before it with a\nnote. One that failed can only be run again, which also unblocks the card.",
         "operationId": "resume_flow_api_v1_agent_flows__flow_id__resume_post",
         "parameters": [
           {
@@ -10033,7 +10033,7 @@
           "team agents"
         ],
         "summary": "Cancel an agent workflow",
-        "description": "Stop it where it is, with the agent running for it.",
+        "description": "Stop it where it is, with the agents running for it.",
         "operationId": "cancel_flow_api_v1_agent_flows__flow_id__cancel_post",
         "parameters": [
           {
@@ -11059,15 +11059,10 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/WorkflowStepRead"
+              "$ref": "#/components/schemas/FlowStepRead"
             },
             "type": "array",
             "title": "Steps"
-          },
-          "position": {
-            "type": "integer",
-            "title": "Position",
-            "description": "The step it is on or stopped at, counting from nought."
           },
           "state": {
             "$ref": "#/components/schemas/AgentFlowState"
@@ -11109,7 +11104,6 @@
           "task_id",
           "name",
           "steps",
-          "position",
           "state",
           "requested_by",
           "place",
@@ -11121,10 +11115,22 @@
       },
       "AgentFlowResume": {
         "properties": {
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "Which human check this answers. May be left out where only one is waiting."
+          },
           "again": {
             "type": "boolean",
             "title": "Again",
-            "description": "Run the step it stopped at once more, rather than go on to the next.",
+            "description": "Run the agent before the check once more rather than go on; or, for a workflow that failed, whatever failed or was stopped.",
             "default": false
           },
           "note": {
@@ -11165,7 +11171,7 @@
                   "$ref": "#/components/schemas/WorkflowStep"
                 },
                 "type": "array",
-                "maxItems": 10,
+                "maxItems": 30,
                 "minItems": 1
               },
               {
@@ -11669,6 +11675,19 @@
             "minItems": 1,
             "title": "Harnesses"
           },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only runs on this card. For a runner already playing one there, to take those that go on beside it."
+          },
           "anyone": {
             "type": "boolean",
             "title": "Anyone",
@@ -11881,7 +11900,7 @@
               }
             ],
             "title": "Step",
-            "description": "Which step, counting from nought."
+            "description": "The number of its step in that workflow."
           },
           "note": {
             "anyOf": [
@@ -12573,7 +12592,7 @@
               "$ref": "#/components/schemas/WorkflowStep"
             },
             "type": "array",
-            "maxItems": 10,
+            "maxItems": 30,
             "minItems": 1,
             "title": "Steps"
           }
@@ -12684,7 +12703,7 @@
                   "$ref": "#/components/schemas/WorkflowStep"
                 },
                 "type": "array",
-                "maxItems": 10,
+                "maxItems": 30,
                 "minItems": 1
               },
               {
@@ -14706,6 +14725,94 @@
         ],
         "title": "FiledItemPage",
         "description": "A page of a project's files and links, alphabetical, each with its path."
+      },
+      "FlowStepRead": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "description": "`agent`, `human` or `parallel`."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "Its number in this flow, which its runs carry. Not its place."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a `parallel` step."
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlowStepRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "FlowStepRead",
+        "description": "A workflow's step on a card. Workflows within it are written out in place."
       },
       "FolderChildren": {
         "properties": {
@@ -19212,6 +19319,29 @@
         ],
         "title": "StageRead"
       },
+      "StepKind": {
+        "type": "string",
+        "enum": [
+          "agent",
+          "human",
+          "workflow",
+          "parallel"
+        ],
+        "title": "StepKind"
+      },
+      "StepState": {
+        "type": "string",
+        "enum": [
+          "ahead",
+          "running",
+          "waiting",
+          "done",
+          "failed",
+          "stopped"
+        ],
+        "title": "StepState",
+        "description": "Where one agent or human check of a card's flow is."
+      },
       "StorageCounts": {
         "properties": {
           "tables": {
@@ -22260,46 +22390,154 @@
       },
       "WorkflowStep": {
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "default": "agent"
+          },
           "agent_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Agent Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "For an `agent` step."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "For an `agent` step: what it should know besides, for this step."
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id",
+            "description": "For a `workflow` step: another one on this project."
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowStep"
+                  },
+                  "type": "array",
+                  "maxItems": 30,
+                  "minItems": 1
+                },
+                "type": "array",
+                "maxItems": 6
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches",
+            "description": "For a `parallel` step: lists of steps that go on side by side. The step after waits for all of them. Agents that may change files still take turns."
           },
           "approve": {
             "type": "boolean",
             "title": "Approve",
-            "description": "Wait for a person to look at what it handed over before the next step.",
+            "description": "On an `agent` step, short for a `human` step after it.",
             "default": false
           }
         },
         "type": "object",
-        "required": [
-          "agent_id"
-        ],
         "title": "WorkflowStep",
-        "description": "One agent's turn."
+        "description": "One step: an agent, a person looking, another workflow, or branches at once."
       },
       "WorkflowStepRead": {
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind"
+          },
           "agent_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Agent Id"
           },
-          "agent_name": {
-            "type": "string",
-            "title": "Agent Name"
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
           },
-          "approve": {
-            "type": "boolean",
-            "title": "Approve"
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The agent's, or the workflow's."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowStepRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches"
           }
         },
         "type": "object",
         "required": [
-          "agent_id",
-          "agent_name",
-          "approve"
+          "kind"
         ],
         "title": "WorkflowStepRead"
       },

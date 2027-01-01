@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import guards
 from app.api.deps import resolved_project, vault_cipher
 from app.api.paging import PageQuery
-from app.api.presenters.team_agents import run_read
+from app.api.presenters.team_agents import agent_for, run_read
 from app.auth.dependencies import require
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
@@ -39,7 +39,7 @@ from app.schemas.server_runs import (
     ServerJobRepo,
     ServerRunFailed,
 )
-from app.schemas.team_agents import AgentRunPage, AgentRunRead, PriorHandover, TeamAgentRead
+from app.schemas.team_agents import AgentRunPage, AgentRunRead, PriorHandover
 from app.services import activity, server_runs, team_agents
 from app.services.paging import PageRequest
 from app.services.server_runs import KeyOwner
@@ -332,7 +332,7 @@ async def claim(
     return ServerJobOffer(
         claimed=ServerJobRead(
             run=run_read(job.run),
-            agent=TeamAgentRead.model_validate(job.agent),
+            agent=agent_for(job.run, job.agent),
             handovers=[
                 PriorHandover(agent_name=earlier.agent_name, handover=earlier.handover or "")
                 for earlier in await team_agents.prior_handovers(session, job.run)

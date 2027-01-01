@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from app.models.team_agent import AgentRun
-from app.schemas.team_agents import AgentRunRead
+from app.models.team_agent import WRITING_ABILITIES, AgentRun, TeamAgent
+from app.schemas.team_agents import AgentRunRead, TeamAgentRead
 
 
 def run_read(run: AgentRun) -> AgentRunRead:
@@ -27,3 +27,12 @@ def run_read(run: AgentRun) -> AgentRunRead:
         started_at=run.started_at,
         finished_at=run.finished_at,
     )
+
+
+def agent_for(run: AgentRun, agent: TeamAgent) -> TeamAgentRead:
+    """Who a runner is to be. A run started beside one that changes files is not
+    handed the ability to, though its agent has been given it since."""
+    read = TeamAgentRead.model_validate(agent)
+    if not run.writes:
+        read.abilities = [each for each in read.abilities if each not in WRITING_ABILITIES]
+    return read

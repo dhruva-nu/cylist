@@ -3247,7 +3247,8 @@ export interface paths {
         put?: never;
         /**
          * Add an agent workflow
-         * @description Name an order of agents. Each is given what those before it handed over.
+         * @description Name an order of agents, with branches and checks by people if need be. Each
+         *     agent is given what those before it handed over.
          */
         post: operations["create_workflow_api_v1_projects__project_ref__agent_workflows_post"];
         delete?: never;
@@ -3339,7 +3340,7 @@ export interface paths {
         put?: never;
         /**
          * Send a task through an agent workflow
-         * @description A saved workflow, or steps for this card alone. The first agent is queued now.
+         * @description A saved workflow, or steps for this card alone. What comes first is queued now.
          */
         post: operations["start_flow_api_v1_tasks__task_ref__agent_flows_post"];
         delete?: never;
@@ -3359,8 +3360,8 @@ export interface paths {
         put?: never;
         /**
          * Send a stopped workflow on, or back
-         * @description Approve what a step handed over, or run that step again with a note. One
-         *     that failed can only be run again, which also unblocks the card.
+         * @description Answer a human check: send the work on, or back to the agent before it with a
+         *     note. One that failed can only be run again, which also unblocks the card.
          */
         post: operations["resume_flow_api_v1_agent_flows__flow_id__resume_post"];
         delete?: never;
@@ -3380,7 +3381,7 @@ export interface paths {
         put?: never;
         /**
          * Cancel an agent workflow
-         * @description Stop it where it is, with the agent running for it.
+         * @description Stop it where it is, with the agents running for it.
          */
         post: operations["cancel_flow_api_v1_agent_flows__flow_id__cancel_post"];
         delete?: never;
@@ -3745,12 +3746,7 @@ export interface components {
             /** Name */
             name: string;
             /** Steps */
-            steps: components["schemas"]["WorkflowStepRead"][];
-            /**
-             * Position
-             * @description The step it is on or stopped at, counting from nought.
-             */
-            position: number;
+            steps: components["schemas"]["FlowStepRead"][];
             state: components["schemas"]["AgentFlowState"];
             /** Requested By */
             requested_by: string | null;
@@ -3774,8 +3770,13 @@ export interface components {
         /** AgentFlowResume */
         AgentFlowResume: {
             /**
+             * Step
+             * @description Which human check this answers. May be left out where only one is waiting.
+             */
+            step?: number | null;
+            /**
              * Again
-             * @description Run the step it stopped at once more, rather than go on to the next.
+             * @description Run the agent before the check once more rather than go on; or, for a workflow that failed, whatever failed or was stopped.
              * @default false
              */
             again: boolean;
@@ -4052,6 +4053,11 @@ export interface components {
             /** Harnesses */
             harnesses: string[];
             /**
+             * Task Id
+             * @description Only runs on this card. For a runner already playing one there, to take those that go on beside it.
+             */
+            task_id?: string | null;
+            /**
              * Anyone
              * @description Take runs anybody on the project asked for. Off, only the caller's own: a run is instructions somebody else may have written, carried out on this machine.
              * @default false
@@ -4137,7 +4143,7 @@ export interface components {
             flow_id: string | null;
             /**
              * Step
-             * @description Which step, counting from nought.
+             * @description The number of its step in that workflow.
              */
             step: number | null;
             /**
@@ -5528,6 +5534,29 @@ export interface components {
              * @description Pass this as `after` to read the next page. Null when this page is the last.
              */
             next: string | null;
+        };
+        /**
+         * FlowStepRead
+         * @description A workflow's step on a card. Workflows within it are written out in place.
+         */
+        FlowStepRead: {
+            /** @description `agent`, `human` or `parallel`. */
+            kind: components["schemas"]["StepKind"];
+            /**
+             * Step
+             * @description Its number in this flow, which its runs carry. Not its place.
+             */
+            step?: number | null;
+            /** @description Null for a `parallel` step. */
+            state?: components["schemas"]["StepState"] | null;
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Branches */
+            branches?: components["schemas"]["FlowStepRead"][][] | null;
         };
         /**
          * FolderChildren
@@ -7690,6 +7719,17 @@ export interface components {
              */
             allowed_outcomes: string[];
         };
+        /**
+         * StepKind
+         * @enum {string}
+         */
+        StepKind: "agent" | "human" | "workflow" | "parallel";
+        /**
+         * StepState
+         * @description Where one agent or human check of a card's flow is.
+         * @enum {string}
+         */
+        StepState: "ahead" | "running" | "waiting" | "done" | "failed" | "stopped";
         /** StorageCounts */
         StorageCounts: {
             /** Tables */
@@ -9062,32 +9102,54 @@ export interface components {
         };
         /**
          * WorkflowStep
-         * @description One agent's turn.
+         * @description One step: an agent, a person looking, another workflow, or branches at once.
          */
         WorkflowStep: {
+            /** @default agent */
+            kind: components["schemas"]["StepKind"];
             /**
              * Agent Id
-             * Format: uuid
+             * @description For an `agent` step.
              */
-            agent_id: string;
+            agent_id?: string | null;
+            /**
+             * Note
+             * @description For an `agent` step: what it should know besides, for this step.
+             */
+            note?: string | null;
+            /**
+             * Workflow Id
+             * @description For a `workflow` step: another one on this project.
+             */
+            workflow_id?: string | null;
+            /**
+             * Branches
+             * @description For a `parallel` step: lists of steps that go on side by side. The step after waits for all of them. Agents that may change files still take turns.
+             */
+            branches?: components["schemas"]["WorkflowStep"][][] | null;
             /**
              * Approve
-             * @description Wait for a person to look at what it handed over before the next step.
+             * @description On an `agent` step, short for a `human` step after it.
              * @default false
              */
             approve: boolean;
         };
         /** WorkflowStepRead */
         WorkflowStepRead: {
+            kind: components["schemas"]["StepKind"];
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Workflow Id */
+            workflow_id?: string | null;
             /**
-             * Agent Id
-             * Format: uuid
+             * Name
+             * @description The agent's, or the workflow's.
              */
-            agent_id: string;
-            /** Agent Name */
-            agent_name: string;
-            /** Approve */
-            approve: boolean;
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Branches */
+            branches?: components["schemas"]["WorkflowStepRead"][][] | null;
         };
         /** WrapUp */
         WrapUp: {
@@ -15376,7 +15438,7 @@ export interface operations {
                     "application/json": components["schemas"]["Acknowledged"];
                 };
             };
-            /** @description A trigger still starts it. */
+            /** @description A trigger still starts it, or another workflow has it as a step. */
             409: {
                 headers: {
                     [name: string]: unknown;

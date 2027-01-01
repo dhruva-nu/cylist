@@ -30,13 +30,14 @@ from app.models.agent_flow import AgentTrigger, AgentWorkflow
 from app.models.project import Project
 from app.models.task import Task
 from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, RunPlace, TeamAgent
-from app.services import agent_progress, server_runs
+from app.services import agent_progress, lineups, server_runs
 from app.services.commands.team_agents import (
     AgentRunClaim,
     AgentRunFinish,
     TeamAgentCreate,
     TeamAgentUpdate,
 )
+from app.services.lineups import StepKind
 from app.services.paging import PageRequest, Window, keyset
 
 PRIOR_HANDOVERS = 10
@@ -98,11 +99,12 @@ async def delete(session: AsyncSession, principal: Principal, agent: TeamAgent) 
             out of somebody's workflow is theirs to do.
     """
     used_by = [
-        *await session.scalars(
-            select(AgentWorkflow.name).where(
-                AgentWorkflow.project_id == agent.project_id,
-                AgentWorkflow.steps.contains([{"agent_id": str(agent.id)}]),
+        *(
+            workflow.name
+            for workflow in await session.scalars(
+                select(AgentWorkflow).where(AgentWorkflow.project_id == agent.project_id)
             )
+            if agent.id in lineups.ids(workflow.steps, StepKind.AGENT)
         ),
         *await session.scalars(select(AgentTrigger.name).where(AgentTrigger.agent_id == agent.id)),
     ]
@@ -228,6 +230,8 @@ async def claim(
         .limit(1)
         .with_for_update(skip_locked=True, of=AgentRun)
     )
+    if offer.task_id is not None:
+        waiting = waiting.where(AgentRun.task_id == offer.task_id)
     if not offer.anyone:
         waiting = waiting.where(AgentRun.requested_by == principal.person_id)
     run = await session.scalar(waiting)

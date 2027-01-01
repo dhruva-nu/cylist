@@ -1,15 +1,17 @@
-"""Workflows: several team agents on one card, one after another.
+"""Workflows: several team agents on one card, one after another or side by side.
 
-A **workflow** is an order written down once: "PM, then UX, then Coding". A
-**flow** is one card going through one. It copies the steps when it starts, so
-changing a workflow never changes what a card is already half way through.
+A **workflow** is an order written down once: "PM, then UX and Coding, then
+Review". A **flow** is one card going through one. It copies the steps when it
+starts, so changing a workflow never changes what a card is already half way
+through.
 
 A **trigger** starts an agent or a workflow by itself: "a card arriving in Dev
 complete with a pull request gets the Review agent". It is a hook that puts an
 agent on the card instead of calling a URL, and is matched where hooks are.
 
-Steps are a list on the row rather than rows of their own. They are only ever
-read together and in order, and nothing points at one.
+Steps are a tree on the row rather than rows of their own. They are only ever
+read together, and nothing points at one. :mod:`app.services.lineups` has what
+may be in it.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Index, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, Index, String
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.postgresql import JSONB
@@ -37,10 +39,10 @@ class AgentFlowState(StrEnum):
     """A trigger asked for it while the card had another agent. Starts after."""
     RUNNING = "running"
     WAITING = "waiting"
-    """A step is done, and a person has to look before the next one starts."""
+    """No agent is on it, and a person has to look before one can be."""
     DONE = "done"
     FAILED = "failed"
-    """A step failed. It can be tried again from there."""
+    """An agent failed, which stopped the others too. It can be tried again from there."""
     CANCELLED = "cancelled"
 
 
@@ -57,7 +59,7 @@ class AgentWorkflow(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(NAME_MAX_LENGTH), nullable=False)
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
-    """``{agent_id, approve}`` in order. An agent named here cannot be deleted."""
+    """An agent or a workflow named here cannot be deleted."""
 
 
 class AgentTrigger(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -126,11 +128,7 @@ class AgentFlow(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     name: Mapped[str] = mapped_column(String(NAME_MAX_LENGTH), nullable=False)
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
-    """``{agent_id, agent_name, approve}``, as they were when it started."""
-    position: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0, server_default=sql_text("0")
-    )
-    """The step it is on, or stopped at. Counts from nought."""
+    """As they were when it started, and where each of them is now."""
     state: Mapped[AgentFlowState] = mapped_column(
         Enum(
             AgentFlowState,

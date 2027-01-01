@@ -14,8 +14,9 @@ import {
   type AgentRun,
   type AgentRunState,
   type AgentWorkflow,
+  type FlowStep,
+  type RowStep,
   type RunPlace,
-  type WorkflowStepInput,
 } from '../../api/client'
 import { handlesOwnErrors } from '../../api/mutationErrors'
 import { affects, invalidates, queryKeys, useProjectServer } from '../../api/queries'
@@ -23,8 +24,10 @@ import { readStored, writeStored } from '../../storage'
 import { usePermissions } from '../../routes/usePermissions'
 import { useViewerId } from '../../routes/useViewerId'
 import { formatStamp } from '../format'
-import { LineupRow, type StepState } from '../LineupRow'
+import { LineupRow } from '../LineupRow'
+import { around, asRow, leaves, listed } from '../lineupSteps'
 import { ServerRefusal } from '../ServerRefusal'
+import { StepsRow } from '../StepsRow'
 import { Markdown } from '../Markdown'
 import { Button, ErrorNotice } from '../ui'
 import shared from './shared.module.css'
@@ -54,12 +57,10 @@ export function TeamAgentRuns({
 }) {
   const may = usePermissions(projectKey)
   const viewerId = useViewerId()
-  const [steps, setSteps] = useState<WorkflowStepInput[]>([])
-  /** The saved lineup the row was filled from, until it is changed. */
+  const [steps, setSteps] = useState<RowStep[]>([])
+  /** The saved lineup that was picked, until the row it filled is changed. */
   const [picked, setPicked] = useState<AgentWorkflow | null>(null)
   const [saveAs, setSaveAs] = useState<string | null>(null)
-  /** The note to send the agent back with, while one is being written. */
-  const [note, setNote] = useState<string | null>(null)
 
   const [chosen, setChosen] = useState<RunPlace>(() =>
     readStored(PLACE_KEY) === 'server' ? 'server' : 'machine',
@@ -117,11 +118,11 @@ export function TeamAgentRuns({
   })
   const resume = useMutation({
     meta,
-    mutationFn: ({ flow, again }: { flow: AgentFlow; again: boolean }) =>
-      api.resumeAgentFlow(flow.id, { again, note: (again && note?.trim()) || null }),
+    mutationFn: ({ flow, ...answer }: Answer & { flow: AgentFlow }) =>
+      api.resumeAgentFlow(flow.id, answer),
     onSuccess: (sent) => {
-      setNote(null)
-      announce(`${sent.steps[sent.position]?.agent_name ?? 'The next agent'} is next.`)
+      const on = running(sent)
+      announce(on.length ? `${listed(on)} ${on.length > 1 ? 'are' : 'is'} next.` : 'Sent on.')
     },
   })
   const stopFlow = useMutation({
@@ -142,6 +143,7 @@ export function TeamAgentRuns({
   }
 
   const mayRun = may('tasks')
+  const ready = steps.length > 0 || picked !== null
   const live = flows.data?.filter(isLive) ?? []
   // What failed last can be run again, until something else has been started.
   const [latest] = flows.data ?? []
@@ -150,8 +152,7 @@ export function TeamAgentRuns({
   const alone = runs.data?.find((run) => isOpen(run) && !run.flow_id)
   const open = (runs.data?.some(isOpen) ?? false) || live.length > 0
   const queued = runs.data?.find((run) => run.state === 'queued')
-  // The newest run is the step somebody has to approve, so it is shown opened.
-  const deciding = live.some((flow) => flow.state === 'waiting') ? runs.data?.[0]?.id : undefined
+  const deciding = new Set(live.flatMap((flow) => toRead(flow, runs.data ?? [])))
 
   if (runs.data?.length === 0 && !flows.data?.length && (!mayRun || !agents.data?.length)) {
     return (
@@ -176,11 +177,18 @@ export function TeamAgentRuns({
 
       {alone ? (
         <div className={styles.line}>
-          <LineupRow
-            agents={agents.data ?? []}
-            steps={[{ agent_id: alone.agent_id ?? '', approve: false }]}
-            names={[alone.agent_name]}
-            states={['now']}
+          <StepsRow
+            steps={[
+              {
+                kind: 'agent',
+                step: null,
+                state: 'running',
+                agent_id: alone.agent_id,
+                name: alone.agent_name,
+                note: null,
+                branches: null,
+              },
+            ]}
           />
           {mayRun ? (
             <Button small disabled={stopRun.isPending} onClick={() => stopRun.mutate(alone)}>
@@ -190,69 +198,30 @@ export function TeamAgentRuns({
         </div>
       ) : null}
 
-      {shown.map((flow) => {
-        const current = flow.steps[flow.position]?.agent_name ?? 'The agent'
-        const next = flow.steps[flow.position + 1]?.agent_name
-        const decides = flow.state === 'waiting' || flow.state === 'failed'
-        return (
-          <div key={flow.id} className={styles.flow}>
-            <div className={styles.line}>
-              <LineupRow
-                agents={agents.data ?? []}
-                steps={flow.steps}
-                names={flow.steps.map((step) => step.agent_name)}
-                states={flow.steps.map((_, index) => stateOf(flow, index))}
-              />
-              {mayRun ? (
-                <Button small disabled={stopFlow.isPending} onClick={() => stopFlow.mutate(flow)}>
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-            <span className={shared.empty}>{says(flow, current)}</span>
-            {decides && mayRun ? (
-              <div className={styles.decide}>
-                {flow.state === 'waiting' && next ? (
-                  <Button
-                    small
-                    variant="go"
-                    disabled={resume.isPending}
-                    onClick={() => resume.mutate({ flow, again: false })}
-                  >
-                    Approve → {next}
-                  </Button>
-                ) : null}
-                {note === null ? (
-                  <Button small onClick={() => setNote('')}>
-                    {flow.state === 'failed' ? `Run ${current} again…` : 'Send back…'}
-                  </Button>
-                ) : (
-                  <>
-                    <input
-                      aria-label="Note for the agent"
-                      autoFocus
-                      value={note}
-                      maxLength={5000}
-                      placeholder={`What should ${current} change? (optional)`}
-                      onChange={(event) => setNote(event.target.value)}
-                    />
-                    <Button
-                      small
-                      disabled={resume.isPending}
-                      onClick={() => resume.mutate({ flow, again: true })}
-                    >
-                      Run {current} again
-                    </Button>
-                    <Button small onClick={() => setNote(null)}>
-                      Never mind
-                    </Button>
-                  </>
-                )}
-              </div>
+      {shown.map((flow) => (
+        <div key={flow.id} className={styles.flow}>
+          <div className={styles.line}>
+            <StepsRow steps={flow.steps} />
+            {mayRun ? (
+              <Button small disabled={stopFlow.isPending} onClick={() => stopFlow.mutate(flow)}>
+                Remove
+              </Button>
             ) : null}
           </div>
-        )
-      })}
+          <span className={shared.empty}>{says(flow)}</span>
+          {mayRun
+            ? toDecide(flow).map((check) => (
+                <Decide
+                  key={check?.step ?? 'failed'}
+                  flow={flow}
+                  check={check}
+                  pending={resume.isPending}
+                  onAnswer={(answer) => resume.mutate({ flow, ...answer })}
+                />
+              ))
+            : null}
+        </div>
+      ))}
 
       {queued ? (
         <span className={shared.empty}>
@@ -271,20 +240,25 @@ export function TeamAgentRuns({
       {mayRun && agents.data?.length && !open ? (
         <div className={styles.compose}>
           <div className={styles.line}>
-            <LineupRow
-              agents={agents.data}
-              steps={steps}
-              saved={lineups.data ?? []}
-              onPick={(lineup) => {
-                setPicked(lineup)
-                setSteps(lineup.steps.map(({ agent_id, approve }) => ({ agent_id, approve })))
-              }}
-              onChange={(next) => {
-                setPicked(null)
-                setSteps(next)
-              }}
-            />
-            {steps.length && hasServer ? (
+            {picked && !steps.length ? (
+              <StepsRow steps={picked.steps} />
+            ) : (
+              <LineupRow
+                agents={agents.data}
+                steps={steps}
+                saved={lineups.data ?? []}
+                onPick={(lineup) => {
+                  setPicked(lineup)
+                  // One with more to it than a row can show is started as it is.
+                  setSteps(asRow(lineup.steps) ?? [])
+                }}
+                onChange={(next) => {
+                  setPicked(null)
+                  setSteps(next)
+                }}
+              />
+            )}
+            {ready && hasServer ? (
               <select
                 className={styles.place}
                 aria-label="Run on"
@@ -300,12 +274,12 @@ export function TeamAgentRuns({
                 <option value="server">On the server</option>
               </select>
             ) : null}
-            {steps.length ? (
+            {ready ? (
               <Button small variant="go" disabled={start.isPending} onClick={() => start.mutate()}>
                 {start.isPending ? 'Starting…' : 'Start'}
               </Button>
             ) : null}
-            {steps.length ? (
+            {ready ? (
               <Button small onClick={clear}>
                 Clear
               </Button>
@@ -355,7 +329,7 @@ export function TeamAgentRuns({
           {run.note ? <span className={shared.empty}>Told: {run.note}</span> : null}
           {run.error ? <span className={styles.error}>{run.error}</span> : null}
           {run.handover ? (
-            <details open={run.id === deciding}>
+            <details open={deciding.has(run.id)}>
               <summary>Handover</summary>
               <Markdown source={run.handover} />
             </details>
@@ -366,24 +340,119 @@ export function TeamAgentRuns({
   )
 }
 
-function stateOf(flow: AgentFlow, index: number): StepState {
-  if (index < flow.position) return 'done'
-  if (index > flow.position || flow.state === 'pending') return 'ahead'
-  if (flow.state === 'waiting') return 'done'
-  return flow.state === 'failed' ? 'stopped' : 'now'
+interface Answer {
+  /** The check it answers, or null for what failed. */
+  step: number | null
+  again: boolean
+  note: string | null
 }
 
-function says(flow: AgentFlow, current: string): string {
+/** One check's answer, or what to do about a failure where there is no check. */
+function Decide({
+  flow,
+  check,
+  pending,
+  onAnswer,
+}: {
+  flow: AgentFlow
+  check: FlowStep | null
+  pending: boolean
+  onAnswer: (answer: Answer) => void
+}) {
+  /** The note to send the agent back with, while one is being written. */
+  const [note, setNote] = useState<string | null>(null)
+  const { before, after } = check
+    ? around(flow.steps, check)
+    : { before: leaves(flow.steps).filter((step) => step.state === 'failed'), after: [] }
+  const who = listed(before)
+  const step = check?.step ?? null
+
+  return (
+    <div className={styles.decide}>
+      {check ? (
+        <Button
+          small
+          variant="go"
+          disabled={pending}
+          onClick={() => onAnswer({ step, again: false, note: null })}
+        >
+          {after.length ? `Approve → ${listed(after)}` : `Approve${who ? ` ${who}` : ''}`}
+        </Button>
+      ) : null}
+      {!before.length ? null : note === null ? (
+        <Button small onClick={() => setNote('')}>
+          {check ? 'Send back…' : `Run ${who} again…`}
+        </Button>
+      ) : (
+        <>
+          <input
+            aria-label="Note for the agent"
+            autoFocus
+            value={note}
+            maxLength={5000}
+            placeholder={`What should ${who} change? (optional)`}
+            onChange={(event) => setNote(event.target.value)}
+          />
+          <Button
+            small
+            disabled={pending}
+            onClick={() => onAnswer({ step, again: true, note: note.trim() || null })}
+          >
+            Run {who} again
+          </Button>
+          <Button small onClick={() => setNote(null)}>
+            Never mind
+          </Button>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** The checks waiting for somebody, or a null where it failed instead. */
+function toDecide(flow: AgentFlow): (FlowStep | null)[] {
+  if (flow.state === 'failed') return [null]
+  if (flow.state !== 'running' && flow.state !== 'waiting') return []
+  return leaves(flow.steps).filter((step) => step.state === 'waiting')
+}
+
+/** The newest run of each agent before a waiting check: what there is to decide on. */
+function toRead(flow: AgentFlow, runs: readonly AgentRun[]): string[] {
+  return toDecide(flow)
+    .flatMap((check) => (check ? around(flow.steps, check).before : []))
+    .flatMap(
+      (step) => runs.find((run) => run.flow_id === flow.id && run.step === step.step)?.id ?? [],
+    )
+}
+
+function running(flow: AgentFlow): FlowStep[] {
+  return leaves(flow.steps).filter((step) => step.state === 'running')
+}
+
+function says(flow: AgentFlow): string {
   const by = flow.triggered ? `${flow.name}, started by itself. ` : ''
+  const on = running(flow)
+  const going = on.length ? `${listed(on)} ${on.length > 1 ? 'are' : 'is'} on it. ` : ''
   switch (flow.state) {
     case 'pending':
       return `${by}Starts when the agent on the card is done.`
-    case 'waiting':
-      return `${by}${current} is done. Read its handover below, then decide.`
-    case 'failed':
-      return `${by}Stopped at ${current}.`
-    default:
-      return `${by}${current} is on it.`
+    case 'failed': {
+      const failed = leaves(flow.steps).filter((step) => step.state === 'failed')
+      const stopped = leaves(flow.steps).filter((step) => step.state === 'stopped')
+      const too = stopped.length ? ` ${listed(stopped)} stopped with it, and will start over.` : ''
+      return `${by}Stopped at ${listed(failed) || 'an agent'}.${too}`
+    }
+    default: {
+      const before = toDecide(flow).flatMap((check) =>
+        check ? around(flow.steps, check).before : [],
+      )
+      const checks = toDecide(flow).length
+      if (!checks) return `${by}${going}`.trim()
+      const done = before.length
+        ? `${listed(before)} ${before.length > 1 ? 'are' : 'is'} done. Read the handover below, then decide.`
+        : 'Waiting for somebody to say go on.'
+      return `${by}${going}${done}`
+    }
   }
 }
 

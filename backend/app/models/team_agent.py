@@ -18,7 +18,7 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Index, Integer, String, Text
 from sqlalchemy import text as sql_text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -38,6 +38,10 @@ class AgentAbility(StrEnum):
     EDIT_FILES = "edit_files"
     RUN_COMMANDS = "run_commands"
     MOVE_CARDS = "move_cards"
+
+
+WRITING_ABILITIES = frozenset({AgentAbility.EDIT_FILES, AgentAbility.RUN_COMMANDS})
+"""With either of these an agent can change files: a command may write anything."""
 
 
 class AgentRunState(StrEnum):
@@ -77,7 +81,7 @@ def place_column() -> Mapped[RunPlace]:
 
 
 OPEN_STATES = (AgentRunState.QUEUED, AgentRunState.RUNNING)
-"""A card has at most one run in these at a time."""
+"""A card has at most one run that :attr:`AgentRun.writes` in these at a time."""
 
 
 class TeamAgent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
@@ -120,18 +124,22 @@ class TeamAgent(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
     model: Mapped[str | None] = mapped_column(String(MODEL_MAX_LENGTH))
 
+    @property
+    def writes(self) -> bool:
+        return not WRITING_ABILITIES.isdisjoint(self.abilities)
+
 
 class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     """One agent put on one card, and what came of it."""
 
     __tablename__ = "agent_run"
     __table_args__ = (
-        # Two agents editing one card's work at once is never what was meant.
+        # Two agents changing one card's files at once is never what was meant.
         Index(
-            "ix_agent_run_task_id_open",
+            "ix_agent_run_task_id_open_writer",
             "task_id",
             unique=True,
-            postgresql_where=sql_text("state IN ('queued', 'running')"),
+            postgresql_where=sql_text("writes AND state IN ('queued', 'running')"),
         ),
         Index("ix_agent_run_task_id_created_at", "task_id", "created_at"),
         Index("ix_agent_run_agent_id", "agent_id"),
@@ -184,6 +192,12 @@ class AgentRun(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     )
     """The workflow this is a step of. Null for an agent put on a card alone."""
     step: Mapped[int | None] = mapped_column(Integer)
+    """Which of the flow's steps, by its number there."""
+    writes: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=sql_text("true")
+    )
+    """Whether it may change files. One that may not can run beside one that may,
+    and is held to that even if its agent is given the ability meanwhile."""
     note: Mapped[str | None] = mapped_column(Text)
     """What the person who sent it on, or back, had to say to the agent."""
 

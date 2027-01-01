@@ -8,6 +8,7 @@ before any run's, so two endings at once take turns and never deadlock.
 
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import timedelta
 from uuid import UUID
 
@@ -22,8 +23,9 @@ from app.models.activity import EntityType, Verb
 from app.models.agent_flow import AgentFlow, AgentFlowState
 from app.models.task import Task, TaskStatus
 from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, RunPlace, TeamAgent
-from app.services import activity, projects, tokens
+from app.services import activity, lineups, projects, tokens
 from app.services.commands.tasks import TaskStatusChange
+from app.services.lineups import StepKind, StepState
 from app.services.tasks import acts
 
 SILENT_AFTER = timedelta(minutes=5)
@@ -71,9 +73,10 @@ async def put_on(
     requested_by: UUID | None,
     place: RunPlace,
     flow: AgentFlow | None = None,
+    step: int | None = None,
     note: str | None = None,
 ) -> AgentRun:
-    """Queue one agent's run on a card, alone or as a workflow's current step."""
+    """Queue one agent's run on a card, alone or as one of a workflow's steps."""
     run = AgentRun(
         task_id=task.id,
         agent_id=agent.id,
@@ -82,8 +85,9 @@ async def put_on(
         requested_by=requested_by,
         place=place,
         flow_id=flow.id if flow else None,
-        step=flow.position if flow else None,
+        step=step,
         note=note,
+        writes=agent.writes,
     )
     session.add(run)
     await flush_or_refuse(session, busy(task))
@@ -91,79 +95,140 @@ async def put_on(
     return run
 
 
-async def take_step(
-    session: AsyncSession,
-    principal: Principal,
-    task: Task,
-    flow: AgentFlow,
-    note: str | None = None,
-    *,
-    requested_by: UUID | None = None,
-) -> None:
-    """Queue the agent whose turn it is, or stop the flow if there is no such agent.
+async def go_on(session: AsyncSession, principal: Principal, task: Task, flow: AgentFlow) -> None:
+    """Start every step of a flow whose turn it is, and say where that leaves it.
 
-    It runs for whoever started the flow, unless ``requested_by`` asked for this step."""
-    step = flow.steps[flow.position]
-    agent = await session.get(TeamAgent, UUID(step["agent_id"]))
-    if agent is None:
-        await _stop(session, principal, task, flow, f"{step['agent_name']} has been deleted.")
-        return
+    Agents that may change files take turns, in the order the workflow is drawn:
+    one whose turn it is while another is at it stays ahead, and is started by
+    that one ending. An agent that has been deleted stops the flow.
+    """
+    steps = deepcopy(flow.steps)
+    # Before its runs, so that two flows cannot both start on a card.
     flow.state = AgentFlowState.RUNNING
     await flush_or_refuse(session, busy(task))
-    await put_on(
-        session,
-        principal,
-        task,
-        agent,
-        requested_by=requested_by or flow.requested_by,
-        place=flow.place,
-        flow=flow,
-        note=note,
+    writing = await _has_writer(session, task.id)
+    found = lineups.due(steps)
+    for step, said in found.steps:
+        if step["kind"] == StepKind.HUMAN:
+            step["state"] = StepState.WAITING.value
+            continue
+        agent = await session.get(TeamAgent, UUID(step["agent_id"]))
+        if agent is None:
+            step["state"] = StepState.FAILED.value
+            flow.steps = steps
+            await _stop(session, principal, task, flow, f"{step['name']} has been deleted.")
+            return
+        if agent.writes and writing:
+            continue
+        writing = writing or agent.writes
+        asked_by = step.pop("asked_by", None)
+        notes = [step["note"], *said, step.pop("told", None)]
+        step["state"] = StepState.RUNNING.value
+        await put_on(
+            session,
+            principal,
+            task,
+            agent,
+            requested_by=UUID(asked_by) if asked_by else flow.requested_by,
+            place=flow.place,
+            flow=flow,
+            step=step["step"],
+            note="\n\n".join(note for note in notes if note) or None,
+        )
+    flow.steps = steps
+    states = {step["state"] for step in lineups.leaves(steps)}
+    if found.over:
+        flow.state = AgentFlowState.DONE
+    elif StepState.RUNNING not in states:
+        flow.state = AgentFlowState.WAITING
+    await session.flush()
+
+
+async def _has_writer(session: AsyncSession, task_id: UUID) -> bool:
+    writer = exists().where(
+        AgentRun.task_id == task_id, AgentRun.writes, AgentRun.state.in_(OPEN_STATES)
     )
+    return bool(await session.scalar(select(writer)))
 
 
 async def run_ended(session: AsyncSession, principal: Principal, run: AgentRun) -> None:
     """Carry on from a run that is over. The caller holds the card's lock and has
     written how the run ended."""
     task = run.task
-    await tokens.wind_down(session, run.id)
-    await record(session, principal, Verb.TASK_AGENT_FINISHED, task, run)
+    await _wind_up(session, principal, run)
     flow = await session.get(AgentFlow, run.flow_id) if run.flow_id else None
     if flow is not None:
         await session.refresh(flow)
-        if flow.state is AgentFlowState.RUNNING and flow.position == run.step:
+        if flow.state is AgentFlowState.RUNNING:
             await _flow_after(session, principal, task, flow, run)
     await start_pending(session, principal, task)
     await session.flush()
+
+
+async def _wind_up(session: AsyncSession, principal: Principal, run: AgentRun) -> None:
+    await tokens.wind_down(session, run.id)
+    await record(session, principal, Verb.TASK_AGENT_FINISHED, run.task, run)
 
 
 async def _flow_after(
     session: AsyncSession, principal: Principal, task: Task, flow: AgentFlow, run: AgentRun
 ) -> None:
     if run.state is AgentRunState.CANCELLED:
-        flow.state = AgentFlowState.CANCELLED
-    elif run.state is AgentRunState.FAILED:
+        await cancel_flow(session, principal, flow)
+        return
+    failed = run.state is AgentRunState.FAILED
+    steps = deepcopy(flow.steps)
+    for step in lineups.leaves(steps):
+        if step["step"] == run.step and step["state"] == StepState.RUNNING:
+            step["state"] = (StepState.FAILED if failed else StepState.DONE).value
+    flow.steps = steps
+    if failed:
         why = run.error or "It did not say why."
         await _stop(session, principal, task, flow, f"{run.agent_name} failed. {why}")
-    elif flow.position + 1 >= len(flow.steps):
-        flow.state = AgentFlowState.DONE
-    elif flow.steps[flow.position]["approve"]:
-        flow.state = AgentFlowState.WAITING
     else:
-        flow.position += 1
-        await take_step(session, principal, task, flow)
+        await go_on(session, principal, task, flow)
+
+
+async def cancel_flow(session: AsyncSession, principal: Principal, flow: AgentFlow) -> None:
+    """Stop a flow and every agent running for it. The caller holds the card's lock."""
+    flow.state = AgentFlowState.CANCELLED
+    await _stop_runs(session, principal, flow)
+
+
+async def _stop_runs(session: AsyncSession, principal: Principal, flow: AgentFlow) -> None:
+    """Cancel what a flow still has running. Each runner hears of it at its next beat."""
+    await session.flush()
+    runs = await session.scalars(
+        select(AgentRun)
+        .where(AgentRun.flow_id == flow.id, AgentRun.state.in_(OPEN_STATES))
+        .order_by(AgentRun.id)
+    )
+    for run in runs.all():
+        await lock_run(session, run)
+        if run.state not in OPEN_STATES:
+            continue
+        run.state = AgentRunState.CANCELLED
+        run.finished_at = now()
+        await session.flush()
+        await _wind_up(session, principal, run)
+    steps = deepcopy(flow.steps)
+    for step in lineups.leaves(steps):
+        if step["state"] == StepState.RUNNING:
+            step["state"] = StepState.STOPPED.value
+    flow.steps = steps
     await session.flush()
 
 
 async def _stop(
     session: AsyncSession, principal: Principal, task: Task, flow: AgentFlow, why: str
 ) -> None:
-    """Fail a flow, and block its card so the board says so.
+    """Fail a flow with every agent in it, and block its card so the board says so.
 
     A card somebody has already put on hold, cancelled or finished is left as
     they put it.
     """
     flow.state = AgentFlowState.FAILED
+    await _stop_runs(session, principal, flow)
     if task.status is not TaskStatus.ACTIVE or task.finished_at is not None:
         return
     asked = flow.requested_by
@@ -179,6 +244,7 @@ async def _stop(
         ),
     )
     flow.blocked_card = True
+    await session.flush()
 
 
 async def start_pending(session: AsyncSession, principal: Principal, task: Task) -> None:
@@ -192,8 +258,7 @@ async def start_pending(session: AsyncSession, principal: Principal, task: Task)
         )
         if flow is None:
             return
-        await take_step(session, principal, task, flow)
-        await session.flush()
+        await go_on(session, principal, task, flow)
 
 
 async def fail_silent(session: AsyncSession, principal: Principal, project_id: UUID) -> None:
