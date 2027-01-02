@@ -1,6 +1,6 @@
 /**
- * The agents a card goes through, as one row: built here, for a card or a saved
- * lineup, and read here once it is running.
+ * The agents a card goes through, as one row, to build on the card itself. Once
+ * it is running, or saved, it is read in `StepsRow`.
  *
  * Between two agents is how the second one starts: straight on, or once a
  * human has looked, which shows as a step of its own. Click an arrow to put
@@ -8,39 +8,24 @@
  */
 
 import { useState, type DragEvent, type KeyboardEvent } from 'react'
-import type { AgentWorkflow, TeamAgent, WorkflowStepInput } from '../api/client'
+import type { AgentWorkflow, RowStep, TeamAgent } from '../api/client'
 import styles from './LineupRow.module.css'
+import { leaves } from './lineupSteps'
 import { SegmentedChoice } from './SegmentedChoice'
 import { Button } from './ui'
 
 const MOST = 10
 
-export type StepState = 'done' | 'now' | 'stopped' | 'ahead'
-
-const MARKS: Record<StepState, string> = { done: '✓', now: '●', stopped: '!', ahead: '' }
-const SPOKEN: Record<StepState, string> = {
-  done: 'done',
-  now: 'on the card now',
-  stopped: 'stopped',
-  ahead: 'to come',
-}
-
 export function LineupRow({
   agents,
   steps,
   onChange,
-  states,
-  names,
   saved = [],
   onPick,
 }: {
   agents: readonly TeamAgent[]
-  steps: readonly WorkflowStepInput[]
-  /** Left out, the row is only read. */
-  onChange?: (steps: WorkflowStepInput[]) => void
-  states?: readonly StepState[]
-  /** What each step was called when it started, which outlives its agent. */
-  names?: readonly string[]
+  steps: readonly RowStep[]
+  onChange: (steps: RowStep[]) => void
   /** Lineups to fill the row from, offered above the agents. */
   saved?: readonly AgentWorkflow[]
   onPick?: (lineup: AgentWorkflow) => void
@@ -52,12 +37,10 @@ export function LineupRow({
   const showing = tabbed ? tab : 'agents'
   const [dragged, setDragged] = useState<number | null>(null)
   const name = (index: number) =>
-    names?.[index] ??
-    agents.find((agent) => agent.id === steps[index]?.agent_id)?.name ??
-    'A deleted agent'
+    agents.find((agent) => agent.id === steps[index]?.agent_id)?.name ?? 'A deleted agent'
 
   function move(from: number, to: number) {
-    if (!onChange || from === to || to < 0 || to >= steps.length) return
+    if (from === to || to < 0 || to >= steps.length) return
     // Approval belongs to the gap, not the agent: it stays where it is.
     const ids = steps.map((step) => step.agent_id)
     ids.splice(to, 0, ...ids.splice(from, 1))
@@ -65,7 +48,7 @@ export function LineupRow({
   }
 
   function wait(index: number, approve: boolean) {
-    onChange?.(steps.map((step, at) => (at === index ? { ...step, approve } : step)))
+    onChange(steps.map((step, at) => (at === index ? { ...step, approve } : step)))
   }
 
   function onKey(event: KeyboardEvent, index: number) {
@@ -80,7 +63,7 @@ export function LineupRow({
   }
 
   function add(agentId: string) {
-    onChange?.([...steps, { agent_id: agentId, approve: false }])
+    onChange([...steps, { agent_id: agentId, approve: false }])
     setAdding(false)
   }
 
@@ -88,62 +71,46 @@ export function LineupRow({
     <div className={styles.lineup}>
       <ol className={styles.row} aria-label="Lineup">
         {steps.map((step, index) => {
-          const state = states?.[index]
-          const approve = step.approve
-          // Done, with nothing started after it: the lineup is waiting on the human.
-          const waiting = approve && state === 'done' && states?.[index + 1] === 'ahead'
           return (
-            <li key={index} className={styles.item} aria-current={state === 'now' && 'step'}>
+            <li key={index} className={styles.item}>
               <span
-                className={`${styles.agent} ${state ? styles[state] : ''}`}
-                draggable={Boolean(onChange)}
-                tabIndex={onChange ? 0 : undefined}
-                title={onChange ? 'Drag, or use the arrow keys, to reorder' : undefined}
+                className={styles.agent}
+                draggable
+                tabIndex={0}
+                title="Drag, or use the arrow keys, to reorder"
                 onDragStart={() => setDragged(index)}
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => drop(event, index)}
                 onKeyDown={(event) => onKey(event, index)}
               >
-                {state && MARKS[state] ? <span aria-hidden="true">{MARKS[state]}</span> : null}
                 {name(index)}
-                {state ? <span className="visually-hidden">, {SPOKEN[state]}</span> : null}
-                {onChange ? (
-                  <button
-                    type="button"
-                    className={styles.remove}
-                    aria-label={`Remove ${name(index)}`}
-                    onClick={() => onChange(steps.filter((_, at) => at !== index))}
-                  >
-                    ×
-                  </button>
-                ) : null}
+                <button
+                  type="button"
+                  className={styles.remove}
+                  aria-label={`Remove ${name(index)}`}
+                  onClick={() => onChange(steps.filter((_, at) => at !== index))}
+                >
+                  ×
+                </button>
               </span>
-              {index === steps.length - 1 ? null : approve ? (
+              {index === steps.length - 1 ? null : step.approve ? (
                 <>
                   <span className={styles.arrow}>→</span>
-                  <span
-                    title="A human checks here"
-                    className={`${styles.agent} ${styles.human} ${
-                      waiting ? styles.now : state === 'done' ? styles.done : ''
-                    }`}
-                  >
+                  <span title="A human checks here" className={`${styles.agent} ${styles.human}`}>
                     <Person />
                     <span className="visually-hidden">Human check</span>
-                    {waiting ? <span className="visually-hidden">, waiting for you</span> : null}
-                    {onChange ? (
-                      <button
-                        type="button"
-                        className={styles.remove}
-                        aria-label={`Remove the human after ${name(index)}`}
-                        onClick={() => wait(index, false)}
-                      >
-                        ×
-                      </button>
-                    ) : null}
+                    <button
+                      type="button"
+                      className={styles.remove}
+                      aria-label={`Remove the human after ${name(index)}`}
+                      onClick={() => wait(index, false)}
+                    >
+                      ×
+                    </button>
                   </span>
                   <span className={styles.arrow}>→</span>
                 </>
-              ) : onChange ? (
+              ) : (
                 <button
                   type="button"
                   className={styles.gap}
@@ -153,13 +120,11 @@ export function LineupRow({
                 >
                   →
                 </button>
-              ) : (
-                <span className={styles.arrow}>→</span>
               )}
             </li>
           )
         })}
-        {onChange && steps.length < MOST ? (
+        {steps.length < MOST ? (
           <li className={styles.item}>
             <Button small aria-expanded={adding} onClick={() => setAdding(!adding)}>
               {steps.length ? '+' : '+ Add agent'}
@@ -167,7 +132,7 @@ export function LineupRow({
           </li>
         ) : null}
       </ol>
-      {adding && onChange ? (
+      {adding ? (
         <div className={styles.menu}>
           {tabbed ? (
             <SegmentedChoice
@@ -197,7 +162,9 @@ export function LineupRow({
                   >
                     {lineup.name}
                     <span className={styles.quiet}>
-                      {lineup.steps.map((step) => step.agent_name).join(', ')}
+                      {leaves(lineup.steps)
+                        .flatMap((step) => step.name ?? [])
+                        .join(', ')}
                     </span>
                   </button>
                 ))
@@ -209,7 +176,7 @@ export function LineupRow({
           </div>
         </div>
       ) : null}
-      {onChange && steps.length > 1 ? (
+      {steps.length > 1 ? (
         <span className={styles.quiet}>
           Click an arrow to have a human check before the next agent.
         </span>

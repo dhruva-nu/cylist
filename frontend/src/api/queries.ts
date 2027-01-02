@@ -63,6 +63,13 @@ export const queryKeys = {
   agentFlows: (taskRef: string) => ['agent-flows', taskRef],
   agentWorkflows: (projectKey: string) => ['agent-workflows', projectKey],
   agentTriggers: (projectKey: string) => ['agent-triggers', projectKey],
+  /** Where a project's agents run on the server. */
+  projectServer: (projectKey: string) => ['project-server', projectKey],
+  /** The runs waiting for the server or on it. Under `allAgentRuns`, as runs are. */
+  serverRuns: (projectKey: string) => ['agent-runs', 'server', projectKey],
+  /** The reader's own keys for running agents, and those a project shares. */
+  myAgentKeys: ['agent-keys', 'mine'],
+  sharedAgentKeys: (projectKey: string) => ['agent-keys', 'project', projectKey],
   /** Every file and link in the project, flat — the `>` picker's choices. */
   projectItems: (projectKey: string) => ['project-items', projectKey],
   folderTree: (projectKey: string) => ['folder-tree', projectKey],
@@ -109,6 +116,8 @@ export const queryKeys = {
   allAgentFlows: ['agent-flows'],
   allAgentWorkflows: ['agent-workflows'],
   allAgentTriggers: ['agent-triggers'],
+  allProjectServers: ['project-server'],
+  allAgentKeys: ['agent-keys'],
   /** Every project's folders, and what is in them, and the flat list of its files. */
   allFolderTrees: ['folder-tree'],
   allProjectItems: ['project-items'],
@@ -162,6 +171,8 @@ export const affects = {
     queryKeys.allAgentFlows,
   ],
   agentRuns: [queryKeys.allAgentRuns, queryKeys.allAgentFlows],
+  projectServer: [queryKeys.allProjectServers],
+  agentKeys: [queryKeys.allAgentKeys],
   files: [queryKeys.allFolderTrees, queryKeys.allFolderChildren, queryKeys.allProjectItems],
 } as const satisfies Record<string, readonly QueryKey[]>
 
@@ -184,6 +195,15 @@ const SETTLED_MS = 5 * 60_000
  * Not being signed in is an answer rather than a failure, so it is not retried
  * — the gate in `App.tsx` turns it into the sign-in screen straight away.
  */
+/** Whether a project's agents can run on the server, and in which repository. */
+export function useProjectServer(projectKey: string) {
+  return useQuery({
+    queryKey: queryKeys.projectServer(projectKey),
+    queryFn: ({ signal }) => api.getProjectServer(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+}
+
 export function useIdentity() {
   return useQuery({
     queryKey: queryKeys.identity,

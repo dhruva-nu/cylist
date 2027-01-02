@@ -456,6 +456,12 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
     Verb.PERSON_ACCOUNT_OPENED: lambda p: f"{p.get('name')} opened their account.",
     Verb.PERSON_PASSWORD_CHANGED: lambda p: f"{p.get('name')} changed their password.",
     Verb.PERSON_PASSWORD_RESET: lambda p: f"Reset {p.get('name')}'s password.",
+    Verb.PERSON_AGENT_KEY_SAVED: lambda p: (
+        f"Saved their {p.get('harness')} key for running agents on the server."
+    ),
+    Verb.PERSON_AGENT_KEY_REMOVED: lambda p: (
+        f"Deleted their {p.get('harness')} key for running agents on the server."
+    ),
     # --- Goals --------------------------------------------------------------
     Verb.GOAL_CREATED: lambda p: f"Added the goal {_quoted(p.get('name'))}.",
     Verb.GOAL_UPDATED: lambda p: (
@@ -475,6 +481,18 @@ _ELSEWHERE: dict[str, Callable[[dict[str, Any]], str]] = {
     Verb.SKILL_REPLACED: lambda p: f"Replaced the skill {_quoted(p.get('name'))}.",
     Verb.SKILL_UPDATED: lambda p: f"Changed a skill's {_worded_fields(p)}.",
     Verb.SKILL_DELETED: lambda p: f"Deleted the skill {_quoted(p.get('name'))}.",
+    # --- Agents on the server ---------------------------------------------------
+    Verb.PROJECT_SERVER_SAVED: lambda p: (
+        f"Turned running agents on the server {'on' if p.get('enabled') else 'off'}, "
+        f"in {p.get('repo_url')}."
+    ),
+    Verb.PROJECT_SERVER_REMOVED: lambda p: "Removed the repository agents work in on the server.",
+    Verb.PROJECT_AGENT_KEY_SAVED: lambda p: (
+        f"Shared a {p.get('harness')} key with the project for agents on the server."
+    ),
+    Verb.PROJECT_AGENT_KEY_REMOVED: lambda p: (
+        f"Stopped sharing the project's {p.get('harness')} key for agents on the server."
+    ),
     # --- The team's agents ------------------------------------------------------
     Verb.TEAM_AGENT_CREATED: lambda p: f"Added the agent {_quoted(p.get('name'))}.",
     Verb.TEAM_AGENT_UPDATED: lambda p: (

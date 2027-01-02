@@ -75,24 +75,3 @@
   gap: 16px;
   padding-top: 16px;
 }
-
-/* A lineup's start rules, in its dialog. */
-.rules {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.rule {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: center;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-.rule select {
-  flex: 1;
-  min-width: 160px;
-}

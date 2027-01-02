@@ -9096,7 +9096,7 @@
           "team agents"
         ],
         "summary": "Put a team agent on a task",
-        "description": "Queue a run. It starts when a `cylist runner` claims it — yours, or one\nwhose owner takes anybody's.",
+        "description": "Queue a run. On a `machine` it starts when a `cylist runner` claims it —\nyours, or one whose owner takes anybody's. On the `server` it starts as soon\nas there is room, with your own key.",
         "operationId": "queue_run_api_v1_tasks__task_ref__agent_runs_post",
         "parameters": [
           {
@@ -9136,7 +9136,7 @@
             }
           },
           "409": {
-            "description": "The card already has an agent queued or running."
+            "description": "The card already has an agent queued or running, or it cannot run on the server: that is off for the project, or you have no key for the agent."
           },
           "422": {
             "description": "Validation Error",
@@ -9436,7 +9436,7 @@
           "team agents"
         ],
         "summary": "Add an agent workflow",
-        "description": "Name an order of agents. Each is given what those before it handed over.",
+        "description": "Name an order of agents, with branches and checks by people if need be. Each\nagent is given what those before it handed over.",
         "operationId": "create_workflow_api_v1_projects__project_ref__agent_workflows_post",
         "parameters": [
           {
@@ -9577,7 +9577,7 @@
             }
           },
           "409": {
-            "description": "A trigger still starts it."
+            "description": "A trigger still starts it, or another workflow has it as a step."
           },
           "422": {
             "description": "Validation Error",
@@ -9677,7 +9677,7 @@
           "team agents"
         ],
         "summary": "Add an agent trigger",
-        "description": "Start an agent or a workflow whenever a card arrives in a column. What it\nstarts is queued for the caller's own runner.",
+        "description": "Start an agent or a workflow whenever a card arrives in a column. What it\nstarts is queued for the caller's own runner, or the server with their key.",
         "operationId": "create_trigger_api_v1_projects__project_ref__agent_triggers_post",
         "parameters": [
           {
@@ -9738,7 +9738,7 @@
           "team agents"
         ],
         "summary": "Change an agent trigger",
-        "description": "Change any of its fields, or turn it off. What it starts from now on is\nqueued for the caller's runner.",
+        "description": "Change any of its fields, or turn it off. What it starts from now on is\nqueued for the caller's runner, or the server with their key.",
         "operationId": "update_trigger_api_v1_agent_triggers__trigger_id__patch",
         "parameters": [
           {
@@ -9915,7 +9915,7 @@
           "team agents"
         ],
         "summary": "Send a task through an agent workflow",
-        "description": "A saved workflow, or steps for this card alone. The first agent is queued now.",
+        "description": "A saved workflow, or steps for this card alone. What comes first is queued now.",
         "operationId": "start_flow_api_v1_tasks__task_ref__agent_flows_post",
         "parameters": [
           {
@@ -9976,7 +9976,7 @@
           "team agents"
         ],
         "summary": "Send a stopped workflow on, or back",
-        "description": "Approve what a step handed over, or run that step again with a note. One\nthat failed can only be run again, which also unblocks the card.",
+        "description": "Answer a human check: send the work on, or back to the agent before it with a\nnote. One that failed can only be run again, which also unblocks the card.",
         "operationId": "resume_flow_api_v1_agent_flows__flow_id__resume_post",
         "parameters": [
           {
@@ -10033,7 +10033,7 @@
           "team agents"
         ],
         "summary": "Cancel an agent workflow",
-        "description": "Stop it where it is, with the agent running for it.",
+        "description": "Stop it where it is, with the agents running for it.",
         "operationId": "cancel_flow_api_v1_agent_flows__flow_id__cancel_post",
         "parameters": [
           {
@@ -10054,6 +10054,533 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AgentFlowRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/server": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Get where a project's agents run on the server",
+        "description": "Whether agents may run on the server, and in which repository. The token\nthat pushes to it is never returned.",
+        "operationId": "get_server_api_v1_projects__project_ref__server_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectServerRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Set where a project's agents run on the server",
+        "description": "For the project's admin. Switched off, nothing new starts there; what is\nalready running finishes.",
+        "operationId": "save_server_api_v1_projects__project_ref__server_put",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectServerSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectServerRead"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This Cylist is not set up to run agents on its server."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Forget a project's repository and its token",
+        "operationId": "forget_server_api_v1_projects__project_ref__server_delete",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/server/runs": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List a project's agent runs waiting for the server or on it",
+        "description": "Newest first, a page at a time. One that is over is on its card.",
+        "operationId": "list_server_runs_api_v1_projects__project_ref__server_runs_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page.",
+              "title": "After"
+            },
+            "description": "The `next` of the previous page: the id of the last row it held. Omit it for the first page."
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "description": "How many rows a page holds, at most 100.",
+              "default": 50,
+              "title": "Limit"
+            },
+            "description": "How many rows a page holds, at most 100."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentRunPage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/agent-credentials": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List your own keys for running agents on the server",
+        "description": "At most one for each harness, and only its last characters.",
+        "operationId": "list_credentials_api_v1_me_agent_credentials_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AgentCredentialRead"
+                  },
+                  "type": "array",
+                  "title": "Response List Credentials Api V1 Me Agent Credentials Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/agent-credentials/{harness}": {
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Save your own key for running agents on the server",
+        "description": "Encrypted, never shown again, and used only for runs you ask for. Only\nfrom the web app: an API token cannot change it.",
+        "operationId": "save_credential_api_v1_me_agent_credentials__harness__put",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCredentialSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Delete your own key for running agents on the server",
+        "description": "An agent already running keeps the copy it started with.",
+        "operationId": "forget_credential_api_v1_me_agent_credentials__harness__delete",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/agent-credentials": {
+      "get": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "List the keys a project shares for running agents on the server",
+        "description": "At most one for each harness, and only its last characters.",
+        "operationId": "list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get",
+        "parameters": [
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AgentCredentialRead"
+                  },
+                  "title": "Response List Shared Credentials Api V1 Projects  Project Ref  Agent Credentials Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{project_ref}/agent-credentials/{harness}": {
+      "put": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Share a key with a project for running agents on the server",
+        "description": "For the project's admin, in the web app. Used for the runs of any member\nwho has no key of their own that fits. Encrypted and never shown again.",
+        "operationId": "save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          },
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentCredentialSave"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRead"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "team agents"
+        ],
+        "summary": "Stop sharing a project's key for running agents on the server",
+        "description": "An agent already running keeps the copy it started with.",
+        "operationId": "forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete",
+        "parameters": [
+          {
+            "name": "harness",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Harness"
+            }
+          },
+          {
+            "name": "project_ref",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "The project's id, or its key such as `ATL` (case-insensitive).",
+              "examples": [
+                "ATL"
+              ],
+              "title": "Project Ref"
+            },
+            "description": "The project's id, or its key such as `ATL` (case-insensitive)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Acknowledged"
                 }
               }
             }
@@ -10328,6 +10855,55 @@
         "title": "AgentAbility",
         "description": "One thing an agent may do beyond reading. None of them is read only."
       },
+      "AgentCredentialRead": {
+        "properties": {
+          "harness": {
+            "type": "string",
+            "title": "Harness"
+          },
+          "secret_hint": {
+            "type": "string",
+            "title": "Secret Hint",
+            "description": "The key's last characters."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "harness",
+          "secret_hint",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "AgentCredentialRead"
+      },
+      "AgentCredentialSave": {
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 20,
+            "format": "password",
+            "title": "Api Key",
+            "description": "The API key. Never shown again.",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "api_key"
+        ],
+        "title": "AgentCredentialSave"
+      },
       "AgentFeedEntryRead": {
         "properties": {
           "id": {
@@ -10483,15 +11059,10 @@
           },
           "steps": {
             "items": {
-              "$ref": "#/components/schemas/WorkflowStepRead"
+              "$ref": "#/components/schemas/FlowStepRead"
             },
             "type": "array",
             "title": "Steps"
-          },
-          "position": {
-            "type": "integer",
-            "title": "Position",
-            "description": "The step it is on or stopped at, counting from nought."
           },
           "state": {
             "$ref": "#/components/schemas/AgentFlowState"
@@ -10507,6 +11078,9 @@
               }
             ],
             "title": "Requested By"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace"
           },
           "triggered": {
             "type": "boolean",
@@ -10530,9 +11104,9 @@
           "task_id",
           "name",
           "steps",
-          "position",
           "state",
           "requested_by",
+          "place",
           "triggered",
           "created_at",
           "updated_at"
@@ -10541,10 +11115,22 @@
       },
       "AgentFlowResume": {
         "properties": {
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "Which human check this answers. May be left out where only one is waiting."
+          },
           "again": {
             "type": "boolean",
             "title": "Again",
-            "description": "Run the step it stopped at once more, rather than go on to the next.",
+            "description": "Run the agent before the check once more rather than go on; or, for a workflow that failed, whatever failed or was stopped.",
             "default": false
           },
           "note": {
@@ -10585,7 +11171,7 @@
                   "$ref": "#/components/schemas/WorkflowStep"
                 },
                 "type": "array",
-                "maxItems": 10,
+                "maxItems": 30,
                 "minItems": 1
               },
               {
@@ -10593,6 +11179,11 @@
               }
             ],
             "title": "Steps"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11084,6 +11675,19 @@
             "minItems": 1,
             "title": "Harnesses"
           },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id",
+            "description": "Only runs on this card. For a runner already playing one there, to take those that go on beside it."
+          },
           "anyone": {
             "type": "boolean",
             "title": "Anyone",
@@ -11105,6 +11709,11 @@
             "format": "uuid",
             "title": "Agent Id",
             "description": "One of the project's team agents."
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11241,6 +11850,10 @@
           "state": {
             "$ref": "#/components/schemas/AgentRunState"
           },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "Whether it runs on the server or somebody's machine."
+          },
           "requested_by": {
             "anyOf": [
               {
@@ -11287,7 +11900,7 @@
               }
             ],
             "title": "Step",
-            "description": "Which step, counting from nought."
+            "description": "The number of its step in that workflow."
           },
           "note": {
             "anyOf": [
@@ -11374,6 +11987,7 @@
           "agent_id",
           "agent_name",
           "state",
+          "place",
           "requested_by",
           "requested_by_name",
           "flow_id",
@@ -11693,6 +12307,11 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace",
+            "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.",
+            "default": "machine"
           }
         },
         "type": "object",
@@ -11810,7 +12429,7 @@
               }
             ],
             "title": "Run As",
-            "description": "Whose runner takes what it starts: its last editor."
+            "description": "Whose runner, or whose key, what it starts uses: its last editor."
           },
           "run_as_name": {
             "anyOf": [
@@ -11822,6 +12441,9 @@
               }
             ],
             "title": "Run As Name"
+          },
+          "place": {
+            "$ref": "#/components/schemas/RunPlace"
           },
           "created_at": {
             "type": "string",
@@ -11847,6 +12469,7 @@
           "workflow_id",
           "run_as",
           "run_as_name",
+          "place",
           "created_at",
           "updated_at"
         ],
@@ -11936,6 +12559,17 @@
               }
             ],
             "title": "Workflow Id"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RunPlace",
+                "description": "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -11958,7 +12592,7 @@
               "$ref": "#/components/schemas/WorkflowStep"
             },
             "type": "array",
-            "maxItems": 10,
+            "maxItems": 30,
             "minItems": 1,
             "title": "Steps"
           }
@@ -12069,7 +12703,7 @@
                   "$ref": "#/components/schemas/WorkflowStep"
                 },
                 "type": "array",
-                "maxItems": 10,
+                "maxItems": 30,
                 "minItems": 1
               },
               {
@@ -14091,6 +14725,94 @@
         ],
         "title": "FiledItemPage",
         "description": "A page of a project's files and links, alphabetical, each with its path."
+      },
+      "FlowStepRead": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "description": "`agent`, `human` or `parallel`."
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "Its number in this flow, which its runs carry. Not its place."
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepState"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null for a `parallel` step."
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlowStepRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "title": "FlowStepRead",
+        "description": "A workflow's step on a card. Workflows within it are written out in place."
       },
       "FolderChildren": {
         "properties": {
@@ -17263,6 +17985,134 @@
         ],
         "title": "ProjectRead"
       },
+      "ProjectServerRead": {
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "title": "Available",
+            "description": "Whether this Cylist can run agents on its server at all."
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether this project's agents may run there."
+          },
+          "harnesses": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Harnesses",
+            "description": "What the server can play."
+          },
+          "repo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Url"
+          },
+          "base_branch": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Branch"
+          },
+          "token_hint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Hint",
+            "description": "The saved token's last characters."
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "available",
+          "enabled",
+          "harnesses",
+          "repo_url",
+          "base_branch",
+          "token_hint",
+          "updated_at"
+        ],
+        "title": "ProjectServerRead"
+      },
+      "ProjectServerSave": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          },
+          "repo_url": {
+            "type": "string",
+            "maxLength": 300,
+            "pattern": "^https://github\\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+$",
+            "title": "Repo Url",
+            "examples": [
+              "https://github.com/acme/atlas"
+            ]
+          },
+          "base_branch": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9_][A-Za-z0-9._/-]*$",
+            "title": "Base Branch",
+            "description": "What a card's branch starts from.",
+            "default": "main"
+          },
+          "repo_token": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500,
+                "minLength": 20,
+                "format": "password",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repo Token",
+            "description": "A GitHub token for this repository alone, which may read and push it. Never shown again. Left out, the one already saved is kept, unless the repository changed."
+          }
+        },
+        "type": "object",
+        "required": [
+          "repo_url"
+        ],
+        "title": "ProjectServerSave",
+        "description": "Where a project's agents work on the server, and whether they may."
+      },
       "ProjectSummary": {
         "properties": {
           "id": {
@@ -17819,6 +18669,15 @@
         "type": "object",
         "title": "RoleUpdate",
         "description": "Every field optional; omitted fields are left as they are."
+      },
+      "RunPlace": {
+        "type": "string",
+        "enum": [
+          "machine",
+          "server"
+        ],
+        "title": "RunPlace",
+        "description": "Where a run is played, and so who may claim it."
       },
       "Scope": {
         "type": "string",
@@ -18459,6 +19318,29 @@
           "allowed_outcomes"
         ],
         "title": "StageRead"
+      },
+      "StepKind": {
+        "type": "string",
+        "enum": [
+          "agent",
+          "human",
+          "workflow",
+          "parallel"
+        ],
+        "title": "StepKind"
+      },
+      "StepState": {
+        "type": "string",
+        "enum": [
+          "ahead",
+          "running",
+          "waiting",
+          "done",
+          "failed",
+          "stopped"
+        ],
+        "title": "StepState",
+        "description": "Where one agent or human check of a card's flow is."
       },
       "StorageCounts": {
         "properties": {
@@ -21508,46 +22390,154 @@
       },
       "WorkflowStep": {
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind",
+            "default": "agent"
+          },
           "agent_id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Agent Id"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id",
+            "description": "For an `agent` step."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "For an `agent` step: what it should know besides, for this step."
+          },
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id",
+            "description": "For a `workflow` step: another one on this project."
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowStep"
+                  },
+                  "type": "array",
+                  "maxItems": 30,
+                  "minItems": 1
+                },
+                "type": "array",
+                "maxItems": 6
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches",
+            "description": "For a `parallel` step: lists of steps that go on side by side. The step after waits for all of them. Agents that may change files still take turns."
           },
           "approve": {
             "type": "boolean",
             "title": "Approve",
-            "description": "Wait for a person to look at what it handed over before the next step.",
+            "description": "On an `agent` step, short for a `human` step after it.",
             "default": false
           }
         },
         "type": "object",
-        "required": [
-          "agent_id"
-        ],
         "title": "WorkflowStep",
-        "description": "One agent's turn."
+        "description": "One step: an agent, a person looking, another workflow, or branches at once."
       },
       "WorkflowStepRead": {
         "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StepKind"
+          },
           "agent_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Agent Id"
           },
-          "agent_name": {
-            "type": "string",
-            "title": "Agent Name"
+          "workflow_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workflow Id"
           },
-          "approve": {
-            "type": "boolean",
-            "title": "Approve"
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The agent's, or the workflow's."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "branches": {
+            "anyOf": [
+              {
+                "items": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkflowStepRead"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Branches"
           }
         },
         "type": "object",
         "required": [
-          "agent_id",
-          "agent_name",
-          "approve"
+          "kind"
         ],
         "title": "WorkflowStepRead"
       },

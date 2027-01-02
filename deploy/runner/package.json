@@ -1,0 +1,9 @@
+{
+  "name": "cylist-runner-harnesses",
+  "private": true,
+  "description": "The harnesses in the runner image. The adapters' versions are the ones in cli/cylist_cli/harnesses.py.",
+  "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.120.1",
+    "@agentclientprotocol/codex-acp": "2.18.0"
+  }
+}

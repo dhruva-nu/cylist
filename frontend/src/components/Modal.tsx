@@ -52,6 +52,7 @@ function tabbableIn(panel: HTMLElement): HTMLElement[] {
 
 export function Modal({
   title,
+  heading,
   onClose,
   children,
   footer,
@@ -60,8 +61,11 @@ export function Modal({
   widest = false,
 }: {
   title: string
+  /** Drawn in the title's place, for a dialog named in its own header. */
+  heading?: ReactNode
   onClose: () => void
   children: ReactNode
+  /** Null where the header has all there is to press. */
   footer: ReactNode
   /** Controls that belong beside the title rather than in the footer. */
   headerActions?: ReactNode
@@ -182,11 +186,11 @@ export function Modal({
             .join(' ')}
           role="dialog"
           aria-modal="true"
-          aria-labelledby={titleId}
+          {...(heading ? { 'aria-label': title } : { 'aria-labelledby': titleId })}
           tabIndex={-1}
         >
           <div className={styles.header}>
-            <h2 id={titleId}>{title}</h2>
+            {heading ?? <h2 id={titleId}>{title}</h2>}
             <div className={styles.headerActions}>
               {headerActions}
               <Button variant="ghost" small onClick={onClose} aria-label="Close">
@@ -195,7 +199,7 @@ export function Modal({
             </div>
           </div>
           {children}
-          <div className={styles.footer}>{footer}</div>
+          {footer === null ? null : <div className={styles.footer}>{footer}</div>}
         </div>
       </div>
     </Overlay>

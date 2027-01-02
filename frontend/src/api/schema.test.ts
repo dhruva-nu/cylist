@@ -13,6 +13,7 @@ import type { Folder, FileItem, FolderChildren } from './files'
 import type { Template } from './board'
 import type { Role } from './roles'
 import type { Skill } from './skills'
+import type { AgentCredential, ProjectServer } from './server'
 import type { AgentFlow, AgentRun, AgentTrigger, AgentWorkflow, TeamAgent } from './teamAgents'
 import type { DescriptionImage } from './images'
 import type { Doc, DocTree } from './docs'
@@ -81,6 +82,8 @@ describe('hand-written types against the generated schema', () => {
       agentTrigger: {} as Sent<S['AgentTriggerRead']> satisfies Open<AgentTrigger>,
       agentFlow: {} as Sent<S['AgentFlowRead']> satisfies Open<AgentFlow>,
       agentRun: {} as Sent<S['AgentRunRead']> satisfies Open<AgentRun>,
+      projectServer: {} as Sent<S['ProjectServerRead']> satisfies Open<ProjectServer>,
+      agentKey: {} as Sent<S['AgentCredentialRead']> satisfies Open<AgentCredential>,
       skill: {} as Sent<S['SkillRead']> satisfies Open<Skill>,
       image: {} as Sent<S['ImageRead']> satisfies Open<DescriptionImage>,
       doc: {} as Sent<S['DocRead']> satisfies Open<Doc>,

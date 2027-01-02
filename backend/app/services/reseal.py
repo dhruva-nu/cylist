@@ -3,8 +3,8 @@
 The second half of a key rotation (:mod:`app.core.crypto` has the first). Once
 a newer key is in the keyring, everything written from then on is sealed with
 it, but every row written before still names the old version and needs the old
-key to open. :func:`reseal` walks both tables that hold ciphertext —
-``vault_secret`` and ``hook`` — and re-encrypts each such row under the newest
+key to open. :func:`reseal` walks every table that holds ciphertext —
+:data:`SEALED` — and re-encrypts each such row under the newest
 key, so that the old one can be taken out of the configuration.
 
 Run by an operator, through ``python -m app.cli vault-reseal``, while the
@@ -38,9 +38,17 @@ from uuid import UUID
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import InstrumentedAttribute
 
-from app.core.crypto import HOOK_SECRET_DOMAIN, VAULT_DOMAIN, SecretUnreadableError, VaultCipher
+from app.core.crypto import (
+    AGENT_CREDENTIAL_DOMAIN,
+    HOOK_SECRET_DOMAIN,
+    REPO_TOKEN_DOMAIN,
+    VAULT_DOMAIN,
+    SecretUnreadableError,
+    VaultCipher,
+)
 from app.db import Database
 from app.models.hook import Hook
+from app.models.server_run import AgentCredential, ProjectServer
 from app.models.vault import VaultSecret
 
 BATCH = 200
@@ -79,6 +87,24 @@ SEALED = (
         Hook.key_version,
         Hook.updated_at,
         HOOK_SECRET_DOMAIN,
+    ),
+    _Sealed(
+        "project_server",
+        ProjectServer,
+        ProjectServer.project_id,
+        ProjectServer.token_ciphertext,
+        ProjectServer.key_version,
+        ProjectServer.updated_at,
+        REPO_TOKEN_DOMAIN,
+    ),
+    _Sealed(
+        "agent_credential",
+        AgentCredential,
+        AgentCredential.id,
+        AgentCredential.secret_ciphertext,
+        AgentCredential.key_version,
+        AgentCredential.updated_at,
+        AGENT_CREDENTIAL_DOMAIN,
     ),
 )
 """Every table with a ``key_version`` column. A new one belongs here, or a

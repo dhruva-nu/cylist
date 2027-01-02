@@ -3139,8 +3139,9 @@ export interface paths {
         put?: never;
         /**
          * Put a team agent on a task
-         * @description Queue a run. It starts when a `cylist runner` claims it — yours, or one
-         *     whose owner takes anybody's.
+         * @description Queue a run. On a `machine` it starts when a `cylist runner` claims it —
+         *     yours, or one whose owner takes anybody's. On the `server` it starts as soon
+         *     as there is room, with your own key.
          */
         post: operations["queue_run_api_v1_tasks__task_ref__agent_runs_post"];
         delete?: never;
@@ -3246,7 +3247,8 @@ export interface paths {
         put?: never;
         /**
          * Add an agent workflow
-         * @description Name an order of agents. Each is given what those before it handed over.
+         * @description Name an order of agents, with branches and checks by people if need be. Each
+         *     agent is given what those before it handed over.
          */
         post: operations["create_workflow_api_v1_projects__project_ref__agent_workflows_post"];
         delete?: never;
@@ -3292,7 +3294,7 @@ export interface paths {
         /**
          * Add an agent trigger
          * @description Start an agent or a workflow whenever a card arrives in a column. What it
-         *     starts is queued for the caller's own runner.
+         *     starts is queued for the caller's own runner, or the server with their key.
          */
         post: operations["create_trigger_api_v1_projects__project_ref__agent_triggers_post"];
         delete?: never;
@@ -3318,7 +3320,7 @@ export interface paths {
         /**
          * Change an agent trigger
          * @description Change any of its fields, or turn it off. What it starts from now on is
-         *     queued for the caller's runner.
+         *     queued for the caller's runner, or the server with their key.
          */
         patch: operations["update_trigger_api_v1_agent_triggers__trigger_id__patch"];
         trace?: never;
@@ -3338,7 +3340,7 @@ export interface paths {
         put?: never;
         /**
          * Send a task through an agent workflow
-         * @description A saved workflow, or steps for this card alone. The first agent is queued now.
+         * @description A saved workflow, or steps for this card alone. What comes first is queued now.
          */
         post: operations["start_flow_api_v1_tasks__task_ref__agent_flows_post"];
         delete?: never;
@@ -3358,8 +3360,8 @@ export interface paths {
         put?: never;
         /**
          * Send a stopped workflow on, or back
-         * @description Approve what a step handed over, or run that step again with a note. One
-         *     that failed can only be run again, which also unblocks the card.
+         * @description Answer a human check: send the work on, or back to the agent before it with a
+         *     note. One that failed can only be run again, which also unblocks the card.
          */
         post: operations["resume_flow_api_v1_agent_flows__flow_id__resume_post"];
         delete?: never;
@@ -3379,10 +3381,147 @@ export interface paths {
         put?: never;
         /**
          * Cancel an agent workflow
-         * @description Stop it where it is, with the agent running for it.
+         * @description Stop it where it is, with the agents running for it.
          */
         post: operations["cancel_flow_api_v1_agent_flows__flow_id__cancel_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get where a project's agents run on the server
+         * @description Whether agents may run on the server, and in which repository. The token
+         *     that pushes to it is never returned.
+         */
+        get: operations["get_server_api_v1_projects__project_ref__server_get"];
+        /**
+         * Set where a project's agents run on the server
+         * @description For the project's admin. Switched off, nothing new starts there; what is
+         *     already running finishes.
+         */
+        put: operations["save_server_api_v1_projects__project_ref__server_put"];
+        post?: never;
+        /** Forget a project's repository and its token */
+        delete: operations["forget_server_api_v1_projects__project_ref__server_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/server/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List a project's agent runs waiting for the server or on it
+         * @description Newest first, a page at a time. One that is over is on its card.
+         */
+        get: operations["list_server_runs_api_v1_projects__project_ref__server_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/agent-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your own keys for running agents on the server
+         * @description At most one for each harness, and only its last characters.
+         */
+        get: operations["list_credentials_api_v1_me_agent_credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/agent-credentials/{harness}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save your own key for running agents on the server
+         * @description Encrypted, never shown again, and used only for runs you ask for. Only
+         *     from the web app: an API token cannot change it.
+         */
+        put: operations["save_credential_api_v1_me_agent_credentials__harness__put"];
+        post?: never;
+        /**
+         * Delete your own key for running agents on the server
+         * @description An agent already running keeps the copy it started with.
+         */
+        delete: operations["forget_credential_api_v1_me_agent_credentials__harness__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the keys a project shares for running agents on the server
+         * @description At most one for each harness, and only its last characters.
+         */
+        get: operations["list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{project_ref}/agent-credentials/{harness}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Share a key with a project for running agents on the server
+         * @description For the project's admin, in the web app. Used for the runs of any member
+         *     who has no key of their own that fits. Encrypted and never shown again.
+         */
+        put: operations["save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put"];
+        post?: never;
+        /**
+         * Stop sharing a project's key for running agents on the server
+         * @description An agent already running keeps the copy it started with.
+         */
+        delete: operations["forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3500,6 +3639,35 @@ export interface components {
          * @enum {string}
          */
         AgentAbility: "edit_files" | "run_commands" | "move_cards";
+        /** AgentCredentialRead */
+        AgentCredentialRead: {
+            /** Harness */
+            harness: string;
+            /**
+             * Secret Hint
+             * @description The key's last characters.
+             */
+            secret_hint: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** AgentCredentialSave */
+        AgentCredentialSave: {
+            /**
+             * Api Key
+             * Format: password
+             * @description The API key. Never shown again.
+             */
+            api_key: string;
+        };
         /**
          * AgentFeedEntryRead
          * @description One line of what an agent read, edited, ran or said on a card.
@@ -3578,15 +3746,11 @@ export interface components {
             /** Name */
             name: string;
             /** Steps */
-            steps: components["schemas"]["WorkflowStepRead"][];
-            /**
-             * Position
-             * @description The step it is on or stopped at, counting from nought.
-             */
-            position: number;
+            steps: components["schemas"]["FlowStepRead"][];
             state: components["schemas"]["AgentFlowState"];
             /** Requested By */
             requested_by: string | null;
+            place: components["schemas"]["RunPlace"];
             /**
              * Triggered
              * @description Whether a trigger started it, rather than a person.
@@ -3606,8 +3770,13 @@ export interface components {
         /** AgentFlowResume */
         AgentFlowResume: {
             /**
+             * Step
+             * @description Which human check this answers. May be left out where only one is waiting.
+             */
+            step?: number | null;
+            /**
              * Again
-             * @description Run the step it stopped at once more, rather than go on to the next.
+             * @description Run the agent before the check once more rather than go on; or, for a workflow that failed, whatever failed or was stopped.
              * @default false
              */
             again: boolean;
@@ -3626,6 +3795,11 @@ export interface components {
             workflow_id?: string | null;
             /** Steps */
             steps?: components["schemas"]["WorkflowStep"][] | null;
+            /**
+             * @description `machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.
+             * @default machine
+             */
+            place: components["schemas"]["RunPlace"];
         };
         /**
          * AgentFlowState
@@ -3879,6 +4053,11 @@ export interface components {
             /** Harnesses */
             harnesses: string[];
             /**
+             * Task Id
+             * @description Only runs on this card. For a runner already playing one there, to take those that go on beside it.
+             */
+            task_id?: string | null;
+            /**
              * Anyone
              * @description Take runs anybody on the project asked for. Off, only the caller's own: a run is instructions somebody else may have written, carried out on this machine.
              * @default false
@@ -3893,6 +4072,11 @@ export interface components {
              * @description One of the project's team agents.
              */
             agent_id: string;
+            /**
+             * @description `machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.
+             * @default machine
+             */
+            place: components["schemas"]["RunPlace"];
         };
         /** AgentRunFinish */
         AgentRunFinish: {
@@ -3946,6 +4130,8 @@ export interface components {
             /** Agent Name */
             agent_name: string;
             state: components["schemas"]["AgentRunState"];
+            /** @description Whether it runs on the server or somebody's machine. */
+            place: components["schemas"]["RunPlace"];
             /** Requested By */
             requested_by: string | null;
             /** Requested By Name */
@@ -3957,7 +4143,7 @@ export interface components {
             flow_id: string | null;
             /**
              * Step
-             * @description Which step, counting from nought.
+             * @description The number of its step in that workflow.
              */
             step: number | null;
             /**
@@ -4130,6 +4316,11 @@ export interface components {
             agent_id?: string | null;
             /** Workflow Id */
             workflow_id?: string | null;
+            /**
+             * @description `machine`, for a `cylist runner`; or `server`, which uses the key of whoever asked and has to be on for the project.
+             * @default machine
+             */
+            place: components["schemas"]["RunPlace"];
         };
         /**
          * AgentTriggerPage
@@ -4175,11 +4366,12 @@ export interface components {
             workflow_id: string | null;
             /**
              * Run As
-             * @description Whose runner takes what it starts: its last editor.
+             * @description Whose runner, or whose key, what it starts uses: its last editor.
              */
             run_as: string | null;
             /** Run As Name */
             run_as_name: string | null;
+            place: components["schemas"]["RunPlace"];
             /**
              * Created At
              * Format: date-time
@@ -4211,6 +4403,7 @@ export interface components {
             agent_id?: string | null;
             /** Workflow Id */
             workflow_id?: string | null;
+            place?: components["schemas"]["RunPlace"] | null;
         };
         /**
          * AgentWorkflowCreate
@@ -5341,6 +5534,29 @@ export interface components {
              * @description Pass this as `after` to read the next page. Null when this page is the last.
              */
             next: string | null;
+        };
+        /**
+         * FlowStepRead
+         * @description A workflow's step on a card. Workflows within it are written out in place.
+         */
+        FlowStepRead: {
+            /** @description `agent`, `human` or `parallel`. */
+            kind: components["schemas"]["StepKind"];
+            /**
+             * Step
+             * @description Its number in this flow, which its runs carry. Not its place.
+             */
+            step?: number | null;
+            /** @description Null for a `parallel` step. */
+            state?: components["schemas"]["StepState"] | null;
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Name */
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Branches */
+            branches?: components["schemas"]["FlowStepRead"][][] | null;
         };
         /**
          * FolderChildren
@@ -6831,6 +7047,62 @@ export interface components {
              */
             member_count: number;
         };
+        /** ProjectServerRead */
+        ProjectServerRead: {
+            /**
+             * Available
+             * @description Whether this Cylist can run agents on its server at all.
+             */
+            available: boolean;
+            /**
+             * Enabled
+             * @description Whether this project's agents may run there.
+             */
+            enabled: boolean;
+            /**
+             * Harnesses
+             * @description What the server can play.
+             */
+            harnesses: string[];
+            /** Repo Url */
+            repo_url: string | null;
+            /** Base Branch */
+            base_branch: string | null;
+            /**
+             * Token Hint
+             * @description The saved token's last characters.
+             */
+            token_hint: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * ProjectServerSave
+         * @description Where a project's agents work on the server, and whether they may.
+         */
+        ProjectServerSave: {
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Repo Url
+             * @example https://github.com/acme/atlas
+             */
+            repo_url: string;
+            /**
+             * Base Branch
+             * @description What a card's branch starts from.
+             * @default main
+             */
+            base_branch: string;
+            /**
+             * Repo Token
+             * @description A GitHub token for this repository alone, which may read and push it. Never shown again. Left out, the one already saved is kept, unless the repository changed.
+             */
+            repo_token?: string | null;
+        };
         /**
          * ProjectSummary
          * @description The numbers behind a project's hub cards.
@@ -7109,6 +7381,12 @@ export interface components {
             /** Colour */
             colour?: string | null;
         };
+        /**
+         * RunPlace
+         * @description Where a run is played, and so who may claim it.
+         * @enum {string}
+         */
+        RunPlace: "machine" | "server";
         /**
          * Scope
          * @enum {string}
@@ -7441,6 +7719,17 @@ export interface components {
              */
             allowed_outcomes: string[];
         };
+        /**
+         * StepKind
+         * @enum {string}
+         */
+        StepKind: "agent" | "human" | "workflow" | "parallel";
+        /**
+         * StepState
+         * @description Where one agent or human check of a card's flow is.
+         * @enum {string}
+         */
+        StepState: "ahead" | "running" | "waiting" | "done" | "failed" | "stopped";
         /** StorageCounts */
         StorageCounts: {
             /** Tables */
@@ -8813,32 +9102,54 @@ export interface components {
         };
         /**
          * WorkflowStep
-         * @description One agent's turn.
+         * @description One step: an agent, a person looking, another workflow, or branches at once.
          */
         WorkflowStep: {
+            /** @default agent */
+            kind: components["schemas"]["StepKind"];
             /**
              * Agent Id
-             * Format: uuid
+             * @description For an `agent` step.
              */
-            agent_id: string;
+            agent_id?: string | null;
+            /**
+             * Note
+             * @description For an `agent` step: what it should know besides, for this step.
+             */
+            note?: string | null;
+            /**
+             * Workflow Id
+             * @description For a `workflow` step: another one on this project.
+             */
+            workflow_id?: string | null;
+            /**
+             * Branches
+             * @description For a `parallel` step: lists of steps that go on side by side. The step after waits for all of them. Agents that may change files still take turns.
+             */
+            branches?: components["schemas"]["WorkflowStep"][][] | null;
             /**
              * Approve
-             * @description Wait for a person to look at what it handed over before the next step.
+             * @description On an `agent` step, short for a `human` step after it.
              * @default false
              */
             approve: boolean;
         };
         /** WorkflowStepRead */
         WorkflowStepRead: {
+            kind: components["schemas"]["StepKind"];
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Workflow Id */
+            workflow_id?: string | null;
             /**
-             * Agent Id
-             * Format: uuid
+             * Name
+             * @description The agent's, or the workflow's.
              */
-            agent_id: string;
-            /** Agent Name */
-            agent_name: string;
-            /** Approve */
-            approve: boolean;
+            name?: string | null;
+            /** Note */
+            note?: string | null;
+            /** Branches */
+            branches?: components["schemas"]["WorkflowStepRead"][][] | null;
         };
         /** WrapUp */
         WrapUp: {
@@ -14876,7 +15187,7 @@ export interface operations {
                     "application/json": components["schemas"]["AgentRunRead"];
                 };
             };
-            /** @description The card already has an agent queued or running. */
+            /** @description The card already has an agent queued or running, or it cannot run on the server: that is off for the project, or you have no key for the agent. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15127,7 +15438,7 @@ export interface operations {
                     "application/json": components["schemas"]["Acknowledged"];
                 };
             };
-            /** @description A trigger still starts it. */
+            /** @description A trigger still starts it, or another workflow has it as a step. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -15480,6 +15791,338 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentFlowRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_server_api_v1_projects__project_ref__server_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectServerRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_server_api_v1_projects__project_ref__server_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProjectServerSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectServerRead"];
+                };
+            };
+            /** @description This Cylist is not set up to run agents on its server. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_server_api_v1_projects__project_ref__server_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_server_runs_api_v1_projects__project_ref__server_runs_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_credentials_api_v1_me_agent_credentials_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"][];
+                };
+            };
+        };
+    };
+    save_credential_api_v1_me_agent_credentials__harness__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCredentialSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_credential_api_v1_me_agent_credentials__harness__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_shared_credentials_api_v1_projects__project_ref__agent_credentials_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentCredentialSave"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentCredentialRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    forget_shared_credential_api_v1_projects__project_ref__agent_credentials__harness__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                harness: string;
+                /** @description The project's id, or its key such as `ATL` (case-insensitive). */
+                project_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
                 };
             };
             /** @description Validation Error */

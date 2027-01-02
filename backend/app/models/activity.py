@@ -114,6 +114,8 @@ class Verb(StrEnum):
 
     PERSON_ACCOUNT_OPENED = "person.account_opened"
     PERSON_ADDED = "person.added"
+    PERSON_AGENT_KEY_REMOVED = "person.agent_key_removed"
+    PERSON_AGENT_KEY_SAVED = "person.agent_key_saved"
     PERSON_ARCHIVED = "person.archived"
     PERSON_INVITE_WITHDRAWN = "person.invite_withdrawn"
     PERSON_INVITED = "person.invited"
@@ -127,6 +129,10 @@ class Verb(StrEnum):
     PROJECT_DELETED = "project.deleted"
     PROJECT_MEMBERS_CHANGED = "project.members_changed"
     PROJECT_RESTORED = "project.restored"
+    PROJECT_AGENT_KEY_REMOVED = "project.agent_key_removed"
+    PROJECT_AGENT_KEY_SAVED = "project.agent_key_saved"
+    PROJECT_SERVER_REMOVED = "project.server_removed"
+    PROJECT_SERVER_SAVED = "project.server_saved"
     PROJECT_UPDATED = "project.updated"
 
     ROLE_CLEARANCE_SET = "role.clearance_set"

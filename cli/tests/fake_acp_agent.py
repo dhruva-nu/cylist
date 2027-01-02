@@ -1,7 +1,8 @@
 """A harness that speaks ACP and does as its prompt says. Run as a child process.
 
 Asks to edit a file in its worktree, then to run a command, then hands over
-what it was told. ``PLEASE HANG`` in the prompt waits to be cancelled; ``PLEASE DIE`` exits.
+what it was told. ``PLEASE HANG`` in the prompt waits to be cancelled; ``PLEASE DIE`` exits;
+``PLEASE SIGN IN`` has its key refused.
 """
 
 from __future__ import annotations
@@ -39,6 +40,8 @@ def turn(cwd: Path, text: str) -> str:
     if "PLEASE DIE" in text:
         print("out of credit", file=sys.stderr, flush=True)
         sys.exit(1)
+    if "PLEASE SIGN IN" in text:
+        raise PermissionError
     if "PLEASE HANG" in text:
         assert json.loads(sys.stdin.readline())["method"] == "session/cancel"
         return "cancelled"
@@ -88,7 +91,12 @@ def main() -> None:
             mode = params["modeId"]
         elif method == "session/prompt":
             assert mode == "default", "this harness approves for itself"
-            result = {"stopReason": turn(cwd, params["prompt"][0]["text"])}
+            try:
+                result = {"stopReason": turn(cwd, params["prompt"][0]["text"])}
+            except PermissionError:
+                error = {"code": -32000, "message": "Authentication required"}
+                send({"id": message["id"], "error": error})
+                continue
         send({"id": message["id"], "result": result})
 
 

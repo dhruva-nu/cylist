@@ -24,6 +24,7 @@ import { projectsApi } from './projects'
 import { reportsApi } from './reports'
 import { rolesApi } from './roles'
 import { skillsApi } from './skills'
+import { serverApi } from './server'
 import { teamAgentsApi } from './teamAgents'
 import { tasksApi } from './tasks'
 import { todayApi } from './today'
@@ -42,6 +43,7 @@ export * from './people'
 export * from './projects'
 export * from './reports'
 export * from './roles'
+export * from './server'
 export * from './skills'
 export * from './teamAgents'
 export * from './tasks'
@@ -60,6 +62,7 @@ export const api = {
   ...docsApi,
   ...skillsApi,
   ...teamAgentsApi,
+  ...serverApi,
   ...boardApi,
   ...webhooksApi,
   ...goalsApi,
