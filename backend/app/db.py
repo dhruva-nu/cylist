@@ -16,12 +16,14 @@ import logging
 import time
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Request
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -61,6 +63,47 @@ def publish_into(session: AsyncSession | Session, event: Event) -> None:
     two share one ``info`` dict, so it is the same outbox.
     """
     session.info.setdefault(OUTBOX, []).append(event)
+
+
+@asynccontextmanager
+async def attempt(session: AsyncSession) -> AsyncIterator[None]:
+    """Run part of a transaction so that it can fail without the rest.
+
+    A savepoint, and ``session.info`` with it: news queued by work that was
+    undone must not be told when the transaction round it commits. Whatever was
+    raised is raised on, for the caller to decide what it means.
+    """
+    # Opening a savepoint writes what was already pending, outside it. Done
+    # first, so that the news of those rows is kept as they are.
+    await session.flush()
+    # All of it and in one copy: a queued push is rewritten in place, and is
+    # found both on the outbox and by what keeps it up to date.
+    before = deepcopy(dict(session.info))
+    try:
+        async with session.begin_nested():
+            yield
+    except BaseException:
+        session.info.clear()
+        session.info.update(before)
+        raise
+
+
+def is_passing(error: Exception) -> bool:
+    """Whether a failure is the database's own, and may be over the next time.
+
+    Out of reach, out of connections, restarting, or two transactions in each
+    other's way. Not a statement it will refuse however often it is asked.
+    """
+    if isinstance(error, OSError | PoolTimeoutError):
+        return True
+    # What connecting raises is the driver's own error, with no statement to wrap it for.
+    raised: object = error
+    if isinstance(error, DBAPIError):
+        if error.connection_invalidated:
+            return True
+        raised = error.orig
+    state = getattr(raised, "sqlstate", None) or ""
+    return state[:2] in {"08", "40", "53", "57"}
 
 
 async def flush_or_refuse(session: AsyncSession, refusal: AppError) -> None:
@@ -183,6 +226,11 @@ class Database:
         self._engine: AsyncEngine = create_async_engine(
             url,
             echo=echo,
+            # A statement that fails is logged as it prints, and would print what it
+            # was writing: a comment, a password, what somebody said in a meeting.
+            # This keeps out the parameters and no more. PostgreSQL's own DETAIL may
+            # still quote the row that broke a constraint.
+            hide_parameters=True,
             pool_pre_ping=True,  # survive a Postgres restart without a failed request
             pool_size=pool_size,
             max_overflow=max_overflow,

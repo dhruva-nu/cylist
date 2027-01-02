@@ -176,7 +176,7 @@ async def _require_named(
             raise not_on_this_project(kind.value, **{f"{kind}_id": ", ".join(missing)})
 
 
-async def _whole(session: AsyncSession, project_id: UUID, steps: Sequence[Step]) -> list[Step]:
+async def whole(session: AsyncSession, project_id: UUID, steps: Sequence[Step]) -> list[Step]:
     """Steps as a card goes through them: checked, and with the workflows in them
     written out."""
     saved = {
@@ -265,7 +265,7 @@ async def _require_sound(session: AsyncSession, trigger: AgentTrigger) -> None:
     if trigger.enabled and trigger.place is RunPlace.SERVER:
         if trigger.workflow_id is not None:
             workflow = await get_workflow(session, trigger.workflow_id)
-            steps = await _whole(session, trigger.project_id, workflow.steps)
+            steps = await whole(session, trigger.project_id, workflow.steps)
             agents = lineups.ids(steps, StepKind.AGENT)
         else:
             assert trigger.agent_id is not None
@@ -351,7 +351,7 @@ async def _start_triggered(session: AsyncSession, trigger: AgentTrigger, task: T
     else:
         assert trigger.agent_id is not None
         name, steps = trigger.name, [WorkflowStep(agent_id=trigger.agent_id).stored()]
-    steps = await _whole(session, trigger.project_id, steps)
+    steps = await whole(session, trigger.project_id, steps)
     principal = Principal(
         token_id=None,
         person_id=person.id,
@@ -402,7 +402,7 @@ async def start(
         name, steps = workflow.name, workflow.steps
     else:
         name, steps = "Workflow", stored_steps(data.steps or [])
-    steps = await _whole(session, task.project_id, steps)
+    steps = await whole(session, task.project_id, steps)
     if data.place is RunPlace.SERVER:
         await _require_server(
             session, task.project_id, principal.person_id, lineups.ids(steps, StepKind.AGENT)
@@ -424,7 +424,7 @@ async def _begin(
     *,
     trigger: AgentTrigger | None = None,
 ) -> AgentFlow:
-    """``steps`` come from :func:`_whole`, and are the flow's own from here on."""
+    """``steps`` come from :func:`whole`, and are the flow's own from here on."""
     names = await names_of(session, task.project_id)
     for number, step in enumerate(lineups.leaves(steps)):
         step.update(step=number, state=StepState.AHEAD.value)

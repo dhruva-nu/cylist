@@ -1,13 +1,15 @@
 /**
  * The frame every screen sits in: the sidebar, and beside it the wordmark,
- * the project's tabs and breadcrumbs over the page. The bar's tabs are five of
+ * the project's tabs and breadcrumbs over the page. The bar's tabs are six of
  * a project's areas and the sidebar lists all of them — see `ProjectNav.tsx`.
  */
 
 import { Link, Outlet, useMatchRoute } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { useIdentity, useProject, useProjects } from '../api/queries'
+import { useMeeting } from '../routes/meetings/useMeetings'
 import { useProjectSocket } from '../routes/useBoardSocket'
+import { VoiceProvider } from '../voice/VoiceProvider'
 import { ProjectTabs } from './ProjectNav'
 import { Sidebar } from './Sidebar'
 import { Avatar } from './ui'
@@ -53,7 +55,8 @@ function usePageWidth(): string | undefined {
     matchRoute({ to: '/p/$projectKey/docs' }) ||
     matchRoute({ to: '/p/$projectKey/goals' }) ||
     matchRoute({ to: '/p/$projectKey/goals/$goalRef' }) ||
-    matchRoute({ to: '/p/$projectKey/vault' })
+    matchRoute({ to: '/p/$projectKey/vault' }) ||
+    matchRoute({ to: '/p/$projectKey/meetings', fuzzy: true })
   ) {
     return styles.pageRoomy
   }
@@ -73,17 +76,20 @@ function ProjectSocket() {
 
 export function Shell() {
   const matchRoute = useMatchRoute()
-  // The board and Docs scroll inside themselves — the board's columns, the
-  // docs' tree and open doc — so the page is exactly the height left under the
+  // The board, Docs and a meeting scroll inside themselves — the board's
+  // columns, the docs' tree and open doc, what was said — so the page is exactly the height left under the
   // bar rather than as tall as what it holds. The board also scrolls sideways,
   // which is why it gets the full window rather than a capped column.
   const wide = Boolean(
-    matchRoute({ to: '/p/$projectKey/board' }) || matchRoute({ to: '/p/$projectKey/docs' }),
+    matchRoute({ to: '/p/$projectKey/board' }) ||
+    matchRoute({ to: '/p/$projectKey/docs' }) ||
+    // `new` as well, which this matches too.
+    matchRoute({ to: '/p/$projectKey/meetings/$meetingId' }),
   )
   const page = usePageWidth() ?? ''
 
   return (
-    <>
+    <VoiceProvider>
       {/*
         The whole sidebar and a few more tab stops sit between the top of the
         page and the content — the panel's handle, a project's areas and the
@@ -127,7 +133,7 @@ export function Shell() {
           </main>
         </div>
       </div>
-    </>
+    </VoiceProvider>
   )
 }
 
@@ -164,12 +170,14 @@ const PROJECT_AREAS = [
   { name: 'People', route: { to: '/p/$projectKey/people' } },
   { name: 'Roles', route: { to: '/p/$projectKey/roles' } },
   { name: 'Agents', route: { to: '/p/$projectKey/agents' } },
+  { name: 'Meetings', route: { to: '/p/$projectKey/meetings', fuzzy: true } },
 ] as const
 
 function Breadcrumbs() {
   const matchRoute = useMatchRoute()
   const inProject = matchRoute({ to: '/p/$projectKey', fuzzy: true })
   const area = PROJECT_AREAS.find((candidate) => matchRoute(candidate.route)) ?? null
+  const meeting = matchRoute({ to: '/p/$projectKey/meetings/$meetingId' })
 
   if (!inProject) {
     return (
@@ -189,13 +197,37 @@ function Breadcrumbs() {
       {area ? (
         <>
           <ProjectSwitcher projectKey={projectKey} areaRoute={areaRoute} withSeparator />
-          <b>{area.name}</b>
+          {meeting ? (
+            <>
+              <Link to={area.route.to} params={{ projectKey }}>
+                {area.name}
+              </Link>
+              <span className={styles.separator}>›</span>
+              {meeting.meetingId === 'new' ? (
+                <b className={styles.crumbTitle}>New meeting</b>
+              ) : (
+                <MeetingCrumb projectKey={projectKey} meetingId={meeting.meetingId} />
+              )}
+            </>
+          ) : (
+            <b>{area.name}</b>
+          )}
         </>
       ) : (
         <ProjectSwitcher projectKey={projectKey} areaRoute={areaRoute} emphasized />
       )}
     </div>
   )
+}
+
+/** The meeting being read. The one crumb that is a thing and not a place, so it may be long. */
+function MeetingCrumb({ projectKey, meetingId }: { projectKey: string; meetingId: string }) {
+  const { data } = useMeeting(meetingId, projectKey)
+  return data ? (
+    <b className={styles.crumbTitle} title={data.title}>
+      {data.title}
+    </b>
+  ) : null
 }
 
 /** How long the pointer rests on the project before its list drops. */

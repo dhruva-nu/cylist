@@ -11,6 +11,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { joinChanged, keysToRefresh } from '../api/liveRefresh'
 import { queryKeys } from '../api/queries'
+import { readAgain } from '../api/readAgain'
 import { backoffDelay, boardSocketUrl, isFinal, parseEvent, type ChangedRef } from '../api/realtime'
 
 /** Collapse a burst into one refetch. */
@@ -107,7 +108,9 @@ export function useProjectSocket(projectKey: string | null): void {
       const named = pending.current
       pending.current = undefined
       for (const queryKey of keysToRefresh(projectKey, named === undefined ? null : named)) {
-        void queryClient.invalidateQueries({ queryKey })
+        // A room fills a meeting faster than a slow line reads it.
+        if (queryKey[0] === queryKeys.allMeetings[0]) void readAgain(queryClient, queryKey)
+        else void queryClient.invalidateQueries({ queryKey })
       }
     }
 
@@ -134,6 +137,17 @@ export function useProjectSocket(projectKey: string | null): void {
       void queryClient.invalidateQueries({ queryKey: queryKeys.agentFeed(taskId) })
     }
 
+    // Somebody watching a meeting is reading along with the room, so this is
+    // not debounced: the server already sends one nudge for a burst.
+    const refreshMeeting = (meetingId: string) => {
+      if (document.hidden) {
+        missedWhileHidden.current = true
+        return
+      }
+      void readAgain(queryClient, queryKeys.meeting(meetingId))
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meetings(projectKey) })
+    }
+
     const open = () => {
       if (!live) return
       const current = new WebSocket(boardSocketUrl(projectKey, window.location))
@@ -155,6 +169,8 @@ export function useProjectSocket(projectKey: string | null): void {
           refresh(message.changed)
         } else if (message.type === 'agent.feed') {
           refreshFeed(message.task_id)
+        } else if (message.type === 'meeting.changed') {
+          refreshMeeting(message.meeting_id)
         }
       }
 

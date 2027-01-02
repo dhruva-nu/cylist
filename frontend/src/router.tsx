@@ -16,8 +16,10 @@ import {
   lazyRouteComponent,
   redirect,
 } from '@tanstack/react-router'
+import type { TaskStatus } from './api/client'
 import { BASE_PATH } from './api/basePath'
 import { Shell } from './components/Shell'
+import { isStatus } from './components/taskLabels'
 import { EmptyState } from './components/ui'
 import { isAgentPart, partSearch, type AgentPart } from './components/agentParts'
 
@@ -50,14 +52,16 @@ const projectBoardRoute = createRoute({
   // `?q=` so a board can be linked to already filtered — which is how a goal's
   // page hands you its own cards — and `?who=` for whose cards it shows
   // (CYLIST-99), so a shared link shows the same people. `?board=` is which
-  // template's board — `bug`, `design-task` — see `board/boards.ts`. Anything
+  // template's board — `bug`, `design-task` — see `board/boards.ts` — and
+  // `?status=` narrows it to the blocked, say. Anything
   // else in the query string is dropped rather than carried.
   validateSearch: (
     search: Record<string, unknown>,
-  ): { q?: string; who?: string; board?: string } => ({
+  ): { q?: string; who?: string; board?: string; status?: TaskStatus } => ({
     ...(typeof search.q === 'string' && search.q ? { q: search.q } : {}),
     ...(typeof search.who === 'string' && search.who ? { who: search.who } : {}),
     ...(typeof search.board === 'string' && search.board ? { board: search.board } : {}),
+    ...(isStatus(search.status) ? { status: search.status } : {}),
   }),
 })
 
@@ -83,15 +87,19 @@ const projectFilesRoute = createRoute({
 
 // `?doc=` so a doc can be linked to — pasted into a card or a chat — and open
 // on the doc rather than on the tree it is somewhere in. `?ask=` the same for
-// a question put to the docs, so an answer can be passed on too. Anything else
+// a question put to the docs, so an answer can be passed on too. `?section=` is
+// the heading in the open doc to scroll to and mark. Anything else
 // in the query string is dropped, as the board drops it.
 const projectDocsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/docs',
   component: lazyRouteComponent(() => import('./routes/docs/ProjectDocs'), 'ProjectDocs'),
-  validateSearch: (search: Record<string, unknown>): { doc?: string; ask?: string } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { doc?: string; ask?: string; section?: string } => ({
     ...(typeof search.doc === 'string' && search.doc ? { doc: search.doc } : {}),
     ...(typeof search.ask === 'string' && search.ask.trim() ? { ask: search.ask } : {}),
+    ...(typeof search.section === 'string' && search.section ? { section: search.section } : {}),
   }),
 })
 
@@ -130,6 +138,31 @@ const projectAgentsRoute = createRoute({
     isAgentPart(search.show) ? partSearch(search.show) : {},
 })
 
+const projectMeetingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings',
+  component: lazyRouteComponent(
+    () => import('./routes/meetings/ProjectMeetings'),
+    'ProjectMeetings',
+  ),
+})
+
+// A page of its own and not a dialog that makes an empty meeting: until the
+// microphone is on there is no meeting to have an address.
+const newMeetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/new',
+  component: lazyRouteComponent(() => import('./routes/meetings/NewMeeting'), 'NewMeeting'),
+})
+
+// By id, because two meetings can share a title and most of them do. All three
+// answer whether or not voice is on: what was said stays readable without it.
+const meetingRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/p/$projectKey/meetings/$meetingId',
+  component: lazyRouteComponent(() => import('./routes/meetings/MeetingPage'), 'MeetingPage'),
+})
+
 const projectVaultRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/p/$projectKey/vault',
@@ -149,6 +182,9 @@ const routeTree = rootRoute.addChildren([
   projectRolesRoute,
   projectHooksRoute,
   projectAgentsRoute,
+  projectMeetingsRoute,
+  newMeetingRoute,
+  meetingRoute,
 ])
 
 // Every route above is relative to the base path, so `/p/ATL/board` is

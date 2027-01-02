@@ -332,7 +332,7 @@ def _condensed(entries: list[HistoryEntry]) -> list[HistoryEntry]:
 
     collapsed = last.model_copy(
         update={
-            "summary": activity.moved(started_in, ended_in),
+            "summary": activity.with_provenance(activity.moved(started_in, ended_in), last.payload),
             "changes": [
                 FieldChange(field="column", label="column", before=started_in, after=ended_in),
                 # A move can also put a card back to its first sub-status, and

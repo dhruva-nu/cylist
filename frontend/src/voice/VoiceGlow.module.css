@@ -1,0 +1,199 @@
+/* The edge light: a wash that fades inwards, and two rings that turn, a wide
+   soft one and a thin sharp one.
+
+   Each phase sets the custom properties below and nothing else. Lengths are
+   for a desktop window and halved on a phone, where 64px of light down each
+   side is a third of the screen. */
+
+@property --voice-spin {
+  syntax: '<angle>';
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.glow {
+  --scale: 1;
+  --colour: var(--voice-glow);
+  --blur: 0px;
+  --spread: 0px;
+  --alpha: 0%;
+  --loud-blur: var(--blur);
+  --loud-spread: var(--spread);
+  --loud-alpha: var(--alpha);
+  --ring: 0;
+  --turn: 9s;
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--layer-voice-glow);
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Comes up over most of a second and goes out at once. Lit means the
+   microphone is live, and a light still fading after it stopped would say
+   otherwise. */
+.glow:not([data-phase='dark']) {
+  opacity: 1;
+  transition: opacity 0.6s ease;
+}
+
+.glow[data-phase='listening'] {
+  --blur: 64px;
+  --alpha: 42%;
+  --ring: 0.85;
+  --turn: 9s;
+}
+
+.glow[data-phase='hearing'] {
+  --blur: 56px;
+  --spread: 2px;
+  --alpha: 40%;
+  --loud-blur: 86px;
+  --loud-spread: 8px;
+  --loud-alpha: 50%;
+  --ring: 1;
+  --turn: 7s;
+}
+
+.glow[data-phase='thinking'] {
+  --blur: 48px;
+  --alpha: 24%;
+  --ring: 1;
+  --turn: 2.4s;
+}
+
+/* As deep as it may go: 90px, 12px and 55% with both washes at full. Any more and the icons down the left-hand edge drop
+   below 4.5:1 while the voice is at its loudest. */
+.glow[data-phase='speaking'] {
+  --colour: var(--voice-glow-bright);
+  --blur: 50px;
+  --spread: 3px;
+  --alpha: 32%;
+  --loud-blur: 90px;
+  --loud-spread: 12px;
+  --loud-alpha: 34%;
+  --ring: 0.8;
+  --turn: 6s;
+}
+
+.wash,
+.wide,
+.thin,
+.ring {
+  position: absolute;
+  inset: 0;
+}
+
+.wash {
+  box-shadow:
+    inset 0 0 calc(var(--blur) * var(--scale)) calc(var(--spread) * var(--scale))
+      color-mix(in srgb, var(--colour) var(--alpha), transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--colour) 30%, transparent);
+}
+
+/* What full voice adds, laid over the quiet wash and faded by how loud it is.
+   Growing one shadow instead would repaint the window every frame. Its alpha is
+   what brings the two together up to the depth wanted: 70% when hearing, 55%
+   when speaking. */
+.loud {
+  opacity: 0;
+  box-shadow: inset 0 0 calc(var(--loud-blur) * var(--scale))
+    calc(var(--loud-spread) * var(--scale))
+    color-mix(in srgb, var(--colour) var(--loud-alpha), transparent);
+}
+
+.glow[data-phase='listening'] .wash:not(.loud) {
+  animation: breathe 6s ease-in-out infinite;
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+/* The blur is on the parent and the mask on the child. A filter is applied
+   before a mask on the same element, which cut the blur off in a straight line
+   fourteen pixels in, like a second window inside the first. */
+.wide {
+  --width: calc(14px * var(--scale));
+
+  filter: blur(14px);
+  opacity: calc(var(--ring) * 0.55);
+}
+
+.thin {
+  --width: 2px;
+
+  filter: blur(0.6px);
+  opacity: calc(var(--ring) * 0.55);
+}
+
+.ring {
+  padding: var(--width);
+  background: conic-gradient(
+    from var(--voice-spin),
+    transparent 0deg,
+    color-mix(in srgb, var(--voice-glow) 95%, transparent) 70deg,
+    color-mix(in srgb, var(--voice-glow-bright) 60%, transparent) 130deg,
+    transparent 200deg,
+    transparent 250deg,
+    color-mix(in srgb, var(--voice-glow) 70%, transparent) 300deg,
+    transparent 360deg
+  );
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+.glow:not([data-phase='dark']) .ring {
+  animation: turn var(--turn) linear infinite;
+}
+
+@keyframes turn {
+  to {
+    --voice-spin: 360deg;
+  }
+}
+
+/* Nobody has spoken for a while. The light stays, and stops moving. */
+.glow[data-settled] .wash:not(.loud) {
+  opacity: 0.6;
+  animation: none;
+}
+
+.glow[data-settled] .ring {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .glow {
+    --scale: 0.5;
+  }
+}
+
+/* Still, and still different: each phase keeps its own depth and strength.
+   The rings are taken away rather than stopped, because the rule that cuts
+   every animation short does not end an endless one. */
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    display: none;
+  }
+
+  .glow .wash:not(.loud) {
+    opacity: 1;
+    animation: none;
+  }
+
+  .glow[data-phase='hearing'] .loud,
+  .glow[data-phase='speaking'] .loud {
+    opacity: 0.5;
+  }
+}

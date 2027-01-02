@@ -1,12 +1,34 @@
 .stack {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+
+  /* Over the mic, where there is one. It says how much room it takes. */
+  bottom: calc(16px + var(--voice-dock-space, 0px) + var(--voice-dock-lift, 0px));
   z-index: 100;
   display: grid;
   gap: 8px;
   max-width: min(420px, calc(100vw - 32px));
   pointer-events: none;
+}
+
+/* With a dialog open as well, over the mic is over the dialog's buttons. On a
+   wide window there is a gutter the other side of the dialog to stand in:
+   half the window, less half of an 860px dialog and a gap each side. */
+:global(#overlay:has([data-voice-dock]):has([data-modal-scrim])) .stack {
+  right: auto;
+  bottom: 16px;
+  left: 16px;
+  max-width: min(420px, calc(50vw - 446px));
+}
+
+/* Short of that there is none, and the top of a dialog is the end of it that
+   nobody is about to press. */
+@media (max-width: 1391px) {
+  :global(#overlay:has([data-voice-dock]):has([data-modal-scrim])) .stack {
+    top: 16px;
+    bottom: auto;
+    max-width: min(420px, calc(100vw - 32px));
+  }
 }
 
 .toast {

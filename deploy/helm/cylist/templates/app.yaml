@@ -71,6 +71,11 @@ spec:
             - configMapRef:
                 name: {{ .Release.Name }}-env
             {{- include "cylist.envFromSecrets" . | nindent 12 }}
+            {{- if .Values.voice.enabled }}
+            - secretRef:
+                name: {{ include "cylist.voiceSecret" . }}
+                optional: true
+            {{- end }}
           {{- if or .Values.app.metrics.enabled .Values.app.fcmSecret }}
           env:
             {{- if .Values.app.metrics.enabled }}

@@ -23,6 +23,7 @@ from app.routers import (
     health,
     hooks,
     images,
+    meetings,
     people,
     permissions,
     projects,
@@ -36,6 +37,7 @@ from app.routers import (
     today,
     tokens,
     vault,
+    voice,
 )
 
 api_router = APIRouter()
@@ -65,6 +67,8 @@ api_router.include_router(templates.router)
 api_router.include_router(hooks.router)
 api_router.include_router(tasks.router)
 api_router.include_router(images.router)
+# After `tasks`, whose cards a meeting's changes are written to.
+api_router.include_router(meetings.router)
 # After `tasks`, whose cards a goal's page lists and whose `_read` it borrows.
 api_router.include_router(goals.router)
 # After `tasks` too, for the same `resolved_task` every task path shares.
@@ -73,6 +77,7 @@ api_router.include_router(files.router)
 api_router.include_router(docs.router)
 # After `files`, whose blob store and `clean_name` a skill upload shares.
 api_router.include_router(agents.router)
+api_router.include_router(voice.router)
 # After `tasks`, whose cards an agent is put on.
 api_router.include_router(team_agents.router)
 api_router.include_router(agent_flows.router)

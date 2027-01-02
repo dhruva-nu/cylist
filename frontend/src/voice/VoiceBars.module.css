@@ -1,0 +1,47 @@
+.bars {
+  display: flex;
+  flex: none;
+  gap: 3px;
+  align-items: center;
+  height: 22px;
+}
+
+.bars > span {
+  width: 3px;
+  height: 22px;
+  border-radius: 2px;
+  background: var(--voice);
+  transform: scaleY(0.82);
+}
+
+.bars[data-phase='connecting'] > span {
+  opacity: 0.35;
+  transform: scaleY(0.23);
+}
+
+.bars[data-phase='listening'] > span,
+.bars[data-phase='thinking'] > span {
+  opacity: 0.7;
+  animation: sway 2.4s ease-in-out infinite;
+}
+
+.bars[data-phase='thinking'] > span {
+  animation-duration: 0.9s;
+}
+
+@keyframes sway {
+  0%,
+  100% {
+    transform: scaleY(0.33);
+  }
+
+  50% {
+    transform: scaleY(0.82);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bars[data-phase] > span {
+    animation: none;
+  }
+}

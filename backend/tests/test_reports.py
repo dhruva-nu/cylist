@@ -281,6 +281,29 @@ async def test_a_days_moves_read_as_the_one_move_they_amounted_to(
     ]
 
 
+async def test_moves_made_by_voice_say_so_as_the_one_they_amount_to(
+    signed_in: AsyncClient, project: str, session: AsyncSession
+) -> None:
+    board = await widen_board(signed_in, project)
+    reference = await make_task(signed_in, project)
+    for column in board[1:3]:
+        await signed_in.post(
+            f"/tasks/{reference}/move", json={"column_id": column["id"], "position": 0}
+        )
+    await session.execute(
+        text(
+            """UPDATE activity SET payload = payload || '{"via": {"kind": "voice"}}'
+            WHERE verb = 'task.moved'"""
+        )
+    )
+    await session.commit()
+
+    report = (await signed_in.get(f"/projects/{project}/reports/day")).json()
+
+    (card,) = report["tasks"]
+    assert card["entries"][-1]["summary"] == "Moved from To do to Dev by voice."
+
+
 async def test_the_card_keeps_every_move_in_its_own_history(
     signed_in: AsyncClient, project: str
 ) -> None:

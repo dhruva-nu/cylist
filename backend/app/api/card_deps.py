@@ -17,12 +17,12 @@ from app.auth.dependencies import current_principal, require
 from app.auth.permissions import Permission
 from app.auth.principal import Principal
 from app.auth.scopes import Scope
-from app.core.errors import ForbiddenError, NotFoundError
+from app.core.errors import NotFoundError
 from app.db import SessionDependency
 from app.models.project import Project
 from app.models.task import Task, TaskChecklistItem, TaskComment
 from app.schemas.tasks import TaskCreate, TaskMove, TaskUpdate
-from app.services import columns, permissions, projects, roles, tasks, templates
+from app.services import columns, permissions, projects, tasks, templates
 
 TaskRef = Path(
     description="The task's id, or its reference such as `ATL-41` (case-insensitive).",
@@ -134,30 +134,10 @@ async def may_delete_this_comment(
     principal: Principal = Depends(require(Scope.WRITE)),
     session: AsyncSession = SessionDependency,
 ) -> Principal:
-    """Admit whoever said it, or an admin of the board it was said on.
-
-    One verb over two different acts. Taking back what you said yourself is
-    the other half of saying it, and is fenced with it — :attr:`COMMENTS`,
-    the permission that put the words there. Removing what somebody *else*
-    said is moderation: it is not commenting, and no amount of permission to
-    comment makes it so, so it belongs to whoever administers the board. The
-    same three callers :func:`app.services.roles.may_administer` admits
-    everywhere else are the ones who may.
-
-    An entry with no author belongs to nobody — Cylist wrote it, or an agent
-    that did not say whose behalf it was speaking on — so only the second path
-    reaches those.
-    """
+    """Admit whoever said it, or an admin of the board it was said on — see
+    :func:`app.services.permissions.enforce_comment_deletion`."""
     project = (await tasks.get(session, entry.task_id)).project
-    if entry.author_id is not None and entry.author_id == principal.person_id:
-        return await permissions.enforce(session, project, principal, Permission.COMMENTS)
-
-    if not await roles.may_administer(session, project, principal):
-        raise ForbiddenError(
-            f"Only an admin of {project.key} can delete a comment somebody else wrote.",
-            details={"project_key": project.key},
-        )
-    return principal
+    return await permissions.enforce_comment_deletion(session, project, principal, entry.author_id)
 
 
 async def may_write_this_card(

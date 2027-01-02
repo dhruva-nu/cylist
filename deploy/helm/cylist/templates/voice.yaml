@@ -1,0 +1,102 @@
+{{- if and (eq (include "cylist.component" .) "app") .Values.voice.enabled }}
+# The voice worker: the app's image, answering this environment's calls
+# (docs/specs/voice-layer.md). It dials out to Voqalize's relay and listens on
+# nothing, so it has no port, no Service and no Ingress.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-voice
+  labels:
+    {{- include "cylist.labels" . | nindent 4 }}
+    app.kubernetes.io/component: voice-worker
+spec:
+  # One, and never two at once: which of two connected workers is handed a
+  # call is not something Voqalize says.
+  replicas: 1
+  strategy:
+    type: Recreate
+  # A worker whose key the relay refuses exits within a second or two. Without
+  # this it would count as up in between, and the deploy as a success.
+  minReadySeconds: 10
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "cylist.selectorLabels" . | nindent 6 }}
+      app.kubernetes.io/component: voice-worker
+  template:
+    metadata:
+      labels:
+        {{- include "cylist.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: voice-worker
+        {{- include "cylist.environmentLabel" . | nindent 8 }}
+      annotations:
+        checksum/env: {{ toJson .Values.app.env | sha256sum }}
+        cylist.in/database: {{ .Values.deployInfo.database | quote }}
+    spec:
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      enableServiceLinks: false
+      # What a meeting had already heard is written down before the worker
+      # goes, which may take 15 seconds, after a goodbye and before closing the
+      # relay. Killed sooner, it would lose what somebody said.
+      terminationGracePeriodSeconds: 45
+      containers:
+        - name: voice-worker
+          image: {{ include "cylist.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [python, -m, app.voice.worker]
+          securityContext:
+            {{- include "cylist.appSecurityContext" . | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ .Release.Name }}-env
+            {{- include "cylist.envFromSecrets" . | nindent 12 }}
+            - secretRef:
+                name: {{ include "cylist.voiceSecret" . }}
+          env:
+            # Voice never opens the vault, so the process a language model
+            # drives is not given its keys. These win over envFrom.
+            - name: CYLIST_VAULT_KEY
+              value: ""
+            - name: CYLIST_VAULT_KEYS
+              value: "{}"
+            # Answering an agent by voice tells the phones it was waiting on, as
+            # answering it on the board does, and this is the process that did it.
+            {{- if .Values.app.fcmSecret }}
+            - name: CYLIST_FCM_SERVICE_ACCOUNT_FILE
+              value: /run/secrets/fcm/fcm-service-account.json
+            {{- end }}
+          # The worker touches this file every ten seconds from the event loop
+          # its calls run on. Being cut off from the relay does not fail it:
+          # it re-dials by itself, and a restart would do no more.
+          readinessProbe:
+            exec:
+              command: &alive [sh, -c, 'find /tmp/cylist-voice-worker.alive -mmin -1 | grep -q .']
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: *alive
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.voice.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.app.fcmSecret }}
+            - name: fcm
+              mountPath: /run/secrets/fcm
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.app.fcmSecret }}
+        - name: fcm
+          secret:
+            secretName: {{ .Values.app.fcmSecret }}
+        {{- end }}
+{{- end }}

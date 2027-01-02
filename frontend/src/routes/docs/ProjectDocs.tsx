@@ -17,6 +17,8 @@
  * that answers it and reads that section back against the question; the pane
  * shows the section, how sure it is, and the doc it came from. The question
  * is in the address too (`?ask=`), so an answer can be passed on as a link.
+ * A question put to the docs aloud is answered aloud, and opens the doc it came
+ * from at the section it came from (`?doc=&section=`).
  *
  * The sections are fixed and the topics are the project's own, one level deep.
  * Nothing here can nest a topic in a topic, because nothing on the server can.
@@ -42,7 +44,7 @@ const READING: Mode = { kind: 'read' }
 
 export function ProjectDocs() {
   const { projectKey } = useParams({ from: '/p/$projectKey/docs' })
-  const { doc: openId, ask } = useSearch({ from: '/p/$projectKey/docs' })
+  const { doc: openId, ask, section } = useSearch({ from: '/p/$projectKey/docs' })
   const navigate = useNavigate({ from: '/p/$projectKey/docs' })
   const may = usePermissions(projectKey)
   const invalidate = useInvalidate()
@@ -173,7 +175,7 @@ export function ProjectDocs() {
         doc={doc}
         tree={docTree}
         writable={writable}
-        focusSection={answeredIn?.whole_doc ? null : (answeredIn?.section ?? null)}
+        focusSection={section ?? (answeredIn?.whole_doc ? null : (answeredIn?.section ?? null))}
         onBack={ask ? () => void navigate({ search: { ask } }) : undefined}
         onEdit={() => setMode({ kind: 'edit', doc })}
         onChanged={() => refresh(doc.id)}
