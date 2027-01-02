@@ -16,6 +16,7 @@ it is different nothing is written.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import Annotated, Any, Final, Literal
@@ -50,6 +51,7 @@ from app.services import (
     agent_progress,
     agent_prompts,
     columns,
+    lineups,
     mentions,
     permissions,
     projects,
@@ -59,8 +61,10 @@ from app.services import (
 from app.services.commands.agent_sessions import AgentPromptAnswer
 from app.services.commands.tasks import CommentCreate, TaskCreate, TaskMove, TaskStatusChange
 from app.services.commands.team_agents import AgentFlowResume, AgentFlowStart
+from app.services.lineups import Step, StepKind, StepState
 from app.services.tasks import acts
 from app.services.tasks.moves import open_work
+from app.services.voice import lineup_words
 
 
 class _Change(BaseModel):
@@ -221,7 +225,7 @@ class Made:
     column: str | None = None
     outcome: str | None = None
     agent: str | None = None
-    """The team agent it is now the turn of."""
+    """The team agent it is now the turn of, or agents. ``None`` if it is nobody's yet."""
 
 
 def made(proposal: VoiceProposal) -> Made | None:
@@ -304,6 +308,8 @@ class _Stands:
     project: Project | None = None
     prompt: AgentPrompt | None = None
     flow: AgentFlow | None = None
+    check: Step | None = None
+    """The one of the flow's steps that waits for a person."""
 
     @property
     def card(self) -> Task:
@@ -387,26 +393,28 @@ async def _hold(session: AsyncSession, principal: Principal, change: Change) -> 
             )
             if workflow is None or workflow.project_id != task.project_id:
                 raise NotFoundError("That workflow is not on this project any more.")
+            # With the workflows in it written out: changing one of those changes this.
+            steps = await agent_flows.whole(session, task.project_id, workflow.steps)
             names = await agent_flows.names_of(session, task.project_id)
-            steps = [
-                [names.get(UUID(step["agent_id"]), "A deleted agent"), step["approve"]]
-                for step in workflow.steps
-            ]
+            for step in lineups.leaves(steps):
+                if step["kind"] == StepKind.AGENT:
+                    step["name"] = names[UUID(step["agent_id"])]
             return _Stands({"title": task.title, "workflow": workflow.name, "steps": steps}, task)
         case ApproveStep():
             await permissions.enforce(session, task.project, principal, Permission.TASKS)
-            flow, run = await _waiting_flow(session, task)
+            flow, check, runs = await _waiting_flow(session, task)
             return _Stands(
                 {
                     "title": task.title,
                     "flow_id": str(flow.id),
-                    "step": flow.position,
-                    # The step may be run again meanwhile, and hand over something else.
-                    "run_id": str(run.id) if run else None,
-                    "handover": run.handover if run else None,
+                    "step": check["step"],
+                    # A step may be run again meanwhile, and hand over something else.
+                    "run_ids": [str(run.id) for run in runs],
+                    "handover": _handed_over(runs),
                 },
                 task,
                 flow=flow,
+                check=check,
             )
 
 
@@ -457,26 +465,48 @@ async def _open_question(session: AsyncSession, task: Task, prompt_id: UUID) -> 
     return prompt
 
 
-async def _waiting_flow(session: AsyncSession, task: Task) -> tuple[AgentFlow, AgentRun | None]:
-    """The workflow on a card that waits for a person, and the run it waits after."""
+async def _waiting_flow(
+    session: AsyncSession, task: Task
+) -> tuple[AgentFlow, Step, list[AgentRun]]:
+    """The workflow on a card that waits for a person, the check it waits at, and the
+    runs that check is there to look at."""
     flow = await session.scalar(
         select(AgentFlow)
-        .where(AgentFlow.task_id == task.id, AgentFlow.state == AgentFlowState.WAITING)
+        .where(AgentFlow.task_id == task.id, AgentFlow.state.in_(agent_progress.OPEN_FLOWS))
         .execution_options(populate_existing=True)
     )
-    if flow is None:
+    # One branch can wait while the agents of another are at work.
+    checks = lineup_words.waiting(flow.steps) if flow else []
+    if flow is None or not checks:
         raise NothingToDoError(f"Nothing on “{task.title}”, {task.reference}, waits for approval.")
-    run = await session.scalar(
-        select(AgentRun)
-        .where(
-            AgentRun.flow_id == flow.id,
-            AgentRun.step == flow.position,
-            AgentRun.state == AgentRunState.DONE,
+    if len(checks) > 1:
+        raise ConflictError(
+            f"More than one step on “{task.title}”, {task.reference}, waits for approval. "
+            "See to them on the card."
         )
-        .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
-        .limit(1)
-    )
-    return flow, run
+    runs = []
+    for step in lineup_words.looked_at(flow.steps, checks[0]):
+        run = await session.scalar(
+            select(AgentRun)
+            .where(
+                AgentRun.flow_id == flow.id,
+                AgentRun.step == step["step"],
+                AgentRun.state == AgentRunState.DONE,
+            )
+            .order_by(AgentRun.created_at.desc(), AgentRun.id.desc())
+            .limit(1)
+        )
+        if run is not None:
+            runs.append(run)
+    return flow, checks[0], runs
+
+
+def _handed_over(runs: Sequence[AgentRun]) -> str | None:
+    """What a check is to look at, each under its agent's name if there are several."""
+    said = [(run.agent_name, run.handover.strip()) for run in runs if run.handover]
+    if len(runs) == 1:
+        return said[0][1] if said else None
+    return "\n\n".join(f"{name}: {handover}" for name, handover in said) or None
 
 
 async def open_prompts(
@@ -551,7 +581,7 @@ async def _write(
             card = _card(stands.card)
             run = await team_agents.queue(session, principal, stands.card, change.agent_id)
             return _with_agent(
-                _written(change, stands, card, FieldSet("Agent", run.agent_name)), run.agent_name
+                _written(change, stands, card, FieldSet("Agent", run.agent_name)), [run.agent_name]
             )
         case RunWorkflow():
             return await _run_workflow(session, principal, change, stands)
@@ -653,31 +683,47 @@ async def _run_workflow(
         stands.card,
         _checked(AgentFlowStart, workflow_id=change.workflow_id),
     )
-    names = [step["agent_name"] for step in flow.steps]
-    # The last step has nothing after it to hold back.
-    stops = [step["agent_name"] for step in flow.steps[:-1] if step["approve"]]
-    fields = [FieldSet("Workflow", flow.name), FieldSet("Agents", ", ".join(names))]
-    if stops:
-        fields.append(FieldSet("Approval after", ", ".join(stops)))
-    return _with_agent(_written(change, stands, card, *fields), names[0])
+    fields = [
+        FieldSet("Workflow", flow.name),
+        FieldSet("Agents", lineup_words.order(flow.steps)),
+    ]
+    looks = [lineup_words.looked_at(flow.steps, check) for check in lineup_words.checks(flow.steps)]
+    if not all(looks):
+        fields.append(FieldSet("Approval first", "Before any agent starts"))
+    if stops := [lineup_words.listed(step["name"] for step in look) for look in looks if look]:
+        fields.append(FieldSet("Approval after", ", ".join(dict.fromkeys(stops))))
+    started = lineup_words.named(flow.steps, StepState.RUNNING)
+    return _with_agent(_written(change, stands, card, *fields), started)
 
 
 async def _approve(
     session: AsyncSession, principal: Principal, change: ApproveStep, stands: _Stands
 ) -> _Written:
-    assert stands.flow is not None
-    card, by = _card(stands.card), stands.flow.steps[stands.flow.position]["agent_name"]
+    assert stands.flow is not None and stands.check is not None
+    card, check, before = _card(stands.card), stands.check, stands.flow.steps
+    by = [step["name"] for step in lineup_words.looked_at(before, check)]
+    at_work = _running(before)
     flow = await agent_flows.resume(
         session,
         principal,
         stands.card,
         stands.flow,
-        _checked(AgentFlowResume, note=change.note),
+        _checked(AgentFlowResume, note=change.note, step=check["step"]),
     )
-    following = flow.steps[flow.position]["agent_name"]
-    if flow.state is not AgentFlowState.RUNNING:
-        raise ConflictError(f"{following} is next, and has been deleted. See to it on the card.")
-    fields = [FieldSet("Approve", by), FieldSet("Next", following)]
+    if deleted := lineup_words.named(flow.steps, StepState.FAILED):
+        raise ConflictError(
+            f"{lineup_words.listed(deleted)} is next, and has been deleted. See to it on the card."
+        )
+    following = [name for step, name in _running(flow.steps).items() if step not in at_work]
+    fields = [FieldSet("Approve", lineup_words.listed(by))] if by else []
+    if following:
+        fields.append(FieldSet("Next", lineup_words.listed(following)))
+    elif flow.state is AgentFlowState.DONE:
+        fields.append(FieldSet("After that", "The workflow is finished"))
+    elif flow.state is AgentFlowState.WAITING:
+        fields.append(FieldSet("After that", "It waits for another approval"))
+    else:
+        fields.append(FieldSet("After that", "It goes on when the agents at work are done"))
     if change.note:
         fields.append(FieldSet("Note", change.note))
     if handover := (stands.precondition["handover"] or "").strip():
@@ -686,7 +732,17 @@ async def _approve(
     return _with_agent(_written(change, stands, card, *fields), following)
 
 
-def _with_agent(written: _Written, agent: str) -> _Written:
+def _running(steps: Sequence[Step]) -> dict[int, str]:
+    """The agents at work, by the number of their step."""
+    return {
+        step["step"]: step["name"]
+        for step in lineups.leaves(steps)
+        if step["kind"] == StepKind.AGENT and step["state"] == StepState.RUNNING
+    }
+
+
+def _with_agent(written: _Written, agents: Sequence[str]) -> _Written:
+    agent = lineup_words.listed(agents) if agents else None
     return replace(written, made=replace(written.made, agent=agent))
 
 

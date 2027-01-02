@@ -26,6 +26,7 @@ async def issue(
     scopes: Iterable[Scope],
     person_id: UUID | None,
     ttl: timedelta | None = None,
+    run_id: UUID | None = None,
 ) -> tuple[ApiToken, str]:
     """Create a credential and return it with its one-time plaintext.
 
@@ -38,6 +39,7 @@ async def issue(
             purpose: every caller has to have an answer, and the one correct
             ``None`` (the bootstrap session, before any account exists) is
             worth writing out at the call site rather than falling into.
+        run_id: The agent run it is for, which is all it is then good for.
     """
     plaintext, digest = generate_token()
     token = ApiToken(
@@ -47,6 +49,7 @@ async def issue(
         scopes=sorted(scope.value for scope in scopes),
         person_id=person_id,
         expires_at=now() + ttl if ttl is not None else None,
+        run_id=run_id,
     )
     session.add(token)
     await session.flush()
@@ -65,7 +68,8 @@ async def list_api_tokens(session: AsyncSession, page: PageRequest) -> Window[Ap
     """Return a page of the non-revoked API tokens, newest first.
 
     Session cookies are excluded: they are an implementation detail of being
-    logged in, not something to manage on a settings page.
+    logged in, not something to manage on a settings page. So are the tokens
+    of agent runs, which cancelling the run ends.
 
     Everybody's, not just the caller's. Tokens are managed with the ``admin``
     scope, and an admin who can revoke a credential but cannot see it is an
@@ -74,7 +78,11 @@ async def list_api_tokens(session: AsyncSession, page: PageRequest) -> Window[Ap
     """
     return await keyset(
         session,
-        select(ApiToken).where(ApiToken.kind == TokenKind.API, ApiToken.revoked_at.is_(None)),
+        select(ApiToken).where(
+            ApiToken.kind == TokenKind.API,
+            ApiToken.revoked_at.is_(None),
+            ApiToken.run_id.is_(None),
+        ),
         keys=(ApiToken.created_at, ApiToken.id),
         page=page,
         descending=True,
@@ -139,6 +147,22 @@ async def revoke_personless(session: AsyncSession) -> int:
         .returning(ApiToken.id)
     )
     return len(revoked.all())
+
+
+WIND_DOWN = timedelta(minutes=5)
+"""How long a run's token outlives it: enough to close its session on the card,
+and to be told of a cancellation it had not heard of."""
+
+
+async def wind_down(session: AsyncSession, run_id: UUID) -> None:
+    """Let an agent run's token expire shortly, now that the run is over."""
+    until = now() + WIND_DOWN
+    await session.execute(
+        sql_update(ApiToken)
+        .where(ApiToken.run_id == run_id, ApiToken.expires_at > until)
+        .values(expires_at=until)
+        .execution_options(synchronize_session=False)
+    )
 
 
 async def revoke_by_digest(

@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, model_validator
 
 from app.models.team_agent import (
     HARNESS_MAX_LENGTH,
@@ -13,12 +13,15 @@ from app.models.team_agent import (
     NAME_MAX_LENGTH,
     AgentAbility,
     AgentRunState,
+    RunPlace,
 )
 from app.services.commands.base import Command
+from app.services.lineups import MAX_STEPS, StepKind
 
 INSTRUCTIONS_MAX_LENGTH = 40_000
 HANDOVER_MAX_LENGTH = 40_000
-MAX_STEPS = 10
+MAX_BRANCHES = 6
+STEP_NOTE_MAX_LENGTH = 2000
 
 Name = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=NAME_MAX_LENGTH)
@@ -28,6 +31,17 @@ Instructions = Annotated[
 ]
 Harness = Annotated[
     str, StringConstraints(pattern=r"^[a-z0-9][a-z0-9-]*$", max_length=HARNESS_MAX_LENGTH)
+]
+
+
+Place = Annotated[
+    RunPlace,
+    Field(
+        description=(
+            "`machine`, for a `cylist runner`; or `server`, which uses the key of whoever "
+            "asked and has to be on for the project."
+        )
+    ),
 ]
 
 
@@ -66,16 +80,76 @@ class TeamAgentUpdate(Command):
 
 
 class WorkflowStep(Command):
-    """One agent's turn."""
+    """One step: an agent, a person looking, another workflow, or branches at once."""
 
-    agent_id: UUID
-    approve: bool = Field(
-        default=False,
-        description="Wait for a person to look at what it handed over before the next step.",
+    kind: StepKind = StepKind.AGENT
+    agent_id: UUID | None = Field(default=None, description="For an `agent` step.")
+    note: str | None = Field(
+        default=None,
+        max_length=STEP_NOTE_MAX_LENGTH,
+        description="For an `agent` step: what it should know besides, for this step.",
     )
+    workflow_id: UUID | None = Field(
+        default=None, description="For a `workflow` step: another one on this project."
+    )
+    branches: list[Steps] | None = Field(
+        default=None,
+        description=(
+            "For a `parallel` step: lists of steps that go on side by side. The step after "
+            "waits for all of them. Agents that may change files still take turns."
+        ),
+        max_length=MAX_BRANCHES,
+    )
+    approve: bool = Field(
+        default=False, description="On an `agent` step, short for a `human` step after it."
+    )
+
+    @model_validator(mode="after")
+    def _holds_what_its_kind_needs(self) -> Self:
+        needs = {
+            StepKind.AGENT: self.agent_id is not None,
+            StepKind.HUMAN: True,
+            StepKind.WORKFLOW: self.workflow_id is not None,
+            StepKind.PARALLEL: self.branches is not None and len(self.branches) > 1,
+        }
+        if not needs[self.kind]:
+            raise ValueError(
+                {
+                    StepKind.AGENT: "An agent step needs an agent_id.",
+                    StepKind.WORKFLOW: "A workflow step needs a workflow_id.",
+                    StepKind.PARALLEL: "A parallel step needs two branches or more.",
+                }[self.kind]
+            )
+        return self
+
+    def stored(self) -> dict[str, Any]:
+        """Only what its kind uses."""
+        match self.kind:
+            case StepKind.AGENT:
+                note = (self.note or "").strip() or None
+                return {"kind": self.kind.value, "agent_id": str(self.agent_id), "note": note}
+            case StepKind.WORKFLOW:
+                return {"kind": self.kind.value, "workflow_id": str(self.workflow_id)}
+            case StepKind.PARALLEL:
+                branches = [stored_steps(branch) for branch in self.branches or []]
+                return {"kind": self.kind.value, "branches": branches}
+            case StepKind.HUMAN:
+                return {"kind": self.kind.value}
 
 
 Steps = Annotated[list[WorkflowStep], Field(min_length=1, max_length=MAX_STEPS)]
+WorkflowStep.model_rebuild()
+
+
+def stored_steps(steps: list[WorkflowStep]) -> list[dict[str, Any]]:
+    """As a row holds them, with each ``approve`` as the human step it is short for."""
+    out = []
+    for index, step in enumerate(steps):
+        out.append(step.stored())
+        # After the last one there was never anything to hold up.
+        if step.approve and step.kind is StepKind.AGENT and index < len(steps) - 1:
+            out.append({"kind": StepKind.HUMAN.value})
+    return out
 
 
 class AgentWorkflowCreate(Command):
@@ -107,6 +181,7 @@ class AgentTriggerCreate(Command):
     template_id: UUID | None = Field(default=None, description="Only cards of this template.")
     agent_id: UUID | None = None
     workflow_id: UUID | None = None
+    place: Place = RunPlace.MACHINE
 
 
 class AgentTriggerUpdate(Command):
@@ -120,6 +195,7 @@ class AgentTriggerUpdate(Command):
     template_id: UUID | None = None
     agent_id: UUID | None = None
     workflow_id: UUID | None = None
+    place: Place | None = None
 
 
 class AgentFlowStart(Command):
@@ -127,12 +203,20 @@ class AgentFlowStart(Command):
 
     workflow_id: UUID | None = None
     steps: Steps | None = None
+    place: Place = RunPlace.MACHINE
 
 
 class AgentFlowResume(Command):
+    step: int | None = Field(
+        default=None,
+        description="Which human check this answers. May be left out where only one is waiting.",
+    )
     again: bool = Field(
         default=False,
-        description="Run the step it stopped at once more, rather than go on to the next.",
+        description=(
+            "Run the agent before the check once more rather than go on; or, for a workflow "
+            "that failed, whatever failed or was stopped."
+        ),
     )
     note: str | None = Field(
         default=None, max_length=5000, description="Something to tell the agent that runs next."
@@ -141,12 +225,20 @@ class AgentFlowResume(Command):
 
 class AgentRunCreate(Command):
     agent_id: UUID = Field(description="One of the project's team agents.")
+    place: Place = RunPlace.MACHINE
 
 
 class AgentRunClaim(Command):
     """What a runner can play, and whose runs it will take."""
 
     harnesses: list[Harness] = Field(min_length=1, max_length=20)
+    task_id: UUID | None = Field(
+        default=None,
+        description=(
+            "Only runs on this card. For a runner already playing one there, to take those "
+            "that go on beside it."
+        ),
+    )
     anyone: bool = Field(
         default=False,
         description=(

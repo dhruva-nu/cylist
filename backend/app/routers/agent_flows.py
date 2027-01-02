@@ -39,6 +39,7 @@ from app.schemas.team_agents import (
     WorkflowStepRead,
 )
 from app.services import activity, agent_flows, projects, tasks
+from app.services.lineups import Step
 from app.services.paging import PageRequest
 
 router = APIRouter(tags=["team agents"])
@@ -84,6 +85,24 @@ WRITE_THIS_WORKFLOW = guards.for_entity(Permission.AGENTS, resolved_workflow)
 WRITE_THIS_TRIGGER = guards.for_entity(Permission.AGENTS, resolved_trigger)
 
 
+def _steps_read(steps: list[Step], names: dict[UUID, str]) -> list[WorkflowStepRead]:
+    read = []
+    for step in steps:
+        named = step.get("agent_id") or step.get("workflow_id")
+        branches = step.get("branches")
+        read.append(
+            WorkflowStepRead(
+                kind=step["kind"],
+                agent_id=step.get("agent_id"),
+                workflow_id=step.get("workflow_id"),
+                name=names.get(UUID(named)) if named else None,
+                note=step.get("note"),
+                branches=[_steps_read(branch, names) for branch in branches] if branches else None,
+            )
+        )
+    return read
+
+
 async def _workflow_read(session: AsyncSession, *found: AgentWorkflow) -> list[AgentWorkflowRead]:
     if not found:
         return []
@@ -93,14 +112,7 @@ async def _workflow_read(session: AsyncSession, *found: AgentWorkflow) -> list[A
             id=workflow.id,
             project_id=workflow.project_id,
             name=workflow.name,
-            steps=[
-                WorkflowStepRead(
-                    agent_id=step["agent_id"],
-                    agent_name=names.get(UUID(step["agent_id"]), "Deleted agent"),
-                    approve=step["approve"],
-                )
-                for step in workflow.steps
-            ],
+            steps=_steps_read(workflow.steps, names),
             created_at=workflow.created_at,
             updated_at=workflow.updated_at,
         )
@@ -122,6 +134,7 @@ async def _trigger_read(session: AsyncSession, trigger: AgentTrigger) -> AgentTr
         workflow_id=trigger.workflow_id,
         run_as=trigger.run_as,
         run_as_name=person.name if person is not None else None,
+        place=trigger.place,
         created_at=trigger.created_at,
         updated_at=trigger.updated_at,
     )
@@ -173,7 +186,8 @@ async def create_workflow(
     principal: Principal = Depends(WRITE_AGENTS),
     session: AsyncSession = SessionDependency,
 ) -> AgentWorkflowRead:
-    """Name an order of agents. Each is given what those before it handed over."""
+    """Name an order of agents, with branches and checks by people if need be. Each
+    agent is given what those before it handed over."""
     workflow = await agent_flows.create_workflow(session, project, body)
     await _record(session, principal, Verb.TEAM_AGENT_WORKFLOW_SAVED, workflow)
     return (await _workflow_read(session, workflow))[0]
@@ -201,7 +215,9 @@ async def update_workflow(
     "/agent-workflows/{workflow_id}",
     response_model=Acknowledged,
     summary="Delete an agent workflow",
-    responses={409: {"description": "A trigger still starts it."}},
+    responses={
+        409: {"description": "A trigger still starts it, or another workflow has it as a step."}
+    },
 )
 async def delete_workflow(
     workflow: AgentWorkflow = Depends(resolved_workflow),
@@ -248,7 +264,7 @@ async def create_trigger(
     session: AsyncSession = SessionDependency,
 ) -> AgentTriggerRead:
     """Start an agent or a workflow whenever a card arrives in a column. What it
-    starts is queued for the caller's own runner."""
+    starts is queued for the caller's own runner, or the server with their key."""
     trigger = await agent_flows.create_trigger(session, principal, project, body)
     await _record(session, principal, Verb.TEAM_AGENT_TRIGGER_SAVED, trigger)
     return await _trigger_read(session, trigger)
@@ -267,7 +283,7 @@ async def update_trigger(
     session: AsyncSession = SessionDependency,
 ) -> AgentTriggerRead:
     """Change any of its fields, or turn it off. What it starts from now on is
-    queued for the caller's runner."""
+    queued for the caller's runner, or the server with their key."""
     await agent_flows.change_trigger(session, principal, trigger, body)
     await _record(session, principal, Verb.TEAM_AGENT_TRIGGER_SAVED, trigger)
     return await _trigger_read(session, trigger)
@@ -320,7 +336,7 @@ async def start_flow(
     principal: Principal = Depends(WRITE_THIS_CARD),
     session: AsyncSession = SessionDependency,
 ) -> AgentFlowRead:
-    """A saved workflow, or steps for this card alone. The first agent is queued now."""
+    """A saved workflow, or steps for this card alone. What comes first is queued now."""
     return AgentFlowRead.model_validate(await agent_flows.start(session, principal, task, body))
 
 
@@ -336,8 +352,8 @@ async def resume_flow(
     principal: Principal = Depends(require(Scope.WRITE)),
     session: AsyncSession = SessionDependency,
 ) -> AgentFlowRead:
-    """Approve what a step handed over, or run that step again with a note. One
-    that failed can only be run again, which also unblocks the card."""
+    """Answer a human check: send the work on, or back to the agent before it with a
+    note. One that failed can only be run again, which also unblocks the card."""
     flow, task = await _own_flow(session, principal, flow_id)
     return AgentFlowRead.model_validate(
         await agent_flows.resume(session, principal, task, flow, body)
@@ -354,6 +370,6 @@ async def cancel_flow(
     principal: Principal = Depends(require(Scope.WRITE)),
     session: AsyncSession = SessionDependency,
 ) -> AgentFlowRead:
-    """Stop it where it is, with the agent running for it."""
+    """Stop it where it is, with the agents running for it."""
     flow, task = await _own_flow(session, principal, flow_id)
     return AgentFlowRead.model_validate(await agent_flows.cancel(session, principal, task, flow))

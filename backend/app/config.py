@@ -16,7 +16,7 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from fastapi import Request
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -224,6 +224,24 @@ class Settings(BaseSettings):
     """How often the application sweeps. Deleted content stays on disk at most
     about this plus :attr:`blob_sweep_idle_seconds`; ``python -m app.cli blobs
     gc`` is the way to reclaim it sooner."""
+
+    # --- Agents on the server -----------------------------------------------
+    dispatcher_token: SecretStr = SecretStr("")
+    """What the dispatcher signs in with: the program that starts a container
+    for each run people ask for on the server. See
+    app/services/server_runs.py.
+
+    Empty — the default — means there is none, and running agents on the
+    server cannot be switched on. Whoever holds it can claim runs, and with
+    them people's API keys, so it is a secret of the vault key's class and goes
+    to that one program alone.
+    """
+
+    server_run_slots: int = Field(default=2, gt=0)
+    """How many agents run on the server at once, across every project."""
+
+    server_run_limit_minutes: int = Field(default=120, gt=0)
+    """How long one of them may take before it is stopped."""
 
     # --- Jev ----------------------------------------------------------------
     # TypeSafe's System One model, which jev-docs asks which section of a
@@ -495,6 +513,15 @@ class Settings(BaseSettings):
                 ) from exc
         return [cidr.strip() for cidr in value]
 
+    @field_validator("dispatcher_token")
+    @classmethod
+    def _require_long_token(cls, value: SecretStr) -> SecretStr:
+        """Short enough to guess is worse than none: it opens people's keys."""
+        token = value.get_secret_value().strip()
+        if token and len(token) < 32:
+            raise ValueError("dispatcher_token must be at least 32 characters")
+        return SecretStr(token)
+
     @field_validator("vault_keys")
     @classmethod
     def _require_positive_versions(cls, value: dict[int, str]) -> dict[int, str]:
@@ -562,6 +589,15 @@ class Settings(BaseSettings):
     @property
     def agent_reap_every(self) -> timedelta:
         return timedelta(seconds=self.agent_reap_every_seconds)
+
+    @property
+    def server_runs_available(self) -> bool:
+        """Whether anything is there to start a run on the server."""
+        return bool(self.dispatcher_token.get_secret_value())
+
+    @property
+    def server_run_limit(self) -> timedelta:
+        return timedelta(minutes=self.server_run_limit_minutes)
 
     @property
     def invite_ttl(self) -> timedelta:
@@ -632,6 +668,12 @@ class Settings(BaseSettings):
         else:
             return SESSION_COOKIE
         return f"{SESSION_COOKIE}_{suffix}"
+
+    @property
+    def flag_cookie_name(self) -> str:
+        """The ``/featureflag`` page's own cookie, one per deployment like the
+        session's (CYLIST-219)."""
+        return f"{self.session_cookie_name}_flags"
 
     @property
     def session_cookie_path(self) -> str:

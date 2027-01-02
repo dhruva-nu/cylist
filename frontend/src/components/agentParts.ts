@@ -4,6 +4,7 @@ export const AGENT_PARTS = {
   sessions: 'Sessions',
   agents: 'Team agents',
   lineups: 'Lineups',
+  server: 'Server',
   skills: 'Skills',
   connect: 'Connect',
 } as const

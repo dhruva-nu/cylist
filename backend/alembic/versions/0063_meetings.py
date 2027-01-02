@@ -18,8 +18,8 @@ person being listened to in two meetings at once.
 Downgrading drops all of it. Cards keep what meetings did to them, and the
 activity trail still says which meeting it was.
 
-Revision ID: 0058
-Revises: 0057
+Revision ID: 0063
+Revises: 0062
 Created: 2026-12-26
 """
 
@@ -32,8 +32,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0058"
-down_revision: str | None = "0057"
+revision: str = "0063"
+down_revision: str | None = "0062"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

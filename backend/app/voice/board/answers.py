@@ -22,6 +22,7 @@ from uuid import UUID
 
 from app.models.task import TaskStatus
 from app.services.docs import Found
+from app.services.voice.lineup_words import listed
 from app.voice.board.facts import (
     GENERAL,
     AgentWork,
@@ -366,23 +367,30 @@ _RUNS: Final = {
 
 def _where(flow: FlowFact) -> str:
     """Where a workflow is, and whose turn it is."""
-    now, after = flow.agents[flow.position], flow.agents[flow.position + 1 :]
-    then = f" After it: {', then '.join(after)}." if after else ""
+    order = f" The agents are {flow.order}."
     match flow.state:
-        case "waiting":
-            where = f"is waiting for a person to approve what {now} handed over. {after[0]} is next"
-            then = ""
-        case "running":
-            where = f"is on step {flow.position + 1} of {len(flow.agents)}, {now}"
+        case "waiting" | "running":
+            parts = [f"has {listed(flow.working)} at work now"] if flow.working else []
+            parts += [_waits(*check) for check in flow.checks]
+            where = ". It ".join(parts) or "is between steps"
         case "done":
-            where = f"is finished. The agents were {', then '.join(flow.agents)}"
+            where, order = f"is finished. The agents were {flow.order}", ""
         case "failed":
-            where = f"stopped at {now}, which failed. It can be run again on the card"
+            where = f"stopped at {listed(flow.failed)}, which failed. " if flow.failed else ""
+            where = f"{where or 'failed. '}It can be run again on the card"
         case "cancelled":
-            where = f"was cancelled at {now}"
+            where = "was cancelled"
         case _:
             where = "starts when the agent on the card now is done"
-    return f"The workflow {quoted(flow.name)} {where}.{then}"
+    return f"The workflow {quoted(flow.name)} {where}.{order}"
+
+
+def _waits(by: tuple[str, ...], following: tuple[str, ...]) -> str:
+    what = f"what {listed(by)} handed over" if by else "the start"
+    then = ""
+    if following:
+        then = f". {listed(following)} {'are' if len(following) > 1 else 'is'} next"
+    return f"is waiting for a person to approve {what}{then}"
 
 
 def agent_work(work: AgentWork) -> Answer:

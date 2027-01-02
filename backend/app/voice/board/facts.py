@@ -39,7 +39,9 @@ from app.services import (
     team_agents,
     today,
 )
+from app.services.lineups import StepState
 from app.services.paging import DEFAULT_LIMIT, MAX_LIMIT, PageRequest
+from app.services.voice import lineup_words
 
 COMMENTS: Final = 5
 """How much of a card's timeline is read: its end is where it has got to."""
@@ -218,8 +220,13 @@ class FlowFact:
 
     name: str
     state: str
-    agents: tuple[str, ...]
-    position: int
+    order: str
+    """Every agent in it, in words."""
+
+    working: tuple[str, ...]
+    failed: tuple[str, ...]
+    checks: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...]
+    """What waits for a person: whose work each is to look at, and who is next."""
 
 
 @dataclass(frozen=True)
@@ -469,8 +476,16 @@ async def agent_work(asker: Asker, reference: str) -> AgentWork:
             flow=FlowFact(
                 name=flow.name,
                 state=flow.state.value,
-                agents=tuple(step["agent_name"] for step in flow.steps),
-                position=flow.position,
+                order=lineup_words.order(flow.steps),
+                working=tuple(lineup_words.named(flow.steps, StepState.RUNNING)),
+                failed=tuple(lineup_words.named(flow.steps, StepState.FAILED)),
+                checks=tuple(
+                    (
+                        tuple(s["name"] for s in lineup_words.looked_at(flow.steps, check)),
+                        tuple(lineup_words.approved_next(flow.steps, check)),
+                    )
+                    for check in lineup_words.waiting(flow.steps)
+                ),
             )
             if flow
             else None,

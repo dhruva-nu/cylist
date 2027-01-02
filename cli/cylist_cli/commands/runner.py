@@ -16,7 +16,7 @@ def register(subparsers: Any) -> None:
         "runner",
         help="Run the team agents people put on a project's cards.",
         description=(
-            "Waits for team agents to be put on PROJECT's cards and plays them here, one "
+            "Waits for team agents to be put on PROJECT's cards and plays them here, one card "
             "at a time, each card in a git worktree of its own. The card shows the work and "
             "answers what the agent asks. Takes only the runs you asked for, unless --anyone."
         ),

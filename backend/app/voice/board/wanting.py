@@ -20,6 +20,7 @@ from app.models.board import BoardColumn
 from app.models.person import Person
 from app.models.project import ProjectMember
 from app.models.task import TaskType
+from app.models.team_agent import TeamAgent
 from app.services import agent_flows, columns, mentions, projects, tasks
 from app.services.agent_prompts.reading import options_of
 from app.services.paging import MAX_LIMIT, PageRequest
@@ -186,7 +187,10 @@ async def running(desk: Desk, card: str, agent: str) -> RunAgent:
     about = (await desk.patient.card_meant(card)).card
     async with desk.person.acting() as (session, principal):
         task = await tasks.resolve_reachable(session, principal, about.reference)
-        found = await agent_flows.names_of(session, task.project_id)
+        rows = await session.execute(
+            select(TeamAgent.id, TeamAgent.name).where(TeamAgent.project_id == task.project_id)
+        )
+        found = dict(rows.tuples().all())
     return RunAgent(card=about.reference, agent_id=_named(agent, found, "agent"))
 
 

@@ -10,9 +10,12 @@
  * screen for a password they have not chosen yet would be a dead end — and
  * putting it in the router would mean mounting the router for a visitor the
  * gate exists to keep out.
+ *
+ * `/featureflag` is read here too, ahead of the gate: its door is not the app's.
  */
 
 import { RouterProvider } from '@tanstack/react-router'
+import { lazy, Suspense } from 'react'
 import { stripBase } from './api/basePath'
 import { ApiError } from './api/client'
 import { useIdentity } from './api/queries'
@@ -29,7 +32,24 @@ export function inviteTokenIn(pathname: string): string | null {
   return matched ? decodeURIComponent(matched[1]!) : null
 }
 
+const FeatureFlagPage = lazy(async () => ({
+  default: (await import('./routes/flags/FeatureFlagPage')).FeatureFlagPage,
+}))
+
 export function App() {
+  // `/featureflag` has a password and a session of its own, so it is drawn
+  // without asking who is signed in to Cylist (CYLIST-219).
+  if (/^\/featureflag\/?$/.test(stripBase(window.location.pathname))) {
+    return (
+      <Suspense fallback={<EmptyState>Loading…</EmptyState>}>
+        <FeatureFlagPage />
+      </Suspense>
+    )
+  }
+  return <Gate />
+}
+
+function Gate() {
   const invitation = inviteTokenIn(stripBase(window.location.pathname))
 
   const identity = useIdentity()

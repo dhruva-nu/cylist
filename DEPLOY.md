@@ -198,6 +198,9 @@ phone's token in the web app silences it.
 Generate the two Cylist secrets with `make hash-password` and `make vault-key`.
 `JEV_API_KEY` is TypeSafe's, for jev (see backend/.env.example); without it the
 server still runs, but `ask_docs` answers nothing and agents read the code.
+`CYLIST_DISPATCHER_TOKEN` (`openssl rand -hex 32`) is what lets team agents run
+on the server; without it that cannot be switched on. It opens people's API
+keys, so give each environment its own and nobody else a copy.
 
 ### The runner
 
@@ -551,6 +554,10 @@ production at that moment — the two move together, or staging ends up with
 file rows pointing at blobs it does not have. Production is only read:
 `pg_dump`, and `tar` over its app pod's blobs mount. Staging comes back at
 production's migration; *Deploy staging* migrates it forward.
+
+What runs agents on the server is taken out on the way: people's Claude and
+Codex keys, each project's repository and token, and runs waiting or running
+there. Whoever tries it on staging adds a key and a repository there.
 
 That has a consequence worth being explicit about:
 

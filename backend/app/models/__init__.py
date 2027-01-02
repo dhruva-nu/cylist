@@ -24,6 +24,12 @@ from app.models.base import Base
 from app.models.board import BoardColumn
 from app.models.device import DevicePlatform, PushDevice
 from app.models.doc import Doc, DocSection, DocTopic
+from app.models.feature_flag import (
+    FeatureFlag,
+    FeatureFlagPassword,
+    FeatureFlagSession,
+    FeatureFlagTarget,
+)
 from app.models.file import Blob, FileItem, Folder, ItemKind, ItemSource
 from app.models.goal import Goal, GoalStatus
 from app.models.hook import DeliveryState, Hook, HookDelivery
@@ -50,6 +56,7 @@ from app.models.permission import (
 from app.models.person import Person, PersonKind
 from app.models.project import Project, ProjectMember
 from app.models.role import ProjectRole
+from app.models.server_run import AgentCredential, ProjectServer
 from app.models.task import (
     ChecklistState,
     CommentKind,
@@ -62,7 +69,7 @@ from app.models.task import (
     TaskType,
     TaskWaitingOn,
 )
-from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, TeamAgent
+from app.models.team_agent import AgentAbility, AgentRun, AgentRunState, RunPlace, TeamAgent
 from app.models.template import TaskTemplate, TemplateStage
 from app.models.today import DayPick, Todo, TodoState
 from app.models.vault import VaultNode, VaultNodeKind, VaultSecret, VaultTree
@@ -81,6 +88,7 @@ __all__ = [
     "Activity",
     "ActivityArchive",
     "AgentAbility",
+    "AgentCredential",
     "AgentFeedEntry",
     "AgentFeedKind",
     "AgentFlow",
@@ -110,6 +118,10 @@ __all__ = [
     "Doc",
     "DocSection",
     "DocTopic",
+    "FeatureFlag",
+    "FeatureFlagPassword",
+    "FeatureFlagSession",
+    "FeatureFlagTarget",
     "FileItem",
     "Folder",
     "Goal",
@@ -132,11 +144,13 @@ __all__ = [
     "ProjectMember",
     "ProjectPermission",
     "ProjectRole",
+    "ProjectServer",
     "PushDevice",
     "QuestionKind",
     "QuestionStatus",
     "RoleClearance",
     "RoleColumnRule",
+    "RunPlace",
     "SessionKey",
     "Skill",
     "Task",

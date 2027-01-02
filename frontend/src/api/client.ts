@@ -16,6 +16,7 @@ import { agentsApi } from './agents'
 import { authApi } from './auth'
 import { boardApi } from './board'
 import { docsApi } from './docs'
+import { featureFlagsApi } from './featureFlags'
 import { filesApi } from './files'
 import { goalsApi } from './goals'
 import { imagesApi } from './images'
@@ -25,6 +26,7 @@ import { projectsApi } from './projects'
 import { reportsApi } from './reports'
 import { rolesApi } from './roles'
 import { skillsApi } from './skills'
+import { serverApi } from './server'
 import { teamAgentsApi } from './teamAgents'
 import { tasksApi } from './tasks'
 import { todayApi } from './today'
@@ -37,6 +39,7 @@ export * from './agents'
 export * from './auth'
 export * from './board'
 export * from './docs'
+export * from './featureFlags'
 export * from './files'
 export * from './goals'
 export * from './images'
@@ -45,6 +48,7 @@ export * from './people'
 export * from './projects'
 export * from './reports'
 export * from './roles'
+export * from './server'
 export * from './skills'
 export * from './teamAgents'
 export * from './tasks'
@@ -63,8 +67,10 @@ export const api = {
   ...imagesApi,
   ...meetingsApi,
   ...docsApi,
+  ...featureFlagsApi,
   ...skillsApi,
   ...teamAgentsApi,
+  ...serverApi,
   ...boardApi,
   ...voiceApi,
   ...webhooksApi,

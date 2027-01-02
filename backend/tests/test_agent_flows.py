@@ -77,6 +77,21 @@ async def _play(client: AsyncClient, state: str = "done", **body: Any) -> dict[s
     return claimed
 
 
+def _states(flow: dict[str, Any]) -> list[str]:
+    """Where each agent and check is, in the order they are drawn."""
+
+    def walk(steps: list[dict[str, Any]]) -> list[str]:
+        out = []
+        for step in steps:
+            if step["kind"] == "parallel":
+                out += [state for branch in step["branches"] for state in walk(branch)]
+            else:
+                out.append(step["state"])
+        return out
+
+    return walk(flow["steps"])
+
+
 async def _resume(client: AsyncClient, flow: dict[str, Any], **body: Any) -> Any:
     return await client.post(f"/agent-flows/{flow['id']}/resume", json=body)
 
@@ -91,15 +106,16 @@ class TestWorkflows:
         )
         assert made.status_code == 201, made.text
         steps = made.json()["steps"]
-        assert [(step["agent_name"], step["approve"]) for step in steps] == [
-            ("PM", True),
-            ("Coding", False),
+        assert [(step["kind"], step["name"]) for step in steps] == [
+            ("agent", "PM"),
+            ("human", None),
+            ("agent", "Coding"),
         ]
         url = f"/agent-workflows/{made.json()['id']}"
         changed = await signed_in.patch(url, json={"steps": _steps(agents, "UX")})
         assert changed.json()["name"] == "Feature"
         listed = (await signed_in.get("/projects/ATL/agent-workflows")).json()["items"]
-        assert [step["agent_name"] for step in listed[0]["steps"]] == ["UX"]
+        assert [step["name"] for step in listed[0]["steps"]] == ["UX"]
         assert (await signed_in.delete(url)).status_code == 200
         assert (await signed_in.get("/projects/ATL/agent-workflows")).json()["items"] == []
 
@@ -135,7 +151,7 @@ class TestACardsWayThrough:
         await _start(signed_in, card, steps=_steps(agents, "PM", "UX", "Coding"))
 
         assert (await _play(signed_in))["run"]["agent_name"] == "PM"
-        assert (await _flow(signed_in, card))["position"] == 1
+        assert _states(await _flow(signed_in, card)) == ["done", "running", "ahead"]
         assert (await _play(signed_in))["run"]["agent_name"] == "UX"
         last = await _play(signed_in)
         assert last["run"]["agent_name"] == "Coding"
@@ -150,7 +166,7 @@ class TestACardsWayThrough:
         await _start(signed_in, card, steps=_steps(agents, "PM", "Coding", approve="PM"))
         await _play(signed_in)
         flow = await _flow(signed_in, card)
-        assert (flow["state"], flow["position"]) == ("waiting", 0)
+        assert (flow["state"], _states(flow)) == ("waiting", ["done", "waiting", "ahead"])
         assert await _claim(signed_in) is None
         busy = await signed_in.post(f"/tasks/{card}/agent-runs", json={"agent_id": agents["UX"]})
         assert busy.status_code == 409
@@ -189,7 +205,7 @@ class TestACardsWayThrough:
         assert (await _resume(signed_in, flow, again=True)).status_code == 200
         assert (await signed_in.get(f"/tasks/{card}")).json()["status"] == "active"
         assert (await _play(signed_in))["run"]["agent_name"] == "PM"
-        assert (await _flow(signed_in, card))["position"] == 1
+        assert _states(await _flow(signed_in, card)) == ["done", "running"]
 
     async def test_a_runner_going_quiet_fails_the_workflow_too(
         self, signed_in: AsyncClient, agents: dict[str, str], session: AsyncSession
@@ -233,6 +249,223 @@ class TestACardsWayThrough:
     ) -> None:
         card = await _card(signed_in)
         assert (await signed_in.post(f"/tasks/{card}/agent-flows", json={})).status_code == 422
+
+
+def _agent(agents: dict[str, str], name: str, **more: Any) -> dict[str, Any]:
+    return {"kind": "agent", "agent_id": agents[name], **more}
+
+
+def _parallel(*branches: list[dict[str, Any]]) -> dict[str, Any]:
+    return {"kind": "parallel", "branches": list(branches)}
+
+
+HUMAN = {"kind": "human"}
+
+
+class TestTrees:
+    @pytest.fixture
+    async def writer(self, signed_in: AsyncClient, agents: dict[str, str]) -> dict[str, str]:
+        """Coding may edit files, and Tester run commands. PM and UX only read."""
+        await signed_in.patch(f"/agents/{agents['Coding']}", json={"abilities": ["edit_files"]})
+        made = await signed_in.post(
+            "/projects/ATL/agents",
+            json={"name": "Tester", "instructions": "Test.", "abilities": ["run_commands"]},
+        )
+        return {**agents, "Tester": made.json()["id"]}
+
+    async def _finish(
+        self, client: AsyncClient, claimed: dict[str, Any], state: str = "done"
+    ) -> None:
+        ended = await client.post(
+            f"/agent-runs/{claimed['run']['id']}/finish", json={"state": state, "handover": "Ok."}
+        )
+        assert ended.status_code == 200, ended.text
+
+    async def _claims(self, client: AsyncClient) -> dict[str, dict[str, Any]]:
+        """Everything there is to claim, by agent."""
+        found = {}
+        while claimed := await _claim(client):
+            found[claimed["run"]["agent_name"]] = claimed
+        return found
+
+    async def test_branches_go_on_at_once_and_the_step_after_waits_for_all(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel([_agent(writer, "UX")], [_agent(writer, "Coding")])
+        await _start(signed_in, card, steps=[both, _agent(writer, "PM")])
+        on = await self._claims(signed_in)
+        assert sorted(on) == ["Coding", "UX"]
+        await self._finish(signed_in, on["UX"])
+        assert await self._claims(signed_in) == {}
+        await self._finish(signed_in, on["Coding"])
+        assert list(await self._claims(signed_in)) == ["PM"]
+
+    async def test_agents_that_change_files_take_turns(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel([_agent(writer, "Coding")], [_agent(writer, "Tester", note="On Firefox.")])
+        await _start(signed_in, card, steps=[both])
+        on = await self._claims(signed_in)
+        assert list(on) == ["Coding"]
+        assert _states(await _flow(signed_in, card)) == ["running", "ahead"]
+        await self._finish(signed_in, on["Coding"])
+        on = await self._claims(signed_in)
+        assert on["Tester"]["run"]["note"] == "On Firefox."
+        await self._finish(signed_in, on["Tester"])
+        assert (await _flow(signed_in, card))["state"] == "done"
+
+    async def test_one_beside_a_writer_is_not_given_the_ability_later(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel([_agent(writer, "UX")], [_agent(writer, "Coding")])
+        await _start(signed_in, card, steps=[both])
+        await signed_in.patch(
+            f"/agents/{writer['UX']}", json={"abilities": ["edit_files", "move_cards"]}
+        )
+        on = await self._claims(signed_in)
+        assert on["UX"]["agent"]["abilities"] == ["move_cards"]
+        assert on["Coding"]["agent"]["abilities"] == ["edit_files"]
+
+    async def test_one_branch_failing_stops_the_others_and_both_start_over(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel(
+            [_agent(writer, "UX")], [_agent(writer, "Coding"), _agent(writer, "Tester")]
+        )
+        await _start(signed_in, card, steps=[_agent(writer, "PM"), both])
+        await _play(signed_in)
+        on = await self._claims(signed_in)
+        await self._finish(signed_in, on["UX"], "failed")
+        beat = await signed_in.post(f"/agent-runs/{on['Coding']['run']['id']}/beat")
+        assert beat.json()["state"] == "cancelled"
+        flow = await _flow(signed_in, card)
+        assert flow["state"] == "failed"
+        assert _states(flow) == ["done", "failed", "stopped", "ahead"]
+        assert (await signed_in.get(f"/tasks/{card}")).json()["status"] == "blocked"
+        assert await self._claims(signed_in) == {}
+        # Its runner reporting late changes nothing.
+        await self._finish(signed_in, on["Coding"])
+        assert (await _flow(signed_in, card))["state"] == "failed"
+
+        assert (await _resume(signed_in, flow, again=True, note="Try.")).status_code == 200
+        on = await self._claims(signed_in)
+        assert on["UX"]["run"]["note"] == "Try."
+        assert on["Coding"]["run"]["note"] is None
+
+    async def test_cancelling_one_run_stops_every_branch(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel([_agent(writer, "UX")], [_agent(writer, "Coding")])
+        await _start(signed_in, card, steps=[both])
+        on = await self._claims(signed_in)
+        await signed_in.post(f"/agent-runs/{on['UX']['run']['id']}/cancel")
+        assert (await _flow(signed_in, card))["state"] == "cancelled"
+        runs = (await signed_in.get(f"/tasks/{card}/agent-runs")).json()["items"]
+        assert {run["state"] for run in runs} == {"cancelled"}
+
+    async def test_checks_in_two_branches_are_answered_by_number(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel([_agent(writer, "UX"), HUMAN], [_agent(writer, "Coding"), HUMAN])
+        await _start(signed_in, card, steps=[both, _agent(writer, "PM")])
+        on = await self._claims(signed_in)
+        await self._finish(signed_in, on["UX"])
+        flow = await _flow(signed_in, card)
+        # The other branch is still going, and this check can be answered meanwhile.
+        assert (flow["state"], _states(flow)[1]) == ("running", "waiting")
+        await self._finish(signed_in, on["Coding"])
+        assert (await _resume(signed_in, flow)).status_code == 422
+        assert (await _resume(signed_in, flow, step=1, note="Blue.")).status_code == 200
+        assert await _claim(signed_in) is None
+        assert (await _resume(signed_in, flow, step=1)).status_code == 409
+        assert (await _resume(signed_in, flow, step=3, note="Small.")).status_code == 200
+        assert (await _play(signed_in))["run"]["note"] == "Blue.\n\nSmall."
+
+    async def test_a_check_after_branches_sends_back_the_last_of_each(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        card = await _card(signed_in)
+        both = _parallel(
+            [_agent(writer, "UX")], [_agent(writer, "Coding"), _agent(writer, "Tester")]
+        )
+        await _start(signed_in, card, steps=[HUMAN, both, HUMAN])
+        flow = await _flow(signed_in, card)
+        assert (await _resume(signed_in, flow, again=True)).status_code == 409
+        await _resume(signed_in, flow)
+        while claimed := await self._claims(signed_in):
+            for each in claimed.values():
+                await self._finish(signed_in, each)
+        flow = await _flow(signed_in, card)
+        assert (flow["state"], _states(flow)[-1]) == ("waiting", "waiting")
+        await _resume(signed_in, flow, again=True, note="Wider.")
+        on = await self._claims(signed_in)
+        assert {name: each["run"]["note"] for name, each in on.items()} == {
+            "UX": "Wider.",
+            "Tester": "Wider.",
+        }
+        for each in on.values():
+            await self._finish(signed_in, each)
+        await _resume(signed_in, await _flow(signed_in, card))
+        assert (await _flow(signed_in, card))["state"] == "done"
+
+    async def test_a_workflow_within_another_is_written_out_when_a_card_starts(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        async def save(name: str, steps: list[dict[str, Any]], code: int = 201) -> dict[str, Any]:
+            made = await signed_in.post(
+                "/projects/ATL/agent-workflows", json={"name": name, "steps": steps}
+            )
+            assert made.status_code == code, made.text
+            return dict(made.json())
+
+        inner = await save("Review", [_agent(writer, "UX"), HUMAN])
+        within = {"kind": "workflow", "workflow_id": inner["id"]}
+        outer = await save("Feature", [_agent(writer, "PM"), within])
+        assert outer["steps"][1]["name"] == "Review"
+
+        # Neither itself, nor too long, nor taken away from under the other.
+        url = f"/agent-workflows/{inner['id']}"
+        loop = [_agent(writer, "UX"), {"kind": "workflow", "workflow_id": outer["id"]}]
+        assert (await signed_in.patch(url, json={"steps": loop})).status_code == 422
+        long = [_agent(writer, "UX")] * 30
+        assert (await signed_in.patch(url, json={"steps": long})).status_code == 422
+        refused = await signed_in.delete(url)
+        assert refused.json()["error"]["details"]["used_by"] == ["Feature"]
+        await save("Nobody", [HUMAN], 422)
+        await save("One branch", [_parallel([_agent(writer, "UX")])], 422)
+        assert (await signed_in.get("/projects/ATL/agent-workflows")).json()["items"][1][
+            "steps"
+        ] == inner["steps"]
+
+        card = await _card(signed_in)
+        flow = await _start(signed_in, card, workflow_id=outer["id"])
+        assert [step["name"] for step in flow["steps"]] == ["PM", "UX", None]
+
+    async def test_an_agent_in_a_branch_cannot_be_deleted(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        both = _parallel([_agent(writer, "UX")], [_agent(writer, "Coding")])
+        await signed_in.post(
+            "/projects/ATL/agent-workflows", json={"name": "Both", "steps": [both]}
+        )
+        assert (await signed_in.delete(f"/agents/{writer['UX']}")).status_code == 409
+
+    async def test_a_runner_can_ask_for_one_cards_runs_only(
+        self, signed_in: AsyncClient, writer: dict[str, str]
+    ) -> None:
+        first, second = await _card(signed_in), await _card(signed_in)
+        for card in (first, second):
+            await _start(signed_in, card, steps=[_agent(writer, "PM")])
+        wanted = (await signed_in.get(f"/tasks/{second}")).json()["id"]
+        offer = {"harnesses": ["claude"], "task_id": wanted}
+        answer = await signed_in.post("/projects/ATL/agent-runs/claim", json=offer)
+        assert answer.json()["claimed"]["run"]["task_reference"] == second
 
 
 def _database(client: AsyncClient) -> Database:

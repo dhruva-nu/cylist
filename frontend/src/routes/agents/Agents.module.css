@@ -191,3 +191,34 @@
   color: var(--link);
   font-weight: var(--weight-semibold);
 }
+
+/* --- Server ---------------------------------------------------------------- */
+
+/* What stands in the way of turning it on, over the card it is about. */
+.note {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: var(--text-base);
+}
+
+/* A row whose box or buttons drop under its name where there is no room beside it. */
+.wraps {
+  flex-wrap: wrap;
+}
+
+.wraps .skillText {
+  flex-basis: 180px;
+}
+
+.keyForm {
+  display: flex;
+  flex: 2 1 240px;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.keyForm input {
+  flex: 1;
+  min-width: 0;
+}

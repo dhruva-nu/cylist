@@ -30,6 +30,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from alembic import command
+from app.auth.passwords import verify_password_sync
 from app.config import get_settings
 from app.models import Base
 from tests.conftest import _on_maintenance_db, per_worker
@@ -2607,3 +2608,78 @@ class TestUndoingTheActivityArchive:
         ]
         archive = await connection.scalar(text("SELECT to_regclass('activity_archive')"))
         assert archive is None
+
+
+# --- Workflows become trees --------------------------------------------------
+
+BEFORE_TREES = "0057"
+WITH_TREES = "0058"
+
+
+class TestWorkflowsBecomeTrees:
+    async def test_a_card_half_way_through_keeps_its_place_both_ways(
+        self,
+        connection: AsyncConnection,
+        migrate: Callable[[str], Awaitable[None]],
+        rewind: Callable[[str], Awaitable[None]],
+    ) -> None:
+        await migrate(BEFORE_TREES)
+        await seed_a_card(connection)
+        agent = "00000000-0000-7000-8000-000000000001"
+        steps = [
+            {"agent_id": agent, "agent_name": name, "approve": approve}
+            for name, approve in (("PM", True), ("UX", True), ("Coding", True))
+        ]
+        await connection.execute(
+            text(
+                "INSERT INTO agent_workflow (id, project_id, name, steps) "
+                "SELECT gen_random_uuid(), id, 'Feature', CAST(:steps AS jsonb) FROM project"
+            ),
+            {
+                "steps": json.dumps(
+                    [{"agent_id": s["agent_id"], "approve": s["approve"]} for s in steps]
+                )
+            },
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO agent_flow (id, task_id, name, steps, position, state) "
+                "SELECT gen_random_uuid(), id, 'Feature', CAST(:steps AS jsonb), 1, 'waiting' "
+                "FROM task LIMIT 1"
+            ),
+            {"steps": json.dumps(steps)},
+        )
+
+        await migrate(WITH_TREES)
+
+        saved = await connection.scalar(text("SELECT steps FROM agent_workflow"))
+        assert [step["kind"] for step in saved] == ["agent", "human", "agent", "human", "agent"]
+        flow = await connection.scalar(text("SELECT steps FROM agent_flow"))
+        assert [(step["step"], step["state"]) for step in flow] == [
+            (0, "done"),
+            (3, "done"),
+            (1, "done"),
+            (4, "waiting"),
+            (2, "ahead"),
+        ]
+
+        await rewind(BEFORE_TREES)
+
+        back = (await connection.execute(text("SELECT steps, position FROM agent_flow"))).one()
+        assert back.position == 1
+        # After the last agent there was never anything to hold up.
+        assert back.steps == [*steps[:2], {**steps[2], "approve": False}]
+
+
+class TestSeedingTheFeatureFlagPassword:
+    async def test_the_page_opens_with_the_password_the_card_names(
+        self, migrate: Callable[[str], Awaitable[None]], connection: AsyncConnection
+    ) -> None:
+        await migrate("0061")
+
+        [stored] = (
+            await connection.execute(text("SELECT password_hash FROM feature_flag_password"))
+        ).scalars()
+
+        assert verify_password_sync("cylist-flag-dev", stored)
+        assert not verify_password_sync("cylist-flag", stored)

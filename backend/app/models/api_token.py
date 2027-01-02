@@ -43,6 +43,7 @@ class ApiToken(Base, UUIDPrimaryKeyMixin, TimestampMixin):
         Index("ix_api_token_token_hash", "token_hash", unique=True),
         Index("ix_api_token_kind_revoked_at", "kind", "revoked_at"),
         Index("ix_api_token_person_id", "person_id"),
+        Index("ix_api_token_run_id", "run_id"),
     )
 
     name: Mapped[str] = mapped_column(String(120), nullable=False)
@@ -84,6 +85,14 @@ class ApiToken(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     person: Mapped[Person | None] = relationship(lazy="joined")
     """Loaded with the token, because authenticating every request has to know
     whether the owner is still allowed in — one join, not a second query."""
+
+    run_id: Mapped[UUID | None] = mapped_column(
+        postgresql.UUID(as_uuid=True), ForeignKey("agent_run.id", ondelete="CASCADE")
+    )
+    """The one agent run this credential is for, when an agent on the server holds
+    it. Such a token reaches that run's project alone, and only the routes in
+    :mod:`app.auth.run_tokens`. ``CASCADE``, because without its run it would
+    be a token for everything its person can reach."""
 
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

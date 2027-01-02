@@ -20,6 +20,20 @@ export const queryKeys = {
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],
+  allFeatures: ['features'],
+  /** The flags on for the reader, working in this project or in none. */
+  features: (projectKey: string | null) => ['features', projectKey],
+  /** Everything the `/featureflag` page reads, which its sign-out forgets. */
+  allFlagAdmin: ['feature-flags'],
+  flags: ['feature-flags', 'flags'],
+  flagTargets: (flagId: string) => ['feature-flags', 'targets', flagId],
+  flagSearch: (flagId: string, kind: string, q: string) => [
+    'feature-flags',
+    'search',
+    flagId,
+    kind,
+    q,
+  ],
   project: (projectKey: string) => ['project', projectKey],
   members: (projectKey: string) => ['members', projectKey],
   roles: (projectKey: string) => ['roles', projectKey],
@@ -73,6 +87,13 @@ export const queryKeys = {
   agentFlows: (taskRef: string) => ['agent-flows', taskRef],
   agentWorkflows: (projectKey: string) => ['agent-workflows', projectKey],
   agentTriggers: (projectKey: string) => ['agent-triggers', projectKey],
+  /** Where a project's agents run on the server. */
+  projectServer: (projectKey: string) => ['project-server', projectKey],
+  /** The runs waiting for the server or on it. Under `allAgentRuns`, as runs are. */
+  serverRuns: (projectKey: string) => ['agent-runs', 'server', projectKey],
+  /** The reader's own keys for running agents, and those a project shares. */
+  myAgentKeys: ['agent-keys', 'mine'],
+  sharedAgentKeys: (projectKey: string) => ['agent-keys', 'project', projectKey],
   /** Every file and link in the project, flat — the `>` picker's choices. */
   projectItems: (projectKey: string) => ['project-items', projectKey],
   folderTree: (projectKey: string) => ['folder-tree', projectKey],
@@ -119,6 +140,8 @@ export const queryKeys = {
   allAgentFlows: ['agent-flows'],
   allAgentWorkflows: ['agent-workflows'],
   allAgentTriggers: ['agent-triggers'],
+  allProjectServers: ['project-server'],
+  allAgentKeys: ['agent-keys'],
   /** Every project's folders, and what is in them, and the flat list of its files. */
   allFolderTrees: ['folder-tree'],
   allProjectItems: ['project-items'],
@@ -176,6 +199,8 @@ export const affects = {
     queryKeys.allAgentFlows,
   ],
   agentRuns: [queryKeys.allAgentRuns, queryKeys.allAgentFlows],
+  projectServer: [queryKeys.allProjectServers],
+  agentKeys: [queryKeys.allAgentKeys],
   files: [queryKeys.allFolderTrees, queryKeys.allFolderChildren, queryKeys.allProjectItems],
 } as const satisfies Record<string, readonly QueryKey[]>
 
@@ -198,6 +223,15 @@ const SETTLED_MS = 5 * 60_000
  * Not being signed in is an answer rather than a failure, so it is not retried
  * — the gate in `App.tsx` turns it into the sign-in screen straight away.
  */
+/** Whether a project's agents can run on the server, and in which repository. */
+export function useProjectServer(projectKey: string) {
+  return useQuery({
+    queryKey: queryKeys.projectServer(projectKey),
+    queryFn: ({ signal }) => api.getProjectServer(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+}
+
 export function useIdentity() {
   return useQuery({
     queryKey: queryKeys.identity,
@@ -226,6 +260,21 @@ export function useVoiceOn(): boolean {
     retry: false,
   })
   return somebody && voice.data?.enabled === true
+}
+
+/**
+ * Whether the feature `key` is on for the reader (CYLIST-219):
+ * `if (useFeature('new-board', projectKey))`. Off until the answer arrives, and
+ * off for a key nobody has made. Pass the project when the feature is in one,
+ * so a flag turned on for that project counts.
+ */
+export function useFeature(key: string, projectKey?: string): boolean {
+  const features = useQuery({
+    queryKey: queryKeys.features(projectKey ?? null),
+    queryFn: ({ signal }) => api.features(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+  return features.data?.keys.includes(key) ?? false
 }
 
 /** What this deployment is, and whether anybody can sign in to it yet. */
@@ -417,6 +466,26 @@ export function useLoadMoreCards(projectKey: string) {
     },
     // The cursor's card left the column; read the board again from the top.
     onError: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+/**
+ * One card by its number, for the search box: the card may sit below what its
+ * column has loaded. Null when there is no such card (or nothing asked for).
+ */
+export function useCardByNumber(projectKey: string, number: number | null) {
+  return useQuery({
+    queryKey: ['card-by-number', projectKey, number],
+    enabled: number !== null,
+    queryFn: async ({ signal }): Promise<Task | null> => {
+      try {
+        return await api.getTask(`${projectKey}-${number}`, signal)
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'not_found') return null
+        throw error
+      }
+    },
+    retry: false,
   })
 }
 

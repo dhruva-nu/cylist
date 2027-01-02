@@ -17,8 +17,8 @@ a revision of its own.
 Two new tables and nothing changed on any old one, so there is nothing to
 backfill and the downgrade only drops them.
 
-Revision ID: 0057
-Revises: 0056
+Revision ID: 0062
+Revises: 0061
 Created: 2026-12-26
 """
 
@@ -31,8 +31,8 @@ from sqlalchemy.dialects import postgresql
 
 from alembic import op
 
-revision: str = "0057"
-down_revision: str | None = "0056"
+revision: str = "0062"
+down_revision: str | None = "0061"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

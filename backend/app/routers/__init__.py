@@ -17,6 +17,7 @@ from app.routers import (
     columns,
     devices,
     docs,
+    feature_flags,
     files,
     goals,
     health,
@@ -28,6 +29,7 @@ from app.routers import (
     projects,
     reports,
     roles,
+    server_runs,
     setup,
     tasks,
     team_agents,
@@ -42,6 +44,8 @@ api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(setup.router)
 api_router.include_router(auth.router)
+# Its own sign-in, and one read for everybody (CYLIST-219).
+api_router.include_router(feature_flags.router)
 api_router.include_router(tokens.router)
 api_router.include_router(devices.router)
 api_router.include_router(projects.router)
@@ -77,6 +81,7 @@ api_router.include_router(voice.router)
 # After `tasks`, whose cards an agent is put on.
 api_router.include_router(team_agents.router)
 api_router.include_router(agent_flows.router)
+api_router.include_router(server_runs.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —

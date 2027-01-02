@@ -21,6 +21,7 @@ from tests.test_runner import FakeSocket, frames
 
 FAKE = Path(__file__).with_name("fake_acp_agent.py")
 RUN_ID = "0192f3c4-0009-7000-8000-000000000001"
+TREE = worktrees.Worktree(Path("/r"), Path("/w"), "agent/atl-1", "0" * 40, fresh=True)
 
 
 def git(where: Path, *args: str) -> str:
@@ -218,11 +219,57 @@ def test_the_agents_own_tools_reach_the_server_that_was_named(
     assert given == {"CYLIST_URL": "https://dev.example.com", "CYLIST_TOKEN": "cyl_x"}
 
 
+def test_branches_are_played_side_by_side_in_one_worktree(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    waiting = []
+    for name in ("UX", "Coding"):
+        claimed = Server(abilities=[]).claimed
+        assert claimed is not None
+        claimed["run"] |= {"id": name, "agent_name": name, "flow_id": "f", "task_id": "t"}
+        waiting.append(claimed)
+    asked: list[Any] = []
+    finished: list[str] = []
+
+    def cylist(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/claim"):
+            asked.append(json.loads(request.content).get("task_id"))
+            return httpx.Response(200, json={"claimed": waiting.pop(0) if waiting else None})
+        finished.append(request.url.path.split("/")[-2])
+        return httpx.Response(200, json={})
+
+    async def everything() -> set[Path]:
+        both_on = asyncio.Barrier(2)
+        where = set()
+
+        async def side_by_side(
+            ctx: Context, claimed: Any, harness: Any, tree: worktrees.Worktree, skills: Path
+        ) -> team_runner.Outcome:
+            where.add(tree.path)
+            # Never passes if the second waits for the first to end.
+            await asyncio.wait_for(both_on.wait(), 20)
+            assert tree.path.exists()
+            return team_runner.Outcome("done", "Ok.")
+
+        monkeypatch.setattr(team_runner, "play", side_by_side)
+        monkeypatch.setattr(team_runner, "board_server", lambda ctx: {"name": "cylist"})
+        ctx = Context(config=config.load(), transport=httpx.MockTransport(cylist))
+        claude = [harnesses.HARNESSES["claude"]]
+        await team_runner.serve(ctx, "ATL", repo, claude, base="HEAD", anyone=False, once=True)
+        ctx.close()
+        return where
+
+    [tree] = asyncio.run(everything())
+    assert sorted(finished) == ["Coding", "UX"]
+    assert asked[:2] == [None, "t"]
+    assert not tree.exists()
+
+
 def test_the_briefing_carries_what_a_person_said() -> None:
     claimed = Server(abilities=[]).claimed
     assert claimed is not None
     claimed["run"]["note"] = "Leave out the export."
-    text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1")
+    text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], TREE)
     assert "Leave out the export." in text
 
 
@@ -232,7 +279,7 @@ def test_only_an_agent_that_may_run_commands_is_told_how_to_ask() -> None:
     for abilities, told in ((["run_commands"], True), ([], False)):
         claimed = Server(abilities=abilities).claimed
         assert claimed is not None
-        text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], "agent/atl-1", how)
+        text = team_runner.briefing(claimed, fake_api.TASK_ONE, [], TREE, how)
         assert (how in text) is told
 
 

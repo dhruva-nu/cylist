@@ -71,17 +71,18 @@ def question(planned: Planned, today: date) -> str:
         case "run_workflow":
             stops = planned.field("Approval after")
             waits = f" It waits for approval after {_listed(stops.to)}." if stops else ""
-            order = to("Agents").replace(", ", ", then ")
+            if planned.field("Approval first"):
+                waits = f" It waits for approval before any agent starts.{waits}"
             return (
                 f"Start the workflow “{to('Workflow')}” on {_called(planned.card)}? "
-                f"The agents are {order}.{waits} Shall I?"
+                f"The agents are {to('Agents')}.{waits} Shall I?"
             )
         case "approve_step":
             note = f" With the note: “{to('Note')}”" if to("Note") else ""
-            return (
-                f"Approve what {to('Approve')} handed over on {_called(planned.card)}? "
-                f"{to('Next')} goes next.{note} Shall I?"
-            )
+            what = f"what {to('Approve')} handed over" if to("Approve") else "the start"
+            goes = "go" if " and " in to("Next") else "goes"
+            follows = f"{to('Next')} {goes} next" if to("Next") else to("After that")
+            return f"Approve {what} on {_called(planned.card)}? {follows}.{note} Shall I?"
 
 
 def outcome(made: Made) -> str:
@@ -98,12 +99,17 @@ def outcome(made: Made) -> str:
             return f"I created {_called(made.card)}, in {made.column}."
         case "run_agent" | "run_workflow":
             started = "The workflow has started. " if made.kind == "run_workflow" else ""
+            if made.agent is None:
+                return f"{started}It waits for an approval first, on {_called(made.card)}."
+            begins = "begin" if _is(made.agent) == "are" else "begins"
             return (
-                f"{started}{made.agent} is queued on {_called(made.card)}, and begins when your "
-                "runner picks it up."
+                f"{started}{made.agent} {_is(made.agent)} queued on {_called(made.card)}, "
+                f"and {begins} when your runner picks it up."
             )
         case "approve_step":
-            return f"Approved. {made.agent} is next on {_called(made.card)}."
+            if made.agent is None:
+                return f"Approved on {_called(made.card)}."
+            return f"Approved. {made.agent} {_is(made.agent)} next on {_called(made.card)}."
         case _:
             return f"I sent the answer to the agent on {_called(made.card)}."
 
@@ -125,6 +131,10 @@ def what_changed(before: Mapping[str, Any], planned: Planned) -> str:
         things = "one thing" if left == 1 else f"{left or 'no'} things"
         said.append(f"It has {things} still open.")
     return " ".join(said)
+
+
+def _is(agents: str) -> str:
+    return "are" if " and " in agents else "is"
 
 
 def _listed(names: str) -> str:
@@ -167,8 +177,8 @@ def asked_on_screen(planned: Planned) -> dict[str, Any]:
             summary, label = f"start this workflow on {reference}?", "Start workflow"
         case "approve_step":
             following = planned.field("Next")
-            on_to = following.to if following else "the next agent"
-            summary, label = f"send {reference} on to {on_to}?", "Approve"
+            on_to = f"send {reference} on to {following.to}?" if following else ""
+            summary, label = on_to or f"approve this step on {reference}?", "Approve"
     return {
         "kind": planned.change.kind,
         "card_ref": reference,

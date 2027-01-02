@@ -81,6 +81,14 @@ class Principal:
     scopes: frozenset[Scope]
     channel: Channel
 
+    run_id: UUID | None = None
+    """The agent run this credential was minted for, when an agent on our servers
+    holds it. ``None`` for everybody else."""
+
+    project_id: UUID | None = None
+    """The only project this credential reaches, whatever else its person is on.
+    Set with :attr:`run_id`."""
+
     via: Via | None = None
     """Set where a change is made by voice or by a meeting — see :class:`Via`.
     It says how, never who, and grants nothing."""
@@ -97,12 +105,12 @@ class Principal:
         return required - self.scopes
 
 
-def principal_of(token: ApiToken, channel: Channel) -> Principal:
+def principal_of(token: ApiToken, channel: Channel, *, project_id: UUID | None = None) -> Principal:
     """The caller a usable credential stands for. Whether it *is* usable is the
     caller's to have checked.
 
     ``channel`` is the door an API token came through; a session is always the
-    web app's.
+    web app's. ``project_id`` is the one project an agent run's token reaches.
     """
     is_session = token.kind is TokenKind.SESSION
     return Principal(
@@ -116,4 +124,6 @@ def principal_of(token: ApiToken, channel: Channel) -> Principal:
         label=token.person.name if is_session and token.person is not None else token.name,
         scopes=parse_scopes(token.scopes),
         channel=Channel.WEB if is_session else channel,
+        run_id=token.run_id,
+        project_id=project_id,
     )

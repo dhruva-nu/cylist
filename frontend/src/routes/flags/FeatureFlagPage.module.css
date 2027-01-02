@@ -1,0 +1,269 @@
+.page {
+  width: min(720px, 100%);
+  margin: 0 auto;
+  padding: 32px 20px 64px;
+  color: var(--ink-2);
+}
+
+.header,
+.row {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.title {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-4xl);
+  font-weight: var(--weight-heavy);
+}
+
+.muted {
+  margin: 2px 0 0;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+.add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0 16px;
+}
+
+.add .key {
+  flex: 1 1 160px;
+  width: auto;
+  font-family: var(--font-mono);
+}
+
+.add .description {
+  flex: 3 1 240px;
+  width: auto;
+}
+
+.list,
+.targets {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+}
+
+.row {
+  padding-right: 20px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--line);
+}
+
+/* The flag itself is the button that opens its card; the switch beside it is not
+   part of it. */
+.opener {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 14px 20px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.opener:hover .name {
+  text-decoration: underline;
+}
+
+.name {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.switch {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--ink);
+  font-size: var(--text-md);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+/* A fixed width, so a row's switch does not move as "On" becomes "Off". */
+.state {
+  width: 2em;
+}
+
+.toggle {
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--line-2);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.toggle::after {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--paper);
+  box-shadow: var(--shadow);
+  content: '';
+  transition: transform 0.15s;
+}
+
+.toggle:checked {
+  background: var(--go);
+}
+
+.toggle:checked::after {
+  transform: translateX(14px);
+}
+
+.toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.about {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-base);
+  overflow-wrap: anywhere;
+}
+
+/* The search and what it searches are one box. */
+.picker {
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+}
+
+.picker:focus-within {
+  border-color: var(--ink-3);
+}
+
+.search {
+  width: 100%;
+  padding: 11px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-base);
+}
+
+.search:focus {
+  outline: none;
+}
+
+/* A fixed height, so the dialog does not jump about as a search narrows it. */
+.choices {
+  height: min(320px, 42vh);
+  overflow-y: auto;
+  padding: 4px 0 8px;
+}
+
+.group {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend .note {
+  margin-left: 6px;
+}
+
+.legend {
+  padding: 10px 14px 4px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.note {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-regular);
+}
+
+.target {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 3px 4px 3px 14px;
+  color: var(--ink);
+  font-size: var(--text-base);
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.more {
+  padding: 8px 14px;
+}
+
+.choice {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 14px;
+  color: var(--ink);
+  font-size: var(--text-base);
+  cursor: pointer;
+}
+
+.choice:hover {
+  background: var(--paper-2);
+}
+
+.choice input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--go);
+  cursor: pointer;
+}
+
+.none {
+  margin: 0;
+  padding: 16px 14px;
+  color: var(--ink-3);
+  font-size: var(--text-md);
+}
+
+/* Pushes the footer's buttons to the far side from it. */
+.aside {
+  align-self: center;
+  margin-right: auto;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+}

@@ -4,10 +4,6 @@ A project workspace that keeps a project's **board**, **files**, **vault**,
 **people** and **docs** in one place, and lets your Claude Code agents work on
 the same board you do.
 
-[![Cylist launch film: an agent picks up a card, asks the docs and ships it](cylist-launch-video/cylist-launch-preview.webp)](cylist-launch-video/cylist-launch.mp4)
-
-*[Watch the launch film with sound](cylist-launch-video/cylist-launch.mp4) (1 minute).*
-
 https://github.com/user-attachments/assets/827ef1a4-e461-4017-a924-77f229bab432
 
 | Area | What it holds |

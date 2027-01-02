@@ -200,6 +200,107 @@ class TestApproving:
         assert "- UX has finished. It handed over: 'A search box above the board.'" in answer
 
 
+class TestSideBySide:
+    """A workflow is a tree: branches go on at once, and a person may look at any point."""
+
+    async def _sent(self, team: Team, *steps: dict[str, Any]) -> None:
+        await team.board.post("/tasks/CYL-4/agent-flows", {"steps": list(steps)})
+
+    async def _reads_only(self, team: Team, *names: str) -> None:
+        """Agents that may change files take turns. These may not, so they need not."""
+        for name in names:
+            changed = await team.board.client.patch(
+                f"/agents/{team.agents[name]}", json={"abilities": []}
+            )
+            assert changed.status_code == 200, changed.text
+
+    def _agent(self, team: Team, name: str) -> dict[str, Any]:
+        return {"kind": "agent", "agent_id": team.agents[name]}
+
+    async def test_is_read_back_as_it_goes(self, team: Team, worker: OnBoard) -> None:
+        both = {
+            "kind": "parallel",
+            "branches": [[self._agent(team, "UX")], [self._agent(team, "Dev")]],
+        }
+        steps = [both, {"kind": "human"}, self._agent(team, "QA")]
+        await team.board.post("/projects/CYL/agent-workflows", {"name": "Wide", "steps": steps})
+        await self._reads_only(team, "UX", "Dev")
+        async with worker.on(team.who) as voice:
+            start = Call("run_workflow", {**THIS, "workflow": "wide"})
+            assert await flat(voice, "Run the wide one", [start]) == (
+                "Start the workflow “Wide” on “Pager wiring”, C Y L 4? The agents are UX "
+                "alongside Dev, then QA. It waits for approval after UX and Dev. Shall I?"
+            )
+            assert await flat(voice, "Yes") == (
+                "The workflow has started. UX and Dev are queued on “Pager wiring”, C Y L 4, "
+                "and begin when your runner picks it up."
+            )
+            await team.plays("Drawn.")
+            await team.plays("Built.")
+            assert "Approve what UX and Dev handed over" in await flat(
+                voice, "Approve it", [APPROVE]
+            )
+            shown = {f["label"]: f["to"] for f in voice.told("propose")[-1]["fields"]}
+            assert shown["Handover"] == "UX: Drawn.\n\nDev: Built."
+            assert shown["Next"] == "QA"
+
+    async def test_a_branch_that_waits_while_another_works(
+        self, team: Team, worker: OnBoard
+    ) -> None:
+        await self._reads_only(team, "UX", "Dev")
+        looked_at = [self._agent(team, "UX"), {"kind": "human"}]
+        await self._sent(
+            team,
+            {"kind": "parallel", "branches": [looked_at, [self._agent(team, "Dev")]]},
+            self._agent(team, "QA"),
+        )
+        await team.plays("Drawn.")
+        async with worker.on(team.who) as voice:
+            await voice.ask("How is it going?", [READ], ["Well."])
+            assert (
+                "has Dev at work now. It is waiting for a person to approve what UX handed over"
+                in worker.model.results[-1]
+            )
+            assert await flat(voice, "Approve it", [APPROVE]) == (
+                "Approve what UX handed over on “Pager wiring”, C Y L 4? "
+                "It goes on when the agents at work are done. Shall I?"
+            )
+            assert await flat(voice, "Yes") == "Approved on “Pager wiring”, C Y L 4."
+        await team.plays("Built.")
+        assert (await team.runs())[-1] == ("QA", "queued")
+
+    async def test_two_that_wait_are_seen_to_on_the_card(self, team: Team, worker: OnBoard) -> None:
+        check = {"kind": "human"}
+        await self._reads_only(team, "UX", "Dev")
+        await self._sent(
+            team,
+            {
+                "kind": "parallel",
+                "branches": [[self._agent(team, "UX"), check], [self._agent(team, "Dev"), check]],
+            },
+        )
+        await team.plays("Drawn.")
+        await team.plays("Built.")
+        async with worker.on(team.who) as voice:
+            assert "More than one step" in await flat(voice, "Approve it", [APPROVE])
+            assert voice.told("propose") == []
+
+    async def test_a_check_at_either_end(self, team: Team, worker: OnBoard) -> None:
+        check = {"kind": "human"}
+        await self._sent(team, check, self._agent(team, "UX"), check)
+        async with worker.on(team.who) as voice:
+            assert await flat(voice, "Approve it", [APPROVE]) == (
+                "Approve the start on “Pager wiring”, C Y L 4? UX goes next. Shall I?"
+            )
+            assert "UX is next" in await flat(voice, "Yes")
+            await team.plays("Drawn.")
+            assert "The workflow is finished. Shall I?" in await flat(
+                voice, "Approve it", [APPROVE]
+            )
+            await flat(voice, "Yes")
+        assert (await team.flow())["state"] == "done"
+
+
 async def test_nothing_to_approve_or_tell(team: Team, worker: OnBoard) -> None:
     async with worker.on(team.who) as voice:
         assert await flat(voice, "Approve it", [APPROVE]) == (

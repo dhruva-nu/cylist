@@ -245,12 +245,12 @@ class TestOpening:
     async def test_a_days_report_opens_on_that_day(self, board: Board, worker: OnBoard) -> None:
         async with worker.on(board.me) as voice:
             said = await voice.ask(
-                "Open the report for the first of March",
-                [Call("open_day_report", {"day": "2026-03-01"})],
+                "Open the report for the first of March 2020",
+                [Call("open_day_report", {"day": "2020-03-01"})],
             )
-            assert said == "Here is the report for Sunday 1 March."
+            assert said == "Here is the report for Sunday 1 March 2020."
             assert voice.told("open") == [
-                {"kind": "report", "project_key": "CYL", "day": "2026-03-01"}
+                {"kind": "report", "project_key": "CYL", "day": "2020-03-01"}
             ]
 
     async def test_a_model_that_spoke_is_not_repeated(self, board: Board, worker: OnBoard) -> None:

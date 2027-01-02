@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cache, cached_property
 from itertools import pairwise
 from typing import Final
 
@@ -222,9 +222,13 @@ class Evidence:
         opens = {word for title in work.titles for word in tokens(title)[:1]}
         is_called = cards.called(work.titles, self.talk)
 
+        # A long line asks about the same few words over and over, in every form there
+        # is, and everybody else's meetings wait while it does.
+        @cache
         def verb(words: Words) -> bool:
             return " ".join(words) in DOING or (len(words) == 1 and words[0] in opens)
 
+        @cache
         def thing(words: Words) -> bool:
             return (
                 cards.is_it(words)
@@ -232,6 +236,7 @@ class Evidence:
                 or any(cards.is_numbered(words, card) for card in work.cards)
             )
 
+        @cache
         def day(words: Words) -> bool:
             said = dates.names(words)
             return bool(said) and (not wanted or said == wanted)
@@ -240,7 +245,7 @@ class Evidence:
             "NAME": lambda words: name.issuperset(words),
             "VERB": verb,
             "THING": thing,
-            "WORK": self._with_more(thing),
+            "WORK": cache(self._with_more(thing)),
             "DAY": day,
         }
 

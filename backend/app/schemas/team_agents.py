@@ -8,7 +8,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.models.agent_flow import AgentFlowState
-from app.models.team_agent import AgentAbility, AgentRunState
+from app.models.team_agent import AgentAbility, AgentRunState, RunPlace
 from app.schemas.common import Page, Schema
 from app.services.commands.team_agents import (
     AgentFlowResume as AgentFlowResume,
@@ -46,6 +46,7 @@ from app.services.commands.team_agents import (
 from app.services.commands.team_agents import (
     WorkflowStep as WorkflowStep,
 )
+from app.services.lineups import StepKind, StepState
 
 
 class TeamAgentRead(Schema):
@@ -73,10 +74,11 @@ class AgentRunRead(Schema):
     agent_id: UUID | None = Field(description="Null once the agent has been deleted.")
     agent_name: str
     state: AgentRunState
+    place: RunPlace = Field(description="Whether it runs on the server or somebody's machine.")
     requested_by: UUID | None
     requested_by_name: str | None
     flow_id: UUID | None = Field(description="The workflow it is a step of, if it is one.")
-    step: int | None = Field(description="Which step, counting from nought.")
+    step: int | None = Field(description="The number of its step in that workflow.")
     note: str | None = Field(description="What the person who sent it on had to say.")
     harness: str | None = Field(description="What it was run in. Null until it is claimed.")
     handover: str | None = Field(description="What the agent left for whoever is next.")
@@ -110,9 +112,26 @@ class AgentRunOffer(Schema):
 
 
 class WorkflowStepRead(Schema):
-    agent_id: UUID
-    agent_name: str
-    approve: bool
+    kind: StepKind
+    agent_id: UUID | None = None
+    workflow_id: UUID | None = None
+    name: str | None = Field(default=None, description="The agent's, or the workflow's.")
+    note: str | None = None
+    branches: list[list[WorkflowStepRead]] | None = None
+
+
+class FlowStepRead(Schema):
+    """A workflow's step on a card. Workflows within it are written out in place."""
+
+    kind: StepKind = Field(description="`agent`, `human` or `parallel`.")
+    step: int | None = Field(
+        default=None, description="Its number in this flow, which its runs carry. Not its place."
+    )
+    state: StepState | None = Field(default=None, description="Null for a `parallel` step.")
+    agent_id: UUID | None = None
+    name: str | None = None
+    note: str | None = None
+    branches: list[list[FlowStepRead]] | None = None
 
 
 class AgentWorkflowRead(Schema):
@@ -138,8 +157,11 @@ class AgentTriggerRead(Schema):
     template_id: UUID | None
     agent_id: UUID | None
     workflow_id: UUID | None
-    run_as: UUID | None = Field(description="Whose runner takes what it starts: its last editor.")
+    run_as: UUID | None = Field(
+        description="Whose runner, or whose key, what it starts uses: its last editor."
+    )
     run_as_name: str | None
+    place: RunPlace
     created_at: datetime
     updated_at: datetime
 
@@ -152,10 +174,10 @@ class AgentFlowRead(Schema):
     id: UUID
     task_id: UUID
     name: str
-    steps: list[WorkflowStepRead]
-    position: int = Field(description="The step it is on or stopped at, counting from nought.")
+    steps: list[FlowStepRead]
     state: AgentFlowState
     requested_by: UUID | None
+    place: RunPlace
     triggered: bool = Field(description="Whether a trigger started it, rather than a person.")
     created_at: datetime
     updated_at: datetime
