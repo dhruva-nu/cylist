@@ -26,7 +26,7 @@ import { closestCenter, DndContext, DragOverlay } from '@dnd-kit/core'
 import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Board, BoardColumn, Goal, Person, Task, Template } from '../api/client'
-import { useIdentity, useLoadMoreCards, type ColumnCards } from '../api/queries'
+import { useCardByNumber, useIdentity, useLoadMoreCards, type ColumnCards } from '../api/queries'
 import { TaskDialog } from '../components/TaskDialog'
 import { isBlocked } from '../components/stall'
 import { TemplateDialog } from '../components/TemplateDialog'
@@ -34,6 +34,7 @@ import { EmptyState, ErrorNotice, useAnnouncer } from '../components/ui'
 import { readStored, writeStored } from '../storage'
 import { anyAgentCounted } from './agentState'
 import { hidesHold } from './boardHiding'
+import { cardNumberIn, parseQuery, tokenize } from './boardSearch'
 import { BoardDial, type DialBoard } from './board/BoardDial'
 import { BoardGrid, type SharedColumnProps } from './board/BoardGrid'
 import {
@@ -227,7 +228,16 @@ function LoadedBoard({
     writeStored(rememberedBoardKey(projectKey), key)
     void navigate({ search: (search) => ({ ...search, board: key }), replace: true })
   }
-  const boardTasks = cardsOnBoard(tasks, current, boards)
+  // A card asked for by number may be further down its column than has loaded.
+  const askedFor = useCardByNumber(
+    projectKey,
+    cardNumberIn(parseQuery(tokenize(filters.search)).freeText, projectKey),
+  ).data
+  const searched =
+    askedFor && askedFor.column_id !== null && !tasks.some((task) => task.id === askedFor.id)
+      ? [...tasks, askedFor]
+      : tasks
+  const boardTasks = cardsOnBoard(searched, current, boards)
   const dialBoards: DialBoard[] = boards.map((one) => ({
     key: one.key,
     name: one.name,

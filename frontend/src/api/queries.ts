@@ -406,6 +406,26 @@ export function useLoadMoreCards(projectKey: string) {
   })
 }
 
+/**
+ * One card by its number, for the search box: the card may sit below what its
+ * column has loaded. Null when there is no such card (or nothing asked for).
+ */
+export function useCardByNumber(projectKey: string, number: number | null) {
+  return useQuery({
+    queryKey: ['card-by-number', projectKey, number],
+    enabled: number !== null,
+    queryFn: async ({ signal }): Promise<Task | null> => {
+      try {
+        return await api.getTask(`${projectKey}-${number}`, signal)
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'not_found') return null
+        throw error
+      }
+    },
+    retry: false,
+  })
+}
+
 export function useGoals(projectKey: string) {
   return useQuery({
     queryKey: queryKeys.goals(projectKey),

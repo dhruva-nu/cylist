@@ -143,10 +143,35 @@ export function filterTasks(
     if (parsed.cancelled && task.status !== 'cancelled') return false
     if (freeText.length) {
       const title = task.title.toLowerCase()
-      if (!freeText.every((term) => title.includes(term))) return false
+      if (!freeText.every((term) => title.includes(term) || namesCard(task, term))) return false
     }
     return true
   })
+}
+
+/**
+ * Whether a free-text word names this card: its reference (`ATL-41`) or bare
+ * number (`41`), matched whole — `4` is not `ATL-41`. `term` is lower-cased.
+ */
+function namesCard(task: Task, term: string): boolean {
+  if (task.number === null) return false
+  if (/^\d+$/.test(term)) return Number(term) === task.number
+  return term === task.reference.toLowerCase()
+}
+
+/**
+ * The card number a free-text word asks for, if it is a bare number or a
+ * reference in `projectKey` — what the board fetches when that card's column
+ * has not loaded far enough to hold it.
+ */
+export function cardNumberIn(freeText: string[], projectKey: string): number | null {
+  const prefix = `${projectKey.toLowerCase()}-`
+  for (const word of freeText) {
+    const lower = word.toLowerCase()
+    const digits = lower.startsWith(prefix) ? lower.slice(prefix.length) : lower
+    if (/^\d+$/.test(digits) && Number(digits) > 0) return Number(digits)
+  }
+  return null
 }
 
 /**
