@@ -22,6 +22,7 @@ from uuid import UUID, uuid4
 import pytest
 from loguru import logger as loguru_logger
 from sqlalchemy import Integer, cast, delete, func, literal, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 from voqalize.conformance.driver import VoqalizeDriver
 from voqalize.conformance.host import brain_server
 from voqalize.conformance.wire_voqalize import DirectConnection
@@ -143,19 +144,25 @@ class Worker:
     async def call(
         self, voqalize_session_id: str, init: dict[str, object], *, greeting: float = 0.2
     ) -> AsyncIterator[VoqalizeDriver]:
-        async with brain_server(
-            lambda: Switchboard(self.calls, self.brains), allow_unverified=True
-        ) as server:
-            driver = VoqalizeDriver(
-                DirectConnection(server.url, voqalize_session_id, token=None),
-                session_id=voqalize_session_id,
-            )
-            await driver.open()
-            try:
-                assert await driver.start_session(init=init, greeting_timeout=greeting) is None
-                yield driver
-            finally:
-                await driver.aclose()
+        try:
+            async with brain_server(
+                lambda: Switchboard(self.calls, self.brains), allow_unverified=True
+            ) as server:
+                driver = VoqalizeDriver(
+                    DirectConnection(server.url, voqalize_session_id, token=None),
+                    session_id=voqalize_session_id,
+                )
+                await driver.open()
+                try:
+                    assert await driver.start_session(init=init, greeting_timeout=greeting) is None
+                    yield driver
+                finally:
+                    await driver.aclose()
+        finally:
+            # The server has closed, so every call has been let go of. What is
+            # written after that is a task of the worker's own, which must not
+            # still be running when the next test empties the tables.
+            await self.calls.finished()
 
     @asynccontextmanager
     async def answering(self, row: VoiceSession) -> AsyncIterator[VoqalizeDriver]:
@@ -207,6 +214,28 @@ class TestABoardCall:
 
         await until(closed)
         assert len(worker.calls) == 0
+
+    async def test_is_closed_by_the_time_the_harness_lets_go(
+        self,
+        database: Database,
+        person_id: UUID,
+        worker: Worker,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A write still running when a test returns deadlocks with the next
+        test's emptying of the tables."""
+        finish = sessions.finish
+
+        async def slowly(session: AsyncSession, one: UUID, reason: VoiceEndReason) -> None:
+            await asyncio.sleep(0.2)
+            await finish(session, one, reason)
+
+        monkeypatch.setattr(sessions, "finish", slowly)
+        row = await open_session(database, person_id)
+        async with worker.answering(row):
+            pass
+
+        assert await end_reason(database, row) is VoiceEndReason.CLOSED
 
     async def test_ends_after_two_minutes_of_nobody_speaking(
         self, database: Database, person_id: UUID, worker: Worker
