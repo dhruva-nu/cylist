@@ -60,6 +60,7 @@ async def seated(app: FastAPI, database: Database, signed_in: AsyncClient, room:
 async def table(seated: Table) -> AsyncIterator[Table]:
     """A meeting being listened to."""
     async with seated.on_the_line():
+        await seated.taken()
         yield seated
 
 
@@ -693,9 +694,18 @@ class TestAModelThatIsAway:
         monkeypatch.setattr(listener, "MAX_WAITING", 2)
         table.model.away = asyncio.Event()
         [ears] = table.listeners
-        for number in range(1, 7):
+
+        async def one_is_being_read() -> bool:
+            return bool(table.model.pages)
+
+        async def three_are_given_up_on() -> bool:
+            return [line["state"] for line in await table.lines()].count("not_checked") == 3
+
+        ears.heard(1, "Line 1.")
+        await table.until(one_is_being_read)
+        for number in range(2, 7):
             ears.heard(number, f"Line {number}.")
-        await asyncio.sleep(0.3)
+        await table.until(three_are_given_up_on)
         table.model.away.set()
 
         lines = await table.quiet()

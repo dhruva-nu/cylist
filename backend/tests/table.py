@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
@@ -123,6 +123,22 @@ class Table(Room):
         assert self.driver is not None
         turn = await self.driver.user_says(text, timeout=0.02)
         assert turn.units == [], "a meeting is never spoken in"
+
+    async def until(self, so: Callable[[], Awaitable[bool]]) -> None:
+        """Wait for something the worker does in its own time."""
+        for _ in range(500):
+            if await so():
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("it never came to be so")
+
+    async def taken(self) -> None:
+        """Wait until the worker has picked the call up."""
+
+        async def listening() -> bool:
+            return bool(self.listeners)
+
+        await self.until(listening)
 
     async def quiet(self) -> list[dict[str, Any]]:
         """Wait until every line said so far has been read, or given up on."""
