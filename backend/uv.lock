@@ -301,7 +301,7 @@ wheels = [
 
 [[package]]
 name = "cylist-backend"
-version = "0.6.0"
+version = "0.6.1"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -382,7 +382,7 @@ dev = [
 
 [[package]]
 name = "cylist-mcp"
-version = "0.6.0"
+version = "0.6.1"
 source = { directory = "../mcp" }
 dependencies = [
     { name = "httpx" },

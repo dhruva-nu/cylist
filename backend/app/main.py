@@ -295,7 +295,7 @@ def create_app(settings: Settings | None = None, *, tracing: Tracing | None = No
 
     app = FastAPI(
         title="Cylist",
-        version="0.6.0",
+        version="0.6.1",
         description=DESCRIPTION,
         lifespan=build_lifespan(settings, tracing),
         openapi_url=f"{API_PREFIX}/openapi.json",
