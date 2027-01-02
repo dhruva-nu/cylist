@@ -3,6 +3,7 @@ import { useTasks } from '../../api/queries'
 import type { AgentPresence, Task } from '../../api/client'
 import { OpenCard } from '../../components/OpenCard'
 import { EmptyState, ErrorNotice } from '../../components/ui'
+import { voiceTarget } from '../../voice/targets'
 import { agentBusy, isAnswerable, needsYou, openState, promptLine } from '../agentState'
 import { useViewerId } from '../useViewerId'
 import { Section } from './AgentsSection'
@@ -81,6 +82,7 @@ function SessionRow({
       type="button"
       className={`${styles.session} ${tone === 'working' ? styles.working : styles.waiting}`}
       onClick={() => onOpen(reference)}
+      {...voiceTarget(`session:${reference}`, `card:${reference}`)}
     >
       <span className={styles.dot} aria-hidden="true" />
       <span className={styles.reference}>{reference}</span>

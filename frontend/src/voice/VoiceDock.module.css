@@ -1,0 +1,245 @@
+/* Upside down on purpose: the mic is first in the markup and lowest on
+   screen. See `VoiceDock`. */
+.dock {
+  position: fixed;
+  right: 16px;
+  bottom: calc(20px + env(safe-area-inset-bottom) + var(--voice-dock-lift, 0px));
+  z-index: var(--layer-voice);
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.dock > * {
+  pointer-events: auto;
+}
+
+/* On a narrow window the bulk bar reaches the corner, so what stands there
+   moves up over it. Set on the page, for the toasts to follow. */
+@media (max-width: 720px) {
+  :global(body:has([data-bulk-bar])) {
+    --voice-dock-lift: 76px;
+  }
+}
+
+.mic {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius-round);
+  background: var(--ink);
+  color: var(--bg);
+  box-shadow: var(--shadow-lg);
+  cursor: pointer;
+  transition: transform 0.3s ease;
+}
+
+.live {
+  border-color: var(--voice);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* Half off the window, with its glyph in the half that shows: 28px is left,
+   enough to hit. Focus brings it back out, or its ring would be drawn where
+   nobody can see it. */
+.tucked:not(:focus-visible) {
+  justify-items: start;
+  padding-left: 5px;
+  transform: translateX(36px);
+}
+
+.tuck {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0 0 2px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-control);
+  background: var(--paper);
+  color: var(--ink-3);
+  font-family: var(--font-ui);
+  font-size: var(--text-base);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tuck:hover {
+  color: var(--ink);
+}
+
+/* --- The bubble ----------------------------------------------------------- */
+
+.bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(250px, calc(100vw - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius-card);
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  font-family: var(--font-ui);
+}
+
+.head {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-base);
+  font-weight: var(--weight-semibold);
+}
+
+.error {
+  color: var(--blocked);
+}
+
+/* Two lines tall whatever it says, so that the bubble does not jump as words
+   arrive. The clamp is on the text inside it, because a box that is taller than
+   its clamped text shows a slice of the third line. */
+.line {
+  min-height: 2.8em;
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.4;
+}
+
+.line > span {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.why {
+  margin: 0 0 4px;
+  color: var(--ink-2);
+  font-size: var(--text-md);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.lookup {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 30px;
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.track {
+  position: relative;
+  flex: none;
+  width: 28px;
+  height: 15px;
+  border-radius: var(--radius-control);
+  background: var(--ink-3);
+  transition: background-color 0.2s;
+}
+
+.knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 11px;
+  height: 11px;
+  border-radius: var(--radius-round);
+  background: var(--paper);
+  transition: transform 0.2s;
+}
+
+.follow[aria-checked='true'] .track {
+  background: var(--voice);
+}
+
+.follow[aria-checked='true'] .knob {
+  transform: translateX(13px);
+}
+
+/* --- Beside a dialog ------------------------------------------------------
+
+   Where a dialog reaches under the bubble, the bubble lies down next to the
+   mic, in the strip the dialog leaves free below it. It keeps what has to stay
+   usable: what is happening, and the switch. */
+
+.dock[data-squeezed] {
+  flex-direction: row-reverse;
+  align-items: flex-end;
+}
+
+.dock[data-squeezed] .bubble:not(.trouble) {
+  flex-flow: row wrap;
+  gap: 4px 12px;
+  align-items: center;
+  justify-content: flex-end;
+  width: auto;
+  max-width: calc(100vw - 90px);
+  min-height: 48px;
+  padding: 6px 12px;
+}
+
+.dock[data-squeezed] .trouble {
+  width: min(300px, calc(100vw - 90px));
+}
+
+.dock[data-squeezed] .follow {
+  width: auto;
+  margin: 0;
+  padding: 0 4px;
+}
+
+.dock[data-squeezed] .lookup,
+.dock[data-squeezed] .line:not([data-notice]) {
+  display: none;
+}
+
+.dock[data-squeezed] .line {
+  min-height: 0;
+}
+
+/* Out of sight, and still the switch's name. */
+.dock[data-squeezed] .followName {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

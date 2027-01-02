@@ -80,6 +80,12 @@ HOOK_SECRET_DOMAIN = "cylist.hook.secret"  # noqa: S105 - a label, not a secret
 bound to the hook's id. Its own domain, so a hook's ciphertext copied into a
 ``vault_secret`` row — or the other way round — fails its tag check."""
 
+AGENT_CREDENTIAL_DOMAIN = "cylist.agent.credential"
+"""A person's own key for Claude or Codex, bound to its row's id."""
+
+REPO_TOKEN_DOMAIN = "cylist.repo.token"  # noqa: S105 - a label, not a secret
+"""The token a project's agents push with, bound to the project's id."""
+
 
 class VaultUnavailableError(AppError):
     """No vault key is configured, or one that is cannot be used.

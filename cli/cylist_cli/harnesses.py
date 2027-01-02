@@ -31,6 +31,9 @@ class Harness:
     """``_meta`` for ``session/new``, given the agent's abilities. For what ACP
     has no word of its own for: keeping a tool from the agent altogether."""
 
+    signed_in: Callable[[str], dict[str, str]]
+    """What its environment needs to use an API key, where there is no login."""
+
     program: str | None = None
     """What has to be installed besides, when the command alone would not say:
     ``npx`` is there whether or not anybody uses the harness it would fetch."""
@@ -85,6 +88,7 @@ HARNESSES: dict[str, Harness] = {
         argv=("npx", "-y", "@agentclientprotocol/claude-agent-acp@0.120.1"),
         asking_mode="default",
         session_meta=_claude_meta,
+        signed_in=lambda key: {"ANTHROPIC_API_KEY": key},
     ),
     "codex": Harness(
         name="codex",
@@ -94,6 +98,11 @@ HARNESSES: dict[str, Harness] = {
         asking_mode="read-only",
         # It has no way to take a tool away. The mode and the policy are both.
         session_meta=lambda abilities: None,
+        signed_in=lambda key: {
+            "CODEX_API_KEY": key,
+            "DEFAULT_AUTH_REQUEST": '{"methodId": "api-key"}',
+            "NO_BROWSER": "1",
+        },
         program="codex",
         on_commands=(
             "Your shell is read-only. For a command that writes anything, git included, or "

@@ -27,11 +27,13 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol
 
+import httpx
 from jev import Jev, JevError
 from jevdocs import Change, Corpus, Placer, Plan, Route, Router
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings
+from app.services.doc_routing import HurriedRouter
 
 
 class EngineUnavailableError(Exception):
@@ -55,14 +57,21 @@ class JevDocEngine:
     so each call runs in a worker thread rather than on the event loop.
     """
 
-    def __init__(self, client: Callable[[Corpus], Jev], *, relevance_threshold: float) -> None:
+    def __init__(
+        self,
+        client: Callable[[Corpus], Jev],
+        *,
+        relevance_threshold: float,
+        router: type[Router] = Router,
+    ) -> None:
         self._client = client
+        self._router = router
         self.relevance_threshold = relevance_threshold
 
     async def ask(self, corpus: Corpus, question: str) -> Route:
         def route() -> Route:
             with self._client(corpus) as jev:
-                router = Router(corpus, jev, relevance_threshold=self.relevance_threshold)
+                router = self._router(corpus, jev, relevance_threshold=self.relevance_threshold)
                 routed: Route = router.route(question)
                 return routed
 
@@ -90,10 +99,27 @@ class JevDocEngine:
             ) from exc
 
 
-def engine_for(settings: Settings) -> DocEngine | None:
-    """The engine this deployment is configured for, or None without a key."""
+KEPT_OPEN_SECONDS = 120.0
+"""How long a connection to jev outlives a question. A call has pauses in it, and
+opening another takes several round trips before anything is asked."""
+
+
+def engine_for(settings: Settings, *, hurried: bool = False) -> DocEngine | None:
+    """The engine this deployment is configured for, or None without a key.
+
+    ``hurried`` is for somebody waiting to hear the answer: more requests, made
+    together, over connections that are kept. See :mod:`app.services.doc_routing`.
+    """
     if not settings.jev_api_key:
         return None
+    kept = (
+        httpx.Client(
+            timeout=settings.jev_timeout_seconds,
+            limits=httpx.Limits(keepalive_expiry=KEPT_OPEN_SECONDS),
+        )
+        if hurried
+        else None
+    )
 
     def client(_: Corpus) -> Jev:
         # One retry, not the SDK's two: a question stands between an agent and
@@ -103,6 +129,11 @@ def engine_for(settings: Settings) -> DocEngine | None:
             model=settings.jev_model,
             timeout=settings.jev_timeout_seconds,
             max_retries=1,
+            http_client=kept,
         )
 
-    return JevDocEngine(client, relevance_threshold=settings.doc_relevance_threshold)
+    return JevDocEngine(
+        client,
+        relevance_threshold=settings.doc_relevance_threshold,
+        router=HurriedRouter if hurried else Router,
+    )

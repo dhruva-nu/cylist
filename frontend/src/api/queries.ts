@@ -16,9 +16,24 @@ import { ApiError, api, type Task } from './client'
 export const queryKeys = {
   identity: ['me'],
   setup: ['setup'],
+  voice: ['voice'],
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],
+  allFeatures: ['features'],
+  /** The flags on for the reader, working in this project or in none. */
+  features: (projectKey: string | null) => ['features', projectKey],
+  /** Everything the `/featureflag` page reads, which its sign-out forgets. */
+  allFlagAdmin: ['feature-flags'],
+  flags: ['feature-flags', 'flags'],
+  flagTargets: (flagId: string) => ['feature-flags', 'targets', flagId],
+  flagSearch: (flagId: string, kind: string, q: string) => [
+    'feature-flags',
+    'search',
+    flagId,
+    kind,
+    q,
+  ],
   project: (projectKey: string) => ['project', projectKey],
   members: (projectKey: string) => ['members', projectKey],
   roles: (projectKey: string) => ['roles', projectKey],
@@ -44,6 +59,15 @@ export const queryKeys = {
   agentFeed: (taskId: string) => ['agent-feed', taskId],
   /** Every card's agent feed. */
   allAgentFeeds: ['agent-feed'],
+  /** A project's meetings, newest first. */
+  meetings: (projectKey: string) => ['meetings', projectKey],
+  /**
+   * One meeting. A prefix of everything read under it — its lines, changes and
+   * questions — so invalidating it refreshes all that is showing.
+   */
+  meeting: (meetingId: string) => ['meeting', meetingId],
+  /** Every meeting, whichever project it is on. */
+  allMeetings: ['meeting'],
   /** A day's plan. The project's plans share the two-part prefix `todayPlans`. */
   todayPlan: (projectKey: string, day: string) => ['today', projectKey, day],
   /** Every day of the project's plans. */
@@ -63,6 +87,13 @@ export const queryKeys = {
   agentFlows: (taskRef: string) => ['agent-flows', taskRef],
   agentWorkflows: (projectKey: string) => ['agent-workflows', projectKey],
   agentTriggers: (projectKey: string) => ['agent-triggers', projectKey],
+  /** Where a project's agents run on the server. */
+  projectServer: (projectKey: string) => ['project-server', projectKey],
+  /** The runs waiting for the server or on it. Under `allAgentRuns`, as runs are. */
+  serverRuns: (projectKey: string) => ['agent-runs', 'server', projectKey],
+  /** The reader's own keys for running agents, and those a project shares. */
+  myAgentKeys: ['agent-keys', 'mine'],
+  sharedAgentKeys: (projectKey: string) => ['agent-keys', 'project', projectKey],
   /** Every file and link in the project, flat — the `>` picker's choices. */
   projectItems: (projectKey: string) => ['project-items', projectKey],
   folderTree: (projectKey: string) => ['folder-tree', projectKey],
@@ -109,6 +140,8 @@ export const queryKeys = {
   allAgentFlows: ['agent-flows'],
   allAgentWorkflows: ['agent-workflows'],
   allAgentTriggers: ['agent-triggers'],
+  allProjectServers: ['project-server'],
+  allAgentKeys: ['agent-keys'],
   /** Every project's folders, and what is in them, and the flat list of its files. */
   allFolderTrees: ['folder-tree'],
   allProjectItems: ['project-items'],
@@ -116,6 +149,10 @@ export const queryKeys = {
   /** Every goal's page, whichever project it is on. */
   allGoals: ['goal'],
   goal: (goalRef: string) => ['goal', goalRef],
+  /** What is read under one meeting, each beneath `meeting` so that refreshes it too. */
+  meetingLines: (meetingId: string) => ['meeting', meetingId, 'lines'],
+  meetingChanges: (meetingId: string) => ['meeting', meetingId, 'changes'],
+  meetingQuestions: (meetingId: string) => ['meeting', meetingId, 'questions'],
 } as const satisfies Record<string, QueryKey | ((...args: never[]) => QueryKey)>
 
 /**
@@ -162,6 +199,8 @@ export const affects = {
     queryKeys.allAgentFlows,
   ],
   agentRuns: [queryKeys.allAgentRuns, queryKeys.allAgentFlows],
+  projectServer: [queryKeys.allProjectServers],
+  agentKeys: [queryKeys.allAgentKeys],
   files: [queryKeys.allFolderTrees, queryKeys.allFolderChildren, queryKeys.allProjectItems],
 } as const satisfies Record<string, readonly QueryKey[]>
 
@@ -184,6 +223,15 @@ const SETTLED_MS = 5 * 60_000
  * Not being signed in is an answer rather than a failure, so it is not retried
  * — the gate in `App.tsx` turns it into the sign-in screen straight away.
  */
+/** Whether a project's agents can run on the server, and in which repository. */
+export function useProjectServer(projectKey: string) {
+  return useQuery({
+    queryKey: queryKeys.projectServer(projectKey),
+    queryFn: ({ signal }) => api.getProjectServer(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+}
+
 export function useIdentity() {
   return useQuery({
     queryKey: queryKeys.identity,
@@ -192,6 +240,41 @@ export function useIdentity() {
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.isUnauthenticated) && failureCount < 2,
   })
+}
+
+/**
+ * Whether to draw anything of the voice layer.
+ *
+ * Off until the server says otherwise, and off if it cannot be asked: a mic
+ * that is not there is a smaller loss than one that does nothing. Off, too,
+ * for a session with no person behind it, which the server gives no voice.
+ */
+export function useVoiceOn(): boolean {
+  const identity = useIdentity()
+  const somebody = Boolean(identity.data?.person)
+  const voice = useQuery({
+    queryKey: queryKeys.voice,
+    queryFn: ({ signal }) => api.voiceStatus(signal),
+    enabled: somebody,
+    staleTime: SETTLED_MS,
+    retry: false,
+  })
+  return somebody && voice.data?.enabled === true
+}
+
+/**
+ * Whether the feature `key` is on for the reader (CYLIST-219):
+ * `if (useFeature('new-board', projectKey))`. Off until the answer arrives, and
+ * off for a key nobody has made. Pass the project when the feature is in one,
+ * so a flag turned on for that project counts.
+ */
+export function useFeature(key: string, projectKey?: string): boolean {
+  const features = useQuery({
+    queryKey: queryKeys.features(projectKey ?? null),
+    queryFn: ({ signal }) => api.features(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+  return features.data?.keys.includes(key) ?? false
 }
 
 /** What this deployment is, and whether anybody can sign in to it yet. */
@@ -383,6 +466,26 @@ export function useLoadMoreCards(projectKey: string) {
     },
     // The cursor's card left the column; read the board again from the top.
     onError: () => queryClient.invalidateQueries({ queryKey: key }),
+  })
+}
+
+/**
+ * One card by its number, for the search box: the card may sit below what its
+ * column has loaded. Null when there is no such card (or nothing asked for).
+ */
+export function useCardByNumber(projectKey: string, number: number | null) {
+  return useQuery({
+    queryKey: ['card-by-number', projectKey, number],
+    enabled: number !== null,
+    queryFn: async ({ signal }): Promise<Task | null> => {
+      try {
+        return await api.getTask(`${projectKey}-${number}`, signal)
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'not_found') return null
+        throw error
+      }
+    },
+    retry: false,
   })
 }
 

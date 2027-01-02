@@ -35,8 +35,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import HTTPConnection
 
-from app.auth.principal import Principal
-from app.auth.scopes import Scope, parse_scopes
+from app.auth import run_tokens
+from app.auth.principal import Principal, principal_of
+from app.auth.scopes import Scope
 from app.auth.tokens import hash_token, looks_like_token
 from app.config import SESSION_COOKIE as SESSION_COOKIE  # re-exported; it lived here
 from app.config import settings_of
@@ -45,7 +46,9 @@ from app.core.errors import ForbiddenError, Reason, UnauthorizedError
 from app.core.metrics import live
 from app.db import SessionDependency
 from app.models.activity import Channel
-from app.models.api_token import ApiToken, TokenKind
+from app.models.api_token import ApiToken
+from app.models.task import Task
+from app.models.team_agent import AgentRun
 
 logger = logging.getLogger(__name__)
 
@@ -141,26 +144,22 @@ async def resolve_principal(
         )
         raise UnauthorizedError("That credential is not valid.")
 
+    project_id = None
+    if token.run_id is not None:
+        if not run_tokens.allows(connection):
+            _refused(connection, "not open to an agent run", token_id=str(token.id))
+            raise ForbiddenError("An agent running on the server cannot do that.")
+        project_id = await session.scalar(
+            select(Task.project_id)
+            .join(AgentRun, AgentRun.task_id == Task.id)
+            .where(AgentRun.id == token.run_id)
+        )
+
     timestamp = now()
     if token.last_used_at is None or timestamp - token.last_used_at > _LAST_USED_RESOLUTION:
         token.last_used_at = timestamp
 
-    return Principal(
-        token_id=token.id,
-        person_id=token.person_id,
-        # The person's own name, when there is one, because this is what the
-        # audit trail is stamped with and "Aditi K" is what a feed should say
-        # rather than "Web session". A token minted for an agent keeps its own
-        # label — "board bot" is the useful half of "Aditi K's board bot", and
-        # the person is on the row beside it either way.
-        label=(
-            token.person.name
-            if token.kind is TokenKind.SESSION and token.person is not None
-            else token.name
-        ),
-        scopes=parse_scopes(token.scopes),
-        channel=Channel.WEB if token.kind is TokenKind.SESSION else channel,
-    )
+    return principal_of(token, channel, project_id=project_id)
 
 
 def require(*scopes: Scope) -> Callable[[Principal], Awaitable[Principal]]:

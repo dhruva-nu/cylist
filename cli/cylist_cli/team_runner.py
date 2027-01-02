@@ -18,7 +18,7 @@ import os
 import shutil
 import tempfile
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import PackageNotFoundError, version
@@ -59,6 +59,9 @@ CARD_WRITES = frozenset(
     }
 )
 """What any agent may do on the board without asking, beyond reading it."""
+
+WRITING = frozenset({"edit_files", "run_commands"})
+"""With either an agent may change files. Cylist runs one such at a time on a card."""
 
 CARD_MOVES = frozenset({"move_task", "finish_subtask", "set_task_status"})
 
@@ -284,8 +287,9 @@ def briefing(
     claimed: Json,
     task: Json,
     skill_paths: Sequence[Path],
-    branch: str,
+    tree: worktrees.Worktree,
     on_commands: str | None = None,
+    notes: Sequence[str] = (),
 ) -> str:
     """Who to be, the card, what came before, and how to end.
 
@@ -308,21 +312,23 @@ def briefing(
             )
         )
     if claimed["run"].get("note"):
-        parts.append(f"# What the person who sent it on says\n\n{claimed['run']['note']}")
+        parts.append(f"# What you are told for this step\n\n{claimed['run']['note']}")
     if skill_paths:
         parts.append(
             "# Skills\n\nRead the ones that apply before you start:\n\n"
             + "\n".join(f"- {path}" for path in skill_paths)
         )
     rules = [
-        f"You are in a git worktree on branch `{branch}`. Work only here.",
+        f"You are in a git {'clone' if tree.pushed_after else 'worktree'} on branch "
+        f"`{tree.branch}`. Work only here.",
         "The `cylist` tools read and comment on the card. Use `ask_human` when a decision "
         "is not yours to make; nobody is watching this terminal.",
         "You may edit files here. Commit what you want the next agent to have."
         if "edit_files" in abilities
+        else "You may not edit files. Another agent may be editing them while you read."
+        if claimed["run"].get("flow_id")
         else "You may not edit files.",
-        "You may run commands. Somebody approves them on the board. If you raise a pull "
-        "request, put it on the card with `update_task`, passing only `task` and `pr_refs`."
+        f"You may run commands. Somebody approves them on the board. {_pull_requests(tree)}"
         if "run_commands" in abilities
         else "You may not run commands.",
         "You may move the card."
@@ -331,6 +337,7 @@ def briefing(
     ]
     if on_commands and "run_commands" in abilities:
         rules.append(on_commands)
+    rules.extend(notes)
     parts.append("# How you work here\n\n" + "\n".join(f"- {rule}" for rule in rules))
     wanted = f" It has to include: {agent['handover']}" if agent.get("handover") else ""
     parts.append(
@@ -339,6 +346,18 @@ def briefing(
         "agent, who sees nothing else you said."
     )
     return "\n\n".join(parts)
+
+
+def _pull_requests(tree: worktrees.Worktree) -> str:
+    if tree.pushed_after:
+        return (
+            "You cannot push: when you are done this branch is pushed for you, and a draft "
+            "pull request opened."
+        )
+    return (
+        "If you raise a pull request, put it on the card with `update_task`, passing only "
+        "`task` and `pr_refs`."
+    )
 
 
 # --- One run ----------------------------------------------------------------------
@@ -352,9 +371,20 @@ class Outcome:
 
 
 async def play(
-    ctx: Context, claimed: Json, harness: Harness, tree: worktrees.Worktree, skill_dir: Path
+    ctx: Context,
+    claimed: Json,
+    harness: Harness,
+    tree: worktrees.Worktree,
+    skill_dir: Path,
+    *,
+    env: Mapping[str, str] | None = None,
+    notes: Sequence[str] = (),
 ) -> Outcome:
-    """Play one claimed run to its end, with its card watching."""
+    """Play one claimed run to its end, with its card watching.
+
+    ``env`` is the harness's whole environment, this process's own unless given.
+    ``notes`` are told to the agent with the rules it works by.
+    """
     agent, run = claimed["agent"], claimed["run"]
     ref = str(run["task_reference"])
     task = await in_thread(ctx.client.get, f"/tasks/{ref}")
@@ -386,7 +416,7 @@ async def play(
         connection = await acp.Connection.start(
             harness.command(),
             cwd=tree.path,
-            env=environment(),
+            env=environment() if env is None else env,
             on_update=scribe.saw,
             on_permission=permission,
         )
@@ -402,7 +432,8 @@ async def play(
         bridge.turn(ended=False)
         turn = asyncio.ensure_future(
             connection.prompt(
-                session_id, briefing(claimed, task, skill_paths, tree.branch, harness.on_commands)
+                session_id,
+                briefing(claimed, task, skill_paths, tree, harness.on_commands, notes),
             )
         )
         try:
@@ -411,7 +442,8 @@ async def play(
             turn.cancel()
         scribe.flush()
         bridge.turn(ended=True)
-        return outcome(stopped, scribe.last_words, tree)
+        writes = bool(WRITING & policy.abilities)
+        return outcome(stopped, scribe.last_words, tree, writes=writes)
     finally:
         if connection is not None:
             await connection.close()
@@ -449,9 +481,12 @@ CALLED_OFF = "called off"
 """Stopped because somebody cancelled it, which no harness says of itself."""
 
 
-def outcome(stopped: str, last_words: str, tree: worktrees.Worktree) -> Outcome:
+def outcome(
+    stopped: str, last_words: str, tree: worktrees.Worktree, *, writes: bool = True
+) -> Outcome:
+    """``writes`` is off for an agent that changed nothing, whatever the tree holds."""
     handover = last_words[:HANDOVER_MAX]
-    if handover and tree.changed():
+    if handover and writes and not tree.pushed_after and tree.changed():
         note = f"\n\nThe work is on branch `{tree.branch}`, on the runner's machine until pushed."
         handover = handover[: HANDOVER_MAX - len(note)] + note
     if stopped == "end_turn" and handover:
@@ -584,7 +619,7 @@ async def serve(
     anyone: bool,
     once: bool,
 ) -> None:
-    """Claim runs one at a time until stopped, or until the queue is empty."""
+    """Take one card at a time until stopped, or until the queue is empty."""
     board_server(ctx)  # refuse now rather than after claiming somebody's run
     offer = {"harnesses": [harness.name for harness in harnesses], "anyone": anyone}
     by_name = {harness.name: harness for harness in harnesses}
@@ -607,21 +642,79 @@ async def serve(
                 return
             await asyncio.sleep(POLL_SECONDS)
             continue
-        await run_one(ctx, claimed, by_name[claimed["run"]["harness"]], repo, base)
+        await run_card(ctx, claimed, by_name, repo, base, f"/projects/{project}", offer)
 
 
-async def run_one(ctx: Context, claimed: Json, harness: Harness, repo: Path, base: str) -> None:
+async def run_card(
+    ctx: Context,
+    first: Json,
+    harnesses: Mapping[str, Harness],
+    repo: Path,
+    base: str,
+    project: str,
+    offer: Json,
+) -> None:
+    """Play a run, and with it whatever its workflow starts beside it.
+
+    All of them have the card's one worktree. Cylist only lets one that may
+    change files run there at a time, so the others read what that one writes.
+    """
+    opened: list[worktrees.Worktree] = []
+    opening = asyncio.Lock()
+
+    def start(claimed: Json) -> asyncio.Task[None]:
+        harness = harnesses[claimed["run"]["harness"]]
+        return asyncio.create_task(run_one(ctx, claimed, harness, repo, base, opened, opening))
+
+    playing = {start(first)}
+    beside = {**offer, "task_id": first["run"].get("task_id")}
+    # Alone on its card, there is nothing to look for.
+    looking = bool(first["run"].get("flow_id"))
+    while playing:
+        while looking:
+            try:
+                answer = await in_thread(ctx.client.post, f"{project}/agent-runs/claim", beside)
+            except ApiError:
+                # A Cylist that does not know of branches. They come one by one.
+                looking = False
+                break
+            except CylistError:
+                break
+            if answer.get("claimed") is None:
+                break
+            playing.add(start(answer["claimed"]))
+        done, playing = await asyncio.wait(
+            playing,
+            timeout=POLL_SECONDS if looking else None,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        for over in done:
+            over.result()
+    # Not before the last one is done: the first may have made what the others are in.
+    if opened and not await in_thread(opened[0].tidy):
+        output.echo(f"{first['run']['task_reference']}: worktree {opened[0].path}")
+
+
+async def run_one(
+    ctx: Context,
+    claimed: Json,
+    harness: Harness,
+    repo: Path,
+    base: str,
+    opened: list[worktrees.Worktree],
+    opening: asyncio.Lock,
+) -> None:
     """Play a run and report how it went, however it went."""
     run = claimed["run"]
     ref = str(run["task_reference"])
     output.echo(f"{ref}: {run['agent_name']}, in {harness.name}")
     ended = Outcome("failed", error="The runner was stopped.")
     try:
-        tree = await in_thread(worktrees.prepare, repo, ref, base)
+        async with opening:
+            tree = await in_thread(worktrees.prepare, repo, ref, base)
+        opened.append(tree)
         with tempfile.TemporaryDirectory(prefix="cylist-skills-") as skill_dir:
             ended = await play(ctx, claimed, harness, tree, Path(skill_dir))
-        if not await in_thread(tree.tidy):
-            output.echo(f"{ref}: worktree {tree.path}")
     except CylistError as exc:
         ended = Outcome("failed", error=narrate.redact(exc.message)[:ERROR_MAX])
     finally:

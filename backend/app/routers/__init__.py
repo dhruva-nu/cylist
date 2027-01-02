@@ -17,16 +17,19 @@ from app.routers import (
     columns,
     devices,
     docs,
+    feature_flags,
     files,
     goals,
     health,
     hooks,
     images,
+    meetings,
     people,
     permissions,
     projects,
     reports,
     roles,
+    server_runs,
     setup,
     tasks,
     team_agents,
@@ -34,12 +37,15 @@ from app.routers import (
     today,
     tokens,
     vault,
+    voice,
 )
 
 api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(setup.router)
 api_router.include_router(auth.router)
+# Its own sign-in, and one read for everybody (CYLIST-219).
+api_router.include_router(feature_flags.router)
 api_router.include_router(tokens.router)
 api_router.include_router(devices.router)
 api_router.include_router(projects.router)
@@ -61,6 +67,8 @@ api_router.include_router(templates.router)
 api_router.include_router(hooks.router)
 api_router.include_router(tasks.router)
 api_router.include_router(images.router)
+# After `tasks`, whose cards a meeting's changes are written to.
+api_router.include_router(meetings.router)
 # After `tasks`, whose cards a goal's page lists and whose `_read` it borrows.
 api_router.include_router(goals.router)
 # After `tasks` too, for the same `resolved_task` every task path shares.
@@ -69,9 +77,11 @@ api_router.include_router(files.router)
 api_router.include_router(docs.router)
 # After `files`, whose blob store and `clean_name` a skill upload shares.
 api_router.include_router(agents.router)
+api_router.include_router(voice.router)
 # After `tasks`, whose cards an agent is put on.
 api_router.include_router(team_agents.router)
 api_router.include_router(agent_flows.router)
+api_router.include_router(server_runs.router)
 api_router.include_router(activity.router)
 # The sockets. Registered on the API router like everything else, so they land
 # under `/api/v1` and the SPA mount — which claims "/" and is added last —

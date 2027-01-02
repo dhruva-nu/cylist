@@ -5,7 +5,7 @@
 # can be tried by hand):
 #
 #   backend, installers, frontend,  'true' or 'false'
-#   android, chart
+#   android, chart, runner
 #   agents                          JSON matrix `include` list for the CLI and
 #                                   MCP server legs; '[]' when neither changed
 #
@@ -58,8 +58,8 @@ flag() { if changed "$@"; then echo true; else echo false; fi; }
 # The backend depends on the MCP server and the vendored jev packages by path
 # (backend/pyproject.toml), so a change to either is a backend change too. The
 # backend job also checks android/api/openapi.json against the API, so an edit
-# to that file reruns it.
-backend=$(flag backend/ mcp/ vendor/ android/api/openapi.json)
+# to that file reruns it. Its tests run the two deploy scripts that handle keys.
+backend=$(flag backend/ mcp/ vendor/ android/api/openapi.json deploy/k3s/deploy.sh deploy/k3s/secrets.sh)
 cli=$(flag cli/)
 mcp=$(flag mcp/)
 installers=$(flag scripts/install.sh scripts/install.ps1)
@@ -70,6 +70,8 @@ android=$(flag android/ frontend/src/theme/tokens.css)
 # The Helm chart is installed and smoke-tested with the app's image and the
 # cluster's platform manifests, so a change to either reruns it.
 chart=$(flag deploy/helm/ deploy/k3s/platform/ deploy/observability/ backend/Dockerfile)
+# The image team agents run in on the server holds the CLI and the MCP server.
+runner=$(flag deploy/runner/ cli/ mcp/ .dockerignore)
 
 legs=()
 if [[ "$cli" == true ]]; then
@@ -87,6 +89,7 @@ agents="[$(IFS=,; echo "${legs[*]}")]"
   echo "frontend=$frontend"
   echo "android=$android"
   echo "chart=$chart"
+  echo "runner=$runner"
   echo "agents=$agents"
 } >>"$out"
 
@@ -94,5 +97,5 @@ if [[ "$all" == true ]]; then
   echo "Running every suite: $reason." >&2
 else
   printf 'Changed files:\n%s\n' "$files" >&2
-  echo "backend=$backend cli=$cli mcp=$mcp installers=$installers frontend=$frontend android=$android chart=$chart" >&2
+  echo "backend=$backend cli=$cli mcp=$mcp installers=$installers frontend=$frontend android=$android chart=$chart runner=$runner" >&2
 fi

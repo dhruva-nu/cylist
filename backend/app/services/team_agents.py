@@ -1,8 +1,10 @@
 """The agents a team shares, and putting one on a card.
 
-The server only keeps the queue. A runner on somebody's machine claims a run,
+This process only keeps the queue. A runner on somebody's machine claims a run,
 says it is still there while it works, and says how it went; the card's live
-feed and permissions go over the agent socket every other session uses.
+feed and permissions go over the agent socket every other session uses. A run
+for the server is claimed by :mod:`app.services.server_runs` instead, and from
+there on reported the same way.
 """
 
 from __future__ import annotations
@@ -27,14 +29,15 @@ from app.models.agent import Skill
 from app.models.agent_flow import AgentTrigger, AgentWorkflow
 from app.models.project import Project
 from app.models.task import Task
-from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, TeamAgent
-from app.services import agent_progress
+from app.models.team_agent import OPEN_STATES, AgentRun, AgentRunState, RunPlace, TeamAgent
+from app.services import agent_progress, lineups, server_runs
 from app.services.commands.team_agents import (
     AgentRunClaim,
     AgentRunFinish,
     TeamAgentCreate,
     TeamAgentUpdate,
 )
+from app.services.lineups import StepKind
 from app.services.paging import PageRequest, Window, keyset
 
 PRIOR_HANDOVERS = 10
@@ -96,11 +99,12 @@ async def delete(session: AsyncSession, principal: Principal, agent: TeamAgent) 
             out of somebody's workflow is theirs to do.
     """
     used_by = [
-        *await session.scalars(
-            select(AgentWorkflow.name).where(
-                AgentWorkflow.project_id == agent.project_id,
-                AgentWorkflow.steps.contains([{"agent_id": str(agent.id)}]),
+        *(
+            workflow.name
+            for workflow in await session.scalars(
+                select(AgentWorkflow).where(AgentWorkflow.project_id == agent.project_id)
             )
+            if agent.id in lineups.ids(workflow.steps, StepKind.AGENT)
         ),
         *await session.scalars(select(AgentTrigger.name).where(AgentTrigger.agent_id == agent.id)),
     ]
@@ -117,7 +121,7 @@ async def delete(session: AsyncSession, principal: Principal, agent: TeamAgent) 
     )
     for run in waiting.all():
         await agent_progress.lock_card(session, run.task_id)
-        await _lock(session, run)
+        await agent_progress.lock_run(session, run)
         if run.state is AgentRunState.QUEUED:
             await _end_cancelled(session, principal, run)
     await session.delete(agent)
@@ -168,13 +172,18 @@ async def list_runs(session: AsyncSession, task: Task, page: PageRequest) -> Win
 
 
 async def queue(
-    session: AsyncSession, principal: Principal, task: Task, agent_id: UUID
+    session: AsyncSession,
+    principal: Principal,
+    task: Task,
+    agent_id: UUID,
+    place: RunPlace = RunPlace.MACHINE,
 ) -> AgentRun:
     """Ask for an agent on a card.
 
     Raises:
         UnprocessableRequestError: if the agent is not on the card's project.
-        ConflictError: if the card already has a run that is not over.
+        ConflictError: if the card already has a run that is not over, or it
+            could not start on the server — :func:`server_runs.require_ready`.
     """
     agent = await session.get(TeamAgent, agent_id)
     if agent is None or agent.project_id != task.project_id:
@@ -183,12 +192,14 @@ async def queue(
             details={"agent_id": str(agent_id)},
             reason=Reason.NOT_ON_PROJECT,
         )
+    if place is RunPlace.SERVER:
+        await server_runs.require_ready(session, task.project_id, principal.person_id, [agent])
     await agent_progress.fail_silent(session, principal, task.project_id)
     await agent_progress.lock_card(session, task.id)
     if await agent_progress.is_busy(session, task.id):
         raise agent_progress.busy(task)
     run = await agent_progress.put_on(
-        session, principal, task, agent, requested_by=principal.person_id
+        session, principal, task, agent, requested_by=principal.person_id, place=place
     )
     await session.flush()
     await session.refresh(run)
@@ -212,12 +223,15 @@ async def claim(
         .where(
             Task.project_id == project.id,
             AgentRun.state == AgentRunState.QUEUED,
+            AgentRun.place == RunPlace.MACHINE,
             or_(TeamAgent.harness.is_(None), TeamAgent.harness.in_(offer.harnesses)),
         )
         .order_by(AgentRun.created_at, AgentRun.id)
         .limit(1)
         .with_for_update(skip_locked=True, of=AgentRun)
     )
+    if offer.task_id is not None:
+        waiting = waiting.where(AgentRun.task_id == offer.task_id)
     if not offer.anyone:
         waiting = waiting.where(AgentRun.requested_by == principal.person_id)
     run = await session.scalar(waiting)
@@ -267,7 +281,7 @@ async def finish(
     the agent handed over before it stopped."""
     _require_claimant(principal, run)
     await agent_progress.lock_card(session, run.task_id)
-    await _lock(session, run)
+    await agent_progress.lock_run(session, run)
     if run.state is AgentRunState.CANCELLED:
         run.handover = data.handover
     elif run.state is AgentRunState.RUNNING:
@@ -288,7 +302,7 @@ async def cancel(session: AsyncSession, principal: Principal, run: AgentRun) -> 
     """Stop a run, and the workflow it is a step of. Its runner hears of it at
     the next beat."""
     await agent_progress.lock_card(session, run.task_id)
-    await _lock(session, run)
+    await agent_progress.lock_run(session, run)
     if run.state not in OPEN_STATES:
         raise ConflictError(f"This run is already {run.state.value}.")
     await _end_cancelled(session, principal, run)
@@ -303,11 +317,11 @@ async def _end_cancelled(session: AsyncSession, principal: Principal, run: Agent
     await agent_progress.run_ended(session, principal, run)
 
 
-async def _lock(session: AsyncSession, run: AgentRun) -> None:
-    """Take turns with anything else ending this run, and see what it left."""
-    await session.refresh(run, with_for_update={"of": AgentRun})
-
-
 def _require_claimant(principal: Principal, run: AgentRun) -> None:
+    if run.place is RunPlace.SERVER or principal.run_id is not None:
+        # Not even the person it acts as: their laptop does not know how it went.
+        if principal.run_id != run.id:
+            raise ForbiddenError("Only the agent running this on the server can report on it.")
+        return
     if principal.person_id is None or run.claimed_by != principal.person_id:
         raise ForbiddenError("Only the person whose runner has this run can report on it.")

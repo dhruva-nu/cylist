@@ -10,6 +10,7 @@ import {
 import { Field } from '../Modal'
 import { MentionBox } from '../Mentions'
 import { Avatar, Button, ErrorNotice, Tagged } from '../ui'
+import { voiceTarget } from '../../voice/targets'
 import type { CommentDeleting } from './useCommentDeleting'
 import styles from './Comments.module.css'
 import { handlesOwnErrors } from '../../api/mutationErrors'
@@ -287,7 +288,10 @@ function TimelineEntry({
     const tone = styles[entry.meta.to ?? 'active']
 
     return (
-      <div className={[styles.entry, styles.system, tone].filter(Boolean).join(' ')}>
+      <div
+        className={[styles.entry, styles.system, tone].filter(Boolean).join(' ')}
+        {...voiceTarget(`comment:${entry.id}`)}
+      >
         <div className={styles.bubble}>
           {entry.body}
           {names.length ? <> · waiting on {names.map((name) => `@${name}`).join(', ')}</> : null}
@@ -298,7 +302,7 @@ function TimelineEntry({
   }
 
   return (
-    <div className={styles.entry}>
+    <div className={styles.entry} {...voiceTarget(`comment:${entry.id}`)}>
       {entry.author ? (
         <Avatar name={entry.author.name} colour={entry.author.colour} />
       ) : (

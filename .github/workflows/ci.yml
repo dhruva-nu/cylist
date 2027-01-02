@@ -39,6 +39,7 @@ jobs:
       frontend: ${{ steps.filter.outputs.frontend }}
       android: ${{ steps.filter.outputs.android }}
       chart: ${{ steps.filter.outputs.chart }}
+      runner: ${{ steps.filter.outputs.runner }}
 
     steps:
       - uses: actions/checkout@v5
@@ -359,13 +360,30 @@ jobs:
       - name: Install on a throwaway cluster
         run: deploy/helm/smoke-test.sh cylist:ci
 
+  # What team agents run in on the server: that it builds, and that both
+  # harnesses start in it as locked down as the cluster runs it.
+  runner:
+    name: Runner image
+    needs: changes
+    if: needs.changes.outputs.runner == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Build the image
+        run: docker build -f deploy/runner/Dockerfile -t cylist-runner:ci .
+
+      - name: Start each harness in it
+        run: deploy/runner/smoke-test.sh cylist-runner:ci
+
   # Everything above runs on GitHub's machines. This one runs on dnu-home-1
   # itself, through a self-hosted runner that polls GitHub outbound — which is
   # why deploying to a server behind a home router needs no inbound port, no
   # deploy key, and no secrets stored in this repository.
   deploy:
     name: Deploy to dnu-home-1
-    needs: [backend, agents, installers, frontend, android, chart]
+    needs: [backend, agents, installers, frontend, android, chart, runner]
     # Only main, and only a real push: a pull request that happens to target
     # main must not put anything on the server. A push to `staging` gets the
     # test jobs above and nothing else — staging is deployed by hand,

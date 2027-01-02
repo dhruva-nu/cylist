@@ -19,6 +19,7 @@ from cylist_cli.commands import (
     repo,
     run,
     runner,
+    server_run,
     setup,
     skills,
     tasks,
@@ -42,6 +43,7 @@ REGISTRARS = (
     work.register,
     run.register,
     runner.register,
+    server_run.register,
     hook.register,
 )
 

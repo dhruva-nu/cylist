@@ -178,6 +178,34 @@ async def enforce_on(
     return await enforce(session, project, principal, permission)
 
 
+async def enforce_comment_deletion(
+    session: AsyncSession, project: Project, principal: Principal, author_id: UUID | None
+) -> Principal:
+    """Admit whoever said it, or an admin of the board it was said on.
+
+    One verb over two different acts. Taking back what you said yourself is
+    the other half of saying it, and is fenced with it — :attr:`COMMENTS`,
+    the permission that put the words there. Removing what somebody *else*
+    said is moderation: it is not commenting, and no amount of permission to
+    comment makes it so, so it belongs to whoever administers the board. The
+    same three callers :func:`app.services.roles.may_administer` admits
+    everywhere else are the ones who may.
+
+    An entry with no author belongs to nobody — Cylist wrote it, or an agent
+    that did not say whose behalf it was speaking on — so only the second path
+    reaches those.
+    """
+    if author_id is not None and author_id == principal.person_id:
+        return await enforce(session, project, principal, Permission.COMMENTS)
+
+    if not await roles.may_administer(session, project, principal):
+        raise ForbiddenError(
+            f"Only an admin of {project.key} can delete a comment somebody else wrote.",
+            details={"project_key": project.key},
+        )
+    return principal
+
+
 def _is_role(
     column: InstrumentedAttribute[UUID | None], role_id: UUID | None
 ) -> ColumnElement[bool]:

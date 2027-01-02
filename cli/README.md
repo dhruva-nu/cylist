@@ -462,8 +462,9 @@ when it starts.
 ## Running the team's agents
 
 A **team agent** is a role written down on a project's Agents page: UX, PM,
-Coding. Anybody on the project can put one on a card. It runs on your machine,
-not on the server, once a runner is open in the project's repository:
+Coding. Anybody on the project can put one on a card. Unless it was asked to run
+on the server, it runs on your machine, once a runner is open in the project's
+repository:
 
 ```sh
 cylist runner ATL                 # takes the runs you asked for
@@ -500,6 +501,18 @@ knows only read. Codex runs commands in its own read-only sandbox and asks befor
 leaving it, and ends its turn if the answer is no. MCP servers in your own Codex
 configuration are there for the agent too. None of this is a full sandbox: an
 approved command can do whatever you can.
+
+### On the server
+
+A run asked for on the server is played by the same code in a container, from the
+image in `deploy/runner`. `cylist server-run fetch`, `play` and `push` are its
+three steps, each a container with only its own secrets; they are not for running
+by hand. `cylist_cli/server_run.py` says what each does.
+
+- Somebody's runs on a card share a clone, which outlasts them. What the agent
+  leaves uncommitted when it is done is committed for it, if it may edit files.
+- The agent never has the repository's token. The branch is pushed for it, and a
+  draft pull request opened and put on the card.
 
 ## Setting a repository up to use a board
 

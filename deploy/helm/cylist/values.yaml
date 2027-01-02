@@ -115,6 +115,25 @@ app:
     # started on that schema unmigrated rather than refused (see deploy.sh).
     tolerateUnknownRevision: false
 
+# Voice (docs/specs/voice-layer.md): the voice worker's Deployment, and the
+# keys that switch voice on in the app. Off, neither is rendered.
+voice:
+  # Set by the deploy, when this environment's keys exist (deploy/k3s/deploy.sh).
+  enabled: false
+  # The Secret with the four CYLIST_VOQALIZE_* and CYLIST_GEMINI_API_KEY values.
+  # Named only by an environment meant to have voice. An agent at Voqalize has
+  # one brain, so two environments must never be given the same keys.
+  secret: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 160Mi
+    limits:
+      # Measured at 102 MiB resident in a real call, and 41 MiB more with the
+      # Gemini client loaded. It also has to fit in cylist-dev's quota beside
+      # five full slots (deploy/k3s/platform/20-quotas.yaml), which leaves 320.
+      memory: 320Mi
+
 database:
   image: docker.io/library/postgres:16-alpine
   storage: 10Gi

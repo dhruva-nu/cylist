@@ -403,9 +403,10 @@ is `ok` and the agent works from it; otherwise the agent finds the answer in the
 code, asks `place_doc` where it belongs — which doc and section, or a doc of its
 own — and writes it there with `write_doc`, so the next agent to ask gets it
 from the docs. The MCP instructions and the `/work` command both say so. Agents
-never create topics. Without `JEV_API_KEY` on the server every question comes
-back unanswered, and a doc written without a topic is refused with the topics to
-choose from.
+never create topics. People can put the same question in the box on the Docs tab
+or, where voice is on, ask it aloud, and are told what the section says. Without
+`JEV_API_KEY` on the server every question comes back unanswered, and a doc
+written without a topic is refused with the topics to choose from.
 
 ### Giving an agent the project's skills
 

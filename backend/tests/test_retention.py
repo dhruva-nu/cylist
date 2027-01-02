@@ -32,10 +32,13 @@ from app.models import (
     AgentSession,
     AgentSessionReason,
     AgentSessionState,
+    Meeting,
 )
 from app.services import hook_delivery, retention
+from app.services.commands.meetings import OwnerQuestion
 from app.services.retention import Retention
 from tests.conftest import VAULT_KEYS, put_members
+from tests.meetings import Room, comment
 
 ATLAS = {"key": "ATL", "name": "Atlas Billing Migration"}
 ADITI = {
@@ -343,20 +346,87 @@ class TestActivity:
         assert await _count(database, ActivityArchive) == 0
 
 
+class TestWhatWasSaidInAMeeting:
+    """AC35: the words go after ninety days, and what came of them stays."""
+
+    async def _over_for(self, room: Room, ago: timedelta) -> None:
+        assert (await room.starter.post(f"/meetings/{room.meeting_id}/end")).status_code == 200
+        async with room.database.session() as session:
+            await session.execute(
+                update(Meeting)
+                .where(Meeting.id == room.meeting_id)
+                .values(started_at=now() - ago - timedelta(hours=1), ended_at=now() - ago)
+            )
+
+    async def _swept(self, room: Room) -> int:
+        kept = Retention(meeting_lines_for=timedelta(days=90))
+        return (await retention.apply(room.database, kept)).meeting_lines
+
+    async def test_the_lines_go_and_the_changes_and_questions_stay(self, room: Room) -> None:
+        ref = await room.card()
+        await room.say(
+            "It works.",
+            await room.change(ref, comment("It works."), quote="It works."),
+            OwnerQuestion(title="Load test", quote="It works."),
+        )
+        await room.say("Coffee?")
+        heard = (await room.changes())[0]["heard_ms"]
+        await self._over_for(room, timedelta(days=91))
+
+        assert await self._swept(room) == 2
+
+        assert await room.lines() == []
+        meeting = await room.meeting()
+        assert meeting["transcript_deleted_at"] is not None
+        assert meeting["change_count"] == 1
+        [change] = await room.changes()
+        assert (change["status"], change["heard_ms"], change["quote"]) == ("applied", heard, None)
+        [question] = await room.questions()
+        assert (question["status"], question["quote"]) == ("open", None)
+        # What it did is still there, and can still be taken back.
+        assert (await room.task(ref))["comment_count"] == 1
+        assert (await room.undo(change)).status_code == 200
+        assert await self._swept(room) == 0
+
+    async def test_a_meeting_that_ended_more_recently_keeps_its_words(self, room: Room) -> None:
+        await room.say("It works.")
+        await self._over_for(room, timedelta(days=89))
+
+        assert await self._swept(room) == 0
+
+        assert len(await room.lines()) == 1
+        assert (await room.meeting())["transcript_deleted_at"] is None
+
+    async def test_one_that_has_not_ended_keeps_them_however_old(self, room: Room) -> None:
+        await room.say("It works.")
+        async with room.database.session() as session:
+            await session.execute(update(Meeting).values(started_at=now() - timedelta(days=200)))
+
+        assert await self._swept(room) == 0
+        assert len(await room.lines()) == 1
+
+
 class TestSettings:
     def test_zero_keeps_forever(self, settings: Settings) -> None:
         kept = settings.model_copy(
-            update={"agent_session_retention_days": 0, "activity_retention_days": 0}
+            update={
+                "agent_session_retention_days": 0,
+                "activity_retention_days": 0,
+                "meeting_line_retention_days": 0,
+            }
         )
         assert Retention.of(kept) == Retention()
 
-    def test_the_defaults_are_a_month_of_dismissed_sessions_and_a_year_of_activity(self) -> None:
+    def test_the_defaults(self) -> None:
         fields = Settings.model_fields
         assert fields["agent_session_retention_days"].default == 30
         assert fields["activity_retention_days"].default == 365
+        assert fields["meeting_line_retention_days"].default == 90
         defaults = Settings.model_construct()
         assert Retention.of(defaults) == Retention(
-            agent_sessions_for=timedelta(days=30), activity_for=timedelta(days=365)
+            agent_sessions_for=timedelta(days=30),
+            activity_for=timedelta(days=365),
+            meeting_lines_for=timedelta(days=90),
         )
 
     def test_a_negative_window_is_refused(self) -> None:

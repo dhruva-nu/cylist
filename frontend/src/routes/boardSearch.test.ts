@@ -14,6 +14,7 @@ import type { Goal, Person, Task } from '../api/client'
 import {
   NO_GOAL,
   applySuggestion,
+  cardNumberIn,
   filterTasks,
   parseQuery,
   suggestionsFor,
@@ -210,5 +211,32 @@ describe('the status tags', () => {
 
     expect(found('cnl: dropped')).toEqual(['Dropped work'])
     expect(found('cnl: filters')).toEqual([])
+  })
+})
+
+describe('searching by card number', () => {
+  const card = { ...task('Unrelated', null), reference: 'ATL-204', number: 204 }
+  const run = (query: string, cards = [card]) =>
+    filterTasks(cards, parseQuery(tokenize(query)), [], []).length
+
+  it('finds a card by reference in any case, or by bare number', () => {
+    expect(run('ATL-204')).toBe(1)
+    expect(run('atl-204')).toBe(1)
+    expect(run('204')).toBe(1)
+  })
+
+  it('matches the number exactly', () => {
+    expect(run('20')).toBe(0)
+    expect(run('ATL-20')).toBe(0)
+  })
+
+  it('still matches titles containing the number', () => {
+    expect(run('204', [{ ...task('Fix 204 errors', null), number: 5, reference: 'ATL-5' }])).toBe(1)
+  })
+
+  it('reads the number out of a reference or bare number', () => {
+    expect(cardNumberIn(['atl-204'], 'ATL')).toBe(204)
+    expect(cardNumberIn(['204'], 'ATL')).toBe(204)
+    expect(cardNumberIn(['foo'], 'ATL')).toBeNull()
   })
 })

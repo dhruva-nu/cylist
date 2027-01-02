@@ -95,7 +95,7 @@ async def record(
         entity_type=entity_type,
         entity_id=entity_id,
         project_id=project_id,
-        payload=payload or {},
+        payload=dict(payload or {}) | _provenance(principal),
     )
     session.add(entry)
     # Everything else a write means is for the subscribers, who say so once.
@@ -103,6 +103,15 @@ async def record(
     for subscriber in _subscribers:
         await subscriber(session, recorded)
     return entry
+
+
+def _provenance(principal: Principal) -> dict[str, Any]:
+    """How the change was made, when it was by voice or in a meeting.
+
+    Taken from the caller here rather than passed by each writer, so nothing a
+    meeting does can be recorded without saying that a meeting did it.
+    """
+    return {} if principal.via is None else {"via": principal.via.recorded()}
 
 
 async def for_entity(

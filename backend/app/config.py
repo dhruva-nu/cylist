@@ -16,7 +16,7 @@ from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from fastapi import Request
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
@@ -44,6 +44,12 @@ multi-line grammar for tracebacks.
 SESSION_COOKIE = "cylist_session"
 """The session cookie's name in production. Every other deployment on the host
 carries a suffix — see :attr:`Settings.session_cookie_name`."""
+
+
+VOQALIZE_ORIGIN = "https://signal.voqalize.com"
+"""Where a voice session is asked for, by the server, and where the browser
+then sends its WebRTC offer. The one host the content policy opens for voice —
+see :func:`app.core.security_headers.spa_policy`."""
 
 
 class Settings(BaseSettings):
@@ -219,6 +225,24 @@ class Settings(BaseSettings):
     about this plus :attr:`blob_sweep_idle_seconds`; ``python -m app.cli blobs
     gc`` is the way to reclaim it sooner."""
 
+    # --- Agents on the server -----------------------------------------------
+    dispatcher_token: SecretStr = SecretStr("")
+    """What the dispatcher signs in with: the program that starts a container
+    for each run people ask for on the server. See
+    app/services/server_runs.py.
+
+    Empty — the default — means there is none, and running agents on the
+    server cannot be switched on. Whoever holds it can claim runs, and with
+    them people's API keys, so it is a secret of the vault key's class and goes
+    to that one program alone.
+    """
+
+    server_run_slots: int = Field(default=2, gt=0)
+    """How many agents run on the server at once, across every project."""
+
+    server_run_limit_minutes: int = Field(default=120, gt=0)
+    """How long one of them may take before it is stopped."""
+
     # --- Jev ----------------------------------------------------------------
     # TypeSafe's System One model, which jev-docs asks which section of a
     # project's docs answers an agent's question, and where a new fact belongs
@@ -244,6 +268,38 @@ class Settings(BaseSettings):
     """How likely jev must think a section answers the question, having read it,
     before the answer is ``ok`` rather than ``unverified``. jev-docs' calibrated
     cut: its correct routes score 0.86 and up, its wrong ones 0.5 to 0.65."""
+
+    # --- Voice ------------------------------------------------------------
+    # Talking to the board, and Cylist listening to a meeting
+    # (docs/specs/voice-layer.md). Voqalize carries the audio and turns speech
+    # into text; Gemini is the language model. All four of these or none of
+    # it: see `voice_enabled`. An agent at Voqalize has one brain address, so
+    # two environments must never share one agent's key.
+    voqalize_api_key: str = Field(default="", repr=False)
+    """The agent's secret ``sk_…`` key: starts sessions, and lets the worker
+    answer them. Never leaves the server; a browser is handed only its own
+    session's short-lived token."""
+
+    voqalize_agent_id: str = ""
+
+    voqalize_cortex_url: str = ""
+    """The relay the voice worker dials out to, as Voqalize gave it:
+    ``wss://…/agent``."""
+
+    gemini_api_key: str = Field(default="", repr=False)
+
+    voice_model: str = "gemini-3.1-flash-lite"
+    """Picked for how soon it starts to answer, which on a call is what counts:
+    `scripts/voice_phrases.py` is how to compare another."""
+
+    voice_backup_model: str = "gemini-3.5-flash"
+    """Asked as well when `voice_model` is slow to start, and whichever answers
+    first is heard. Another model, as a slow spell is one model's. Empty asks
+    `voice_model` again instead."""
+
+    voice_meeting_model: str = "gemini-2.5-flash"
+    """Reads what is said in a meeting. Nobody waits to hear it, so it is picked
+    for what it understands: `scripts/meeting_phrases.py` compares another."""
 
     # --- Push notifications ---------------------------------------------
     fcm_service_account_file: Path | None = None
@@ -386,6 +442,35 @@ class Settings(BaseSettings):
     working any more.
     """
 
+    meeting_line_retention_days: int = Field(default=90, ge=0)
+    """How long what was said in a meeting is kept, counted from its end.
+
+    The words go; the meeting, what it changed and what it asked stay, with the
+    time each was heard. Everyone in the room is told the number before
+    listening starts, so shortening this is always safe and lengthening it
+    breaks a promise made to people already heard.
+    """
+
+    @field_validator("voqalize_api_key", "voqalize_agent_id", "gemini_api_key")
+    @classmethod
+    def _strip_voice_values(cls, value: str) -> str:
+        """A key pasted with a space or newline round it, or one that is only
+        that, would otherwise count as present and be refused at every use."""
+        return value.strip()
+
+    @field_validator("voqalize_cortex_url")
+    @classmethod
+    def _require_relay_address(cls, value: str) -> str:
+        """Refuse a relay address that is not a WebSocket's at startup, where
+        the worker would otherwise retry it forever."""
+        cleaned = value.strip()
+        if not cleaned:
+            return ""
+        parts = urlsplit(cleaned)
+        if parts.scheme not in ("ws", "wss") or not parts.netloc:
+            raise ValueError("voqalize_cortex_url is not a WebSocket address such as wss://…/agent")
+        return cleaned
+
     @field_validator("database_url")
     @classmethod
     def _require_async_driver(cls, value: str) -> str:
@@ -428,6 +513,15 @@ class Settings(BaseSettings):
                 ) from exc
         return [cidr.strip() for cidr in value]
 
+    @field_validator("dispatcher_token")
+    @classmethod
+    def _require_long_token(cls, value: SecretStr) -> SecretStr:
+        """Short enough to guess is worse than none: it opens people's keys."""
+        token = value.get_secret_value().strip()
+        if token and len(token) < 32:
+            raise ValueError("dispatcher_token must be at least 32 characters")
+        return SecretStr(token)
+
     @field_validator("vault_keys")
     @classmethod
     def _require_positive_versions(cls, value: dict[int, str]) -> dict[int, str]:
@@ -452,6 +546,21 @@ class Settings(BaseSettings):
                 "Keep one of them."
             )
         return self
+
+    @property
+    def voice_enabled(self) -> bool:
+        """Whether this deployment has voice: every key it takes is here.
+
+        The whole off switch. With any of them missing the app runs as if the
+        feature had never been written — no mic, no Meetings, no wider content
+        policy — rather than offering something that fails when pressed.
+        """
+        return bool(
+            self.voqalize_api_key
+            and self.voqalize_agent_id
+            and self.voqalize_cortex_url
+            and self.gemini_api_key
+        )
 
     @property
     def agent_socket_idle_after(self) -> timedelta:
@@ -480,6 +589,15 @@ class Settings(BaseSettings):
     @property
     def agent_reap_every(self) -> timedelta:
         return timedelta(seconds=self.agent_reap_every_seconds)
+
+    @property
+    def server_runs_available(self) -> bool:
+        """Whether anything is there to start a run on the server."""
+        return bool(self.dispatcher_token.get_secret_value())
+
+    @property
+    def server_run_limit(self) -> timedelta:
+        return timedelta(minutes=self.server_run_limit_minutes)
 
     @property
     def invite_ttl(self) -> timedelta:
@@ -550,6 +668,12 @@ class Settings(BaseSettings):
         else:
             return SESSION_COOKIE
         return f"{SESSION_COOKIE}_{suffix}"
+
+    @property
+    def flag_cookie_name(self) -> str:
+        """The ``/featureflag`` page's own cookie, one per deployment like the
+        session's (CYLIST-219)."""
+        return f"{self.session_cookie_name}_flags"
 
     @property
     def session_cookie_path(self) -> str:

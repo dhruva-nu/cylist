@@ -28,14 +28,42 @@ export type TeamAgentInput = Omit<TeamAgent, 'id' | 'project_id' | 'created_at' 
 
 export type AgentRunState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
 
-/** One agent's turn. `approve` waits for a person before the next one's. */
-export interface WorkflowStepInput {
+/** Where an agent runs: on this Cylist's server, or on somebody's machine. */
+export type RunPlace = 'server' | 'machine'
+
+/** An agent in a plain row, where `approve` waits for a person before the next. */
+export interface RowStep {
   agent_id: string
   approve: boolean
 }
 
-export interface WorkflowStep extends WorkflowStepInput {
-  agent_name: string
+/** One step: an agent, a person looking, another workflow, or branches side by side. */
+export type WorkflowStepInput =
+  | { kind: 'agent'; agent_id: string; note: string | null }
+  | { kind: 'human' }
+  | { kind: 'workflow'; workflow_id: string }
+  | { kind: 'parallel'; branches: WorkflowStepInput[][] }
+
+export interface WorkflowStep {
+  kind: 'agent' | 'human' | 'workflow' | 'parallel'
+  agent_id: string | null
+  workflow_id: string | null
+  /** The agent's, or the workflow's. Null for the rest. */
+  name: string | null
+  note: string | null
+  branches: WorkflowStep[][] | null
+}
+
+/** A step on a card. Workflows within its workflow are written out in place. */
+export interface FlowStep {
+  kind: WorkflowStep['kind']
+  /** Its number, which its runs carry. Null, as `state` is, for a `parallel` step. */
+  step: number | null
+  state: 'ahead' | 'running' | 'waiting' | 'done' | 'failed' | 'stopped' | null
+  agent_id: string | null
+  name: string | null
+  note: string | null
+  branches: FlowStep[][] | null
 }
 
 /** An order of agents, by a name to pick it by. */
@@ -50,7 +78,7 @@ export interface AgentWorkflow {
 
 export interface AgentWorkflowInput {
   name: string
-  steps: WorkflowStepInput[]
+  steps: (WorkflowStepInput | RowStep)[]
 }
 
 /** A rule that puts an agent, or a workflow, on a card arriving in a column. */
@@ -65,16 +93,24 @@ export interface AgentTrigger {
   /** Exactly one of this and `workflow_id`. */
   agent_id: string | null
   workflow_id: string | null
-  /** Whose runner takes what it starts: whoever saved it last. */
+  /** Whose runner, or whose key, what it starts uses: whoever saved it last. */
   run_as: string | null
   run_as_name: string | null
+  place: RunPlace
   created_at: string
   updated_at: string
 }
 
 export type AgentTriggerInput = Pick<
   AgentTrigger,
-  'name' | 'enabled' | 'to_column_id' | 'needs_pr' | 'template_id' | 'agent_id' | 'workflow_id'
+  | 'name'
+  | 'enabled'
+  | 'to_column_id'
+  | 'needs_pr'
+  | 'template_id'
+  | 'agent_id'
+  | 'workflow_id'
+  | 'place'
 >
 
 export type AgentFlowState = 'pending' | 'running' | 'waiting' | 'done' | 'failed' | 'cancelled'
@@ -84,10 +120,9 @@ export interface AgentFlow {
   id: string
   task_id: string
   name: string
-  steps: WorkflowStep[]
-  /** The step it is on or stopped at, counting from nought. */
-  position: number
+  steps: FlowStep[]
   state: AgentFlowState
+  place: RunPlace
   requested_by: string | null
   triggered: boolean
   created_at: string
@@ -102,6 +137,7 @@ export interface AgentRun {
   agent_id: string | null
   agent_name: string
   state: AgentRunState
+  place: RunPlace
   requested_by: string | null
   requested_by_name: string | null
   flow_id: string | null
@@ -128,10 +164,10 @@ export const teamAgentsApi = {
   deleteTeamAgent: (id: string) => request<{ ok: boolean }>(`/agents/${id}`, { method: 'DELETE' }),
   listAgentRuns: (taskRef: string, signal?: AbortSignal) =>
     fetchAllPages<AgentRun>(`/tasks/${taskRef}/agent-runs`, signal),
-  queueAgentRun: (taskRef: string, agentId: string) =>
+  queueAgentRun: (taskRef: string, agentId: string, place: RunPlace) =>
     request<AgentRun>(`/tasks/${taskRef}/agent-runs`, {
       method: 'POST',
-      body: jsonBody({ agent_id: agentId }),
+      body: jsonBody({ agent_id: agentId, place }),
     }),
   cancelAgentRun: (id: string) => request<AgentRun>(`/agent-runs/${id}/cancel`, { method: 'POST' }),
 
@@ -164,12 +200,15 @@ export const teamAgentsApi = {
   /** A saved workflow, or steps for this card alone. */
   startAgentFlow: (
     taskRef: string,
-    input: { workflow_id: string } | { steps: WorkflowStepInput[] },
+    input: ({ workflow_id: string } | { steps: RowStep[] }) & { place: RunPlace },
   ) =>
     request<AgentFlow>(`/tasks/${taskRef}/agent-flows`, { method: 'POST', body: jsonBody(input) }),
-  /** Send it on to the next step, or have the one it stopped at done `again`. */
-  resumeAgentFlow: (id: string, input: { again: boolean; note: string | null }) =>
-    request<AgentFlow>(`/agent-flows/${id}/resume`, { method: 'POST', body: jsonBody(input) }),
+  /** Answer the check numbered `step`: go on, or have what came before it done
+   * `again`. Without a step, what failed is. */
+  resumeAgentFlow: (
+    id: string,
+    input: { step: number | null; again: boolean; note: string | null },
+  ) => request<AgentFlow>(`/agent-flows/${id}/resume`, { method: 'POST', body: jsonBody(input) }),
   cancelAgentFlow: (id: string) =>
     request<AgentFlow>(`/agent-flows/${id}/cancel`, { method: 'POST' }),
 }

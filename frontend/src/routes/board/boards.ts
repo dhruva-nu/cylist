@@ -82,10 +82,16 @@ export function cardsOnBoard(tasks: Task[], board: TemplateBoard, boards: Templa
   return tasks.filter((task) => task.template_id === null || !known.has(task.template_id))
 }
 
-/** The board an address or a remembered choice names, or General when it names none. */
+/**
+ * The board an address or a remembered choice names, or General when it names
+ * none. A template's id names its board as well as the slug does: voice knows
+ * which template a card has, and not what the page made of the name.
+ */
 export function pickBoard(boards: TemplateBoard[], ...keys: (string | null | undefined)[]) {
   for (const key of keys) {
-    const found = key ? boards.find((board) => board.key === key) : undefined
+    const found = key
+      ? boards.find((board) => board.key === key || board.template?.id === key)
+      : undefined
     if (found) return found
   }
   // General is always first.
