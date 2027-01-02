@@ -200,6 +200,62 @@ class TestTheKeysFile:
         assert list(machine.cluster.iterdir()) == []
 
 
+@pytest.mark.parametrize("environment", ["prod", "staging"])
+class TestProductionAndStaging:
+    """Each has its keys in a file and a Secret of its own, not a slot's."""
+
+    def give(self, machine: Machine, environment: str, keys: dict[str, str]) -> Path:
+        directory = machine.home / f"cylist-{environment}"
+        (directory / "fcm-service-account.json").write_text("{}")
+        file = directory / "voice.env"
+        file.write_text("".join(f"{name}={value}\n" for name, value in keys.items()))
+        return file
+
+    async def test_has_voice_when_it_has_keys(self, machine: Machine, environment: str) -> None:
+        self.give(machine, environment, KEYS)
+        status, said = await machine.run(
+            "deploy.sh", environment, helm_fails_on="voice.enabled=true"
+        )
+        assert status == 1, said  # so helm was told to switch voice on
+        assert "voice: on" in said
+
+    async def test_has_none_without_keys(self, machine: Machine, environment: str) -> None:
+        self.give(machine, environment, KEYS).unlink()
+        status, said = await machine.run("deploy.sh", environment, helm_fails_on="component=app")
+        assert status == 1, said
+        assert "voice: on" not in said
+
+    async def test_keys_are_made_a_secret_and_deleted_with_the_file(
+        self, machine: Machine, environment: str
+    ) -> None:
+        file = self.give(machine, environment, KEYS)
+        status, said = await machine.run("secrets.sh", environment)
+        assert status == 0, said
+        secret = machine.cluster / "cylist-voice"
+        assert json.loads(secret.read_text())["data"] == encoded(KEYS)
+        assert not any(value in said for value in KEYS.values())
+
+        file.unlink()
+        status, said = await machine.run("secrets.sh", environment)
+        assert status == 0, said
+        assert not secret.exists()
+
+    async def test_bad_keys_are_refused(self, machine: Machine, environment: str) -> None:
+        self.give(machine, environment, {**KEYS, "CYLIST_GEMINI_API_KEY": ""})
+        status, said = await machine.run("secrets.sh", environment)
+        assert status == 1
+        assert "CYLIST_GEMINI_API_KEY" in said
+        assert list(machine.cluster.iterdir()) == []
+
+    async def test_a_failed_deploy_takes_new_keys_away(
+        self, machine: Machine, environment: str
+    ) -> None:
+        self.give(machine, environment, KEYS)
+        status, said = await machine.run("deploy.sh", environment, helm_fails_on="component=app")
+        assert status == 1, said
+        assert not (machine.cluster / "cylist-voice").exists()
+
+
 class TestADeployThatFails:
     """The previous release is put back, and reads the Secret at its next restart."""
 

@@ -34,7 +34,8 @@ from the Helm chart in `deploy/helm/`.
 
 `secrets.sh dev N`, as a slot deploy runs it, also makes `cylist-slot-N-voice`
 from `~/cylist-dev-shared/voice-slot-N.env`, or deletes it if there is no such
-file. See DEPLOY.md, "Voice".
+file. `secrets.sh prod|staging` does the same with `cylist-voice` and
+`voice.env` in `~/cylist-prod` or `~/cylist-staging`. See DEPLOY.md, "Voice".
 
 ## Network
 

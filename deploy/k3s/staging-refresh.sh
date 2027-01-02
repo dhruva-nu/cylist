@@ -21,6 +21,7 @@ PROD=cylist-prod
 STAGING=cylist-staging
 POSTGRES_POD=cylist-data-postgres-0
 STAGING_APP=deploy/cylist
+STAGING_VOICE=deploy/cylist-voice # only there while staging has voice keys
 STAGING_BLOBS=cylist-data-blobs
 
 step() { printf '\n\033[1m→ %s\033[0m\n' "$1"; }
@@ -64,6 +65,13 @@ step "Stopping the staging app"
 # moment of downtime on staging.
 kubectl -n "$STAGING" scale "$STAGING_APP" --replicas=0 > /dev/null
 kubectl -n "$STAGING" wait --for=delete pod -l app.kubernetes.io/instance=cylist,app.kubernetes.io/component=app --timeout=2m
+# The voice worker reads and writes the same database. It may take 45 seconds
+# to go: it writes down what a meeting had already heard first.
+voice="$(kubectl -n "$STAGING" get "$STAGING_VOICE" --ignore-not-found -o name)"
+if [[ -n "$voice" ]]; then
+  kubectl -n "$STAGING" scale "$STAGING_VOICE" --replicas=0 > /dev/null
+  kubectl -n "$STAGING" wait --for=delete pod -l app.kubernetes.io/instance=cylist,app.kubernetes.io/component=voice-worker --timeout=2m
+fi
 
 step "Restoring into staging"
 # The whole schema is dropped rather than pg_restore --clean, which only drops
@@ -142,6 +150,10 @@ copier=""
 step "Starting the staging app"
 kubectl -n "$STAGING" scale "$STAGING_APP" --replicas=1 > /dev/null
 kubectl -n "$STAGING" rollout status "$STAGING_APP" --timeout=5m
+if [[ -n "$voice" ]]; then
+  kubectl -n "$STAGING" scale "$STAGING_VOICE" --replicas=1 > /dev/null
+  kubectl -n "$STAGING" rollout status "$STAGING_VOICE" --timeout=5m
+fi
 
 step "Checking health"
 for attempt in $(seq 1 30); do

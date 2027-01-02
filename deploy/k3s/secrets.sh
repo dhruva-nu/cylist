@@ -10,12 +10,13 @@
 #   ~/cylist-staging     cylist-staging   cylist-app, cylist-postgres
 #   ~/cylist-dev-shared  cylist-dev       cylist-app, cylist-postgres
 #
-# With a slot, cylist-slot-N-voice too, from voice-slot-N.env in the same
-# directory: the keys that switch voice on in that slot. No file, no voice: the
-# Secret is deleted if there was one. They are refused in an app.env, of any
-# environment. All five slots share dev's, and an agent at Voqalize has one
-# brain, so slots sharing it would answer each other's calls; and nothing runs
-# a worker in the others, so voice would be on there with nobody to answer.
+# The keys that switch voice on have a file and a Secret of their own, in the
+# same directory: voice-slot-N.env makes cylist-slot-N-voice for a dev slot,
+# and voice.env makes cylist-voice for production and for staging. No file, no
+# voice: the Secret is deleted if there was one. The keys are refused in
+# an app.env, of any environment: all five slots share dev's, and an agent at
+# Voqalize has one brain, so slots sharing it would answer each other's calls;
+# and the worker is only deployed where the voice Secret is.
 #
 # The directories can be moved with CYLIST_PROD_DIR, CYLIST_STAGING_DIR and
 # CYLIST_DEV_DIR. Re-running replaces the Secrets with what the files hold
@@ -56,17 +57,22 @@ VOICE_REQUIRED=(CYLIST_VOQALIZE_API_KEY CYLIST_VOQALIZE_AGENT_ID CYLIST_VOQALIZE
 VOICE_OPTIONAL=(CYLIST_VOICE_MODEL CYLIST_VOICE_BACKUP_MODEL CYLIST_VOICE_MEETING_MODEL)
 voice_names="$(IFS='|'; echo "${VOICE_REQUIRED[*]}|${VOICE_OPTIONAL[*]}")"
 if grep -qE "^($voice_names)=" "$dir/app.env"; then
-  echo "$dir/app.env has voice keys; a dev slot's belong in voice-slot-N.env, and no other environment has voice" >&2
+  echo "$dir/app.env has voice keys; a dev slot's belong in voice-slot-N.env, production's and staging's in voice.env" >&2
   exit 1
 fi
 
 # Checked here, before anything is applied, and by name only: a value never
 # reaches the output. A file with some of the keys would deploy a worker that
 # cannot start; one with a setting that is not voice's could quietly move the
-# slot to another database. Quotes would arrive as part of the value, and the
+# environment to another database. Quotes would arrive as part of the value, and the
 # worker be turned away for a key that looks right to whoever reads the file.
-voice_env="$dir/voice-slot-$slot.env"
-if [[ -n "$slot" && -f "$voice_env" ]]; then
+voice_env="" voice_secret=""
+if [[ -n "$slot" ]]; then
+  voice_env="$dir/voice-slot-$slot.env" voice_secret="cylist-slot-$slot-voice"
+elif [[ "$ns" != cylist-dev ]]; then
+  voice_env="$dir/voice.env" voice_secret=cylist-voice
+fi
+if [[ -n "$voice_env" && -f "$voice_env" ]]; then
   for name in "${VOICE_REQUIRED[@]}"; do
     grep -qE "^$name=[^[:space:]]" "$voice_env" || { echo "no $name in $voice_env" >&2; exit 1; }
   done
@@ -125,11 +131,11 @@ if [[ "$ns" == cylist-prod ]]; then
     --dry-run=client -o yaml | apply cylist-fcm
 fi
 
-if [[ -n "$slot" ]]; then
+if [[ -n "$voice_secret" ]]; then
   if [[ -f "$voice_env" ]]; then
-    kubectl -n "$ns" create secret generic "cylist-slot-$slot-voice" \
-      --from-env-file="$voice_env" --dry-run=client -o yaml | apply "cylist-slot-$slot-voice"
+    kubectl -n "$ns" create secret generic "$voice_secret" \
+      --from-env-file="$voice_env" --dry-run=client -o yaml | apply "$voice_secret"
   else
-    kubectl -n "$ns" delete secret "cylist-slot-$slot-voice" --ignore-not-found > /dev/null
+    kubectl -n "$ns" delete secret "$voice_secret" --ignore-not-found > /dev/null
   fi
 fi
