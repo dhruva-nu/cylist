@@ -16,6 +16,7 @@ import { agentsApi } from './agents'
 import { authApi } from './auth'
 import { boardApi } from './board'
 import { docsApi } from './docs'
+import { featureFlagsApi } from './featureFlags'
 import { filesApi } from './files'
 import { goalsApi } from './goals'
 import { imagesApi } from './images'
@@ -36,6 +37,7 @@ export * from './agents'
 export * from './auth'
 export * from './board'
 export * from './docs'
+export * from './featureFlags'
 export * from './files'
 export * from './goals'
 export * from './images'
@@ -60,6 +62,7 @@ export const api = {
   ...filesApi,
   ...imagesApi,
   ...docsApi,
+  ...featureFlagsApi,
   ...skillsApi,
   ...teamAgentsApi,
   ...serverApi,

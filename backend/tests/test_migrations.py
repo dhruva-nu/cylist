@@ -30,6 +30,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from alembic import command
+from app.auth.passwords import verify_password_sync
 from app.config import get_settings
 from app.models import Base
 from tests.conftest import _on_maintenance_db, per_worker
@@ -2668,3 +2669,17 @@ class TestWorkflowsBecomeTrees:
         assert back.position == 1
         # After the last agent there was never anything to hold up.
         assert back.steps == [*steps[:2], {**steps[2], "approve": False}]
+
+
+class TestSeedingTheFeatureFlagPassword:
+    async def test_the_page_opens_with_the_password_the_card_names(
+        self, migrate: Callable[[str], Awaitable[None]], connection: AsyncConnection
+    ) -> None:
+        await migrate("0061")
+
+        [stored] = (
+            await connection.execute(text("SELECT password_hash FROM feature_flag_password"))
+        ).scalars()
+
+        assert verify_password_sync("cylist-flag-dev", stored)
+        assert not verify_password_sync("cylist-flag", stored)

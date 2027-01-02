@@ -19,6 +19,20 @@ export const queryKeys = {
   projects: ['projects'],
   people: ['people'],
   hookEvents: ['hook-events'],
+  allFeatures: ['features'],
+  /** The flags on for the reader, working in this project or in none. */
+  features: (projectKey: string | null) => ['features', projectKey],
+  /** Everything the `/featureflag` page reads, which its sign-out forgets. */
+  allFlagAdmin: ['feature-flags'],
+  flags: ['feature-flags', 'flags'],
+  flagTargets: (flagId: string) => ['feature-flags', 'targets', flagId],
+  flagSearch: (flagId: string, kind: string, q: string) => [
+    'feature-flags',
+    'search',
+    flagId,
+    kind,
+    q,
+  ],
   project: (projectKey: string) => ['project', projectKey],
   members: (projectKey: string) => ['members', projectKey],
   roles: (projectKey: string) => ['roles', projectKey],
@@ -212,6 +226,21 @@ export function useIdentity() {
     retry: (failureCount, error) =>
       !(error instanceof ApiError && error.isUnauthenticated) && failureCount < 2,
   })
+}
+
+/**
+ * Whether the feature `key` is on for the reader (CYLIST-219):
+ * `if (useFeature('new-board', projectKey))`. Off until the answer arrives, and
+ * off for a key nobody has made. Pass the project when the feature is in one,
+ * so a flag turned on for that project counts.
+ */
+export function useFeature(key: string, projectKey?: string): boolean {
+  const features = useQuery({
+    queryKey: queryKeys.features(projectKey ?? null),
+    queryFn: ({ signal }) => api.features(projectKey, signal),
+    staleTime: SETTLED_MS,
+  })
+  return features.data?.keys.includes(key) ?? false
 }
 
 /** What this deployment is, and whether anybody can sign in to it yet. */

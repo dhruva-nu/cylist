@@ -16,6 +16,7 @@ import type { Skill } from './skills'
 import type { AgentCredential, ProjectServer } from './server'
 import type { AgentFlow, AgentRun, AgentTrigger, AgentWorkflow, TeamAgent } from './teamAgents'
 import type { DescriptionImage } from './images'
+import type { EnabledFeatures, FeatureFlag, FlagSubject } from './featureFlags'
 import type { Doc, DocTree } from './docs'
 import type { VaultNode, VaultTree } from './vault'
 import type { TodayPlan } from './today'
@@ -92,6 +93,9 @@ describe('hand-written types against the generated schema', () => {
       vaultNode: {} as Sent<S['VaultNodeRead']> satisfies Open<VaultNode>,
       today: {} as Sent<S['TodayPlan']> satisfies Open<TodayPlan>,
       goalDetail: {} as Sent<S['GoalDetail']> satisfies Open<GoalDetail>,
+      featureFlag: {} as Sent<S['FlagRead']> satisfies Open<FeatureFlag>,
+      flagSubject: {} as Sent<S['FlagSubject']> satisfies Open<FlagSubject>,
+      features: {} as Sent<S['EnabledFeatures']> satisfies Open<EnabledFeatures>,
       presence: {} as Sent<S['AgentPresence']> satisfies Open<AgentPresence>,
     }
     // The assertions are the `satisfies` above, checked by `tsc`; this only keeps

@@ -17,6 +17,7 @@ from app.routers import (
     columns,
     devices,
     docs,
+    feature_flags,
     files,
     goals,
     health,
@@ -41,6 +42,8 @@ api_router = APIRouter()
 api_router.include_router(health.router)
 api_router.include_router(setup.router)
 api_router.include_router(auth.router)
+# Its own sign-in, and one read for everybody (CYLIST-219).
+api_router.include_router(feature_flags.router)
 api_router.include_router(tokens.router)
 api_router.include_router(devices.router)
 api_router.include_router(projects.router)

@@ -24,6 +24,12 @@ from app.models.base import Base
 from app.models.board import BoardColumn
 from app.models.device import DevicePlatform, PushDevice
 from app.models.doc import Doc, DocSection, DocTopic
+from app.models.feature_flag import (
+    FeatureFlag,
+    FeatureFlagPassword,
+    FeatureFlagSession,
+    FeatureFlagTarget,
+)
 from app.models.file import Blob, FileItem, Folder, ItemKind, ItemSource
 from app.models.goal import Goal, GoalStatus
 from app.models.hook import DeliveryState, Hook, HookDelivery
@@ -89,6 +95,10 @@ __all__ = [
     "Doc",
     "DocSection",
     "DocTopic",
+    "FeatureFlag",
+    "FeatureFlagPassword",
+    "FeatureFlagSession",
+    "FeatureFlagTarget",
     "FileItem",
     "Folder",
     "Goal",
