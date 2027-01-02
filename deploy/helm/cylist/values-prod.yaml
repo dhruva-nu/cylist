@@ -19,6 +19,10 @@ app:
     limits:
       memory: 1536Mi
 
+# Voice is on once ~/cylist-prod/voice.env exists.
+voice:
+  secret: cylist-voice
+
 database:
   storage: 20Gi
   resources:

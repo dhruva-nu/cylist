@@ -23,8 +23,11 @@ for n in 1 2 3 4 5; do
   releases+=("cylist-dev cylist-$n app values-dev.yaml values-dev-$n.yaml")
 done
 
-# Slot 1 again as its deploy installs it once it has voice keys.
+# Slot 1, staging and production again, as their deploys install them once they
+# have voice keys.
 releases+=("cylist-dev cylist-1 app values-dev.yaml values-dev-1.yaml +voice")
+releases+=("cylist-staging cylist app values-staging.yaml +voice")
+releases+=("cylist-prod cylist app values-prod.yaml +voice")
 
 status=0
 for release in "${releases[@]}"; do

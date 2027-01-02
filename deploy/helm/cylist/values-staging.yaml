@@ -11,6 +11,23 @@ app:
     CYLIST_ENVIRONMENT: staging
     CYLIST_CLIENT_URLS: '["https://stage.cylist.in"]'
 
+# Voice is on once ~/cylist-staging/voice.env exists.
+voice:
+  secret: cylist-voice
+  resources:
+    limits:
+      cpu: 500m
+
+# A container with no CPU limit is given a whole CPU by the namespace's
+# LimitRange, and the quota is four (deploy/k3s/platform/20-quotas.yaml). The
+# app, Postgres and a migration or backup Job take three, so the voice worker
+# and the exporter have to share the last, or the Job is never admitted.
+database:
+  exporter:
+    resources:
+      limits:
+        cpu: 250m
+
 backup:
   # Staging is reloaded from production; a week of its own is plenty.
   keep: 7

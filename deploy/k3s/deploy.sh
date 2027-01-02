@@ -109,18 +109,18 @@ docker push --quiet "$IMAGE"
 # What the running release reads of the voice keys, for restore_voice_secret:
 # secrets.sh is about to replace them, or delete them if their file has gone.
 # Kept encoded, in this shell only. Empty when the release has none.
-info="" prev_voice="" rolled_out=""
+# A dev slot's Secret is its own; production and staging have a namespace each.
+info="" voice_secret=cylist-voice prev_voice="" rolled_out=""
 voice_keys() { kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o json | jq -cS '.data // empty'; }
 if [[ -n "$SLOT" ]]; then
   voice_secret="cylist-slot-$SLOT-voice"
-  prev_voice="$(voice_keys)"
 fi
+prev_voice="$(voice_keys)"
 
 # A pod reads its secrets when it starts, so whatever stops this deploy, the
 # release left running must find its own keys at its next restart: not new ones
 # it was never tried with, and not none, which would keep it from starting.
 restore_voice_secret() {
-  [[ -n "$SLOT" ]] || return 0
   if [[ -z "$prev_voice" ]]; then
     kubectl -n "$NS" delete secret "$voice_secret" --ignore-not-found > /dev/null
   else
@@ -129,12 +129,12 @@ restore_voice_secret() {
         '{apiVersion: "v1", kind: "Secret", type: "Opaque", metadata: {name: $name}, data: .}' |
       kubectl -n "$NS" apply -f - > /dev/null
   fi
-  echo "   slot $SLOT's voice keys are as the previous release had them" >&2
+  echo "   $ENVIRONMENT's voice keys are as the previous release had them" >&2
 }
 on_exit() {
   [[ -z "$info" ]] || rm -f "$info"
   [[ -n "$rolled_out" ]] || restore_voice_secret ||
-    warn "could not put slot $SLOT's voice keys back; deploy it again before anything restarts it"
+    warn "could not put $ENVIRONMENT's voice keys back; deploy it again before anything restarts it"
 }
 trap on_exit EXIT
 
@@ -203,11 +203,11 @@ if [[ -n "$SLOT" ]]; then
       --dry-run=client -o yaml | kubectl -n "$NS" apply -f - > /dev/null
   fi
   EXTRA=(-f "$CHART/values-dev-$SLOT.yaml")
-  # Voice is on in a slot exactly when it was given keys of its own, just now.
-  if [[ -n "$(kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o name)" ]]; then
-    echo "   voice: on, from voice-slot-$SLOT.env"
-    EXTRA+=(--set voice.enabled=true)
-  fi
+fi
+# Voice is on exactly when this environment was given keys of its own, just now.
+if [[ -n "$(kubectl -n "$NS" get secret "$voice_secret" --ignore-not-found -o name)" ]]; then
+  echo "   voice: on, from the keys in $voice_secret"
+  EXTRA+=(--set voice.enabled=true)
 fi
 
 # The secret is optional in the pod spec and read when a pod starts, so a
@@ -244,7 +244,7 @@ if ! helm upgrade --install "$RELEASE" "$CHART" -n "$NS" "${VALUES[@]}" "${EXTRA
   if [[ -n "$prev_voice" && "$(voice_keys)" != "$prev_voice" ]]; then
     restore_voice_secret
     kubectl -n "$NS" rollout restart "deploy/$RELEASE" "deploy/$RELEASE-voice" > /dev/null ||
-      warn "could not restart slot $SLOT on its old voice keys"
+      warn "could not restart $ENVIRONMENT on its old voice keys"
   fi
   exit 1
 fi

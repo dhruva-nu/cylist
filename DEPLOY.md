@@ -775,6 +775,11 @@ takes away the new ones if it had none.
   at Voqalize has one brain, so slots sharing one would answer each other's
   calls. `secrets.sh` refuses to deploy if it finds them in any environment's.
   To give another environment voice, make it an agent of its own first.
+- **Production and staging** work the same way, from `~/cylist-prod/voice.env`
+  and `~/cylist-staging/voice.env`, with an agent of its own in each: the Secret
+  and the worker are both called `cylist-voice`. Both hold real data, so what is
+  asked and heard there reaches Voqalize and Gemini with real card text in it:
+  use a Gemini key from a paid project.
 - **Restarting the worker during a meeting** can take 45 seconds: it writes
   down what the meeting had already heard before it goes.
 - **`deploy/cylist-1-voice` keeps restarting**: `kubectl -n cylist-dev logs
