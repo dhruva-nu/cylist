@@ -302,6 +302,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/featureflag/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign in to the feature flag page */
+        post: operations["sign_in_to_flags_api_v1_featureflag_session_post"];
+        /** Sign out of the feature flag page */
+        delete: operations["sign_out_of_flags_api_v1_featureflag_session_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/featureflag/flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List feature flags */
+        get: operations["list_flags_api_v1_featureflag_flags_get"];
+        put?: never;
+        /** Add a feature flag */
+        post: operations["create_flag_api_v1_featureflag_flags_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/featureflag/flags/{flag_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a feature flag */
+        delete: operations["delete_flag_api_v1_featureflag_flags__flag_id__delete"];
+        options?: never;
+        head?: never;
+        /** Switch a flag on or off, or reword it */
+        patch: operations["update_flag_api_v1_featureflag_flags__flag_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/featureflag/flags/{flag_id}/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who a flag is on for, the last added first */
+        get: operations["list_flag_targets_api_v1_featureflag_flags__flag_id__targets_get"];
+        put?: never;
+        /** Turn a flag on for a person or a project */
+        post: operations["add_flag_target_api_v1_featureflag_flags__flag_id__targets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/featureflag/targets/{target_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Turn a flag off for one person or project */
+        delete: operations["remove_flag_target_api_v1_featureflag_targets__target_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/featureflag/flags/{flag_id}/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search the people a flag can be turned on for */
+        get: operations["search_flag_people_api_v1_featureflag_flags__flag_id__people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/featureflag/flags/{flag_id}/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search the projects a flag can be turned on for */
+        get: operations["search_flag_projects_api_v1_featureflag_flags__flag_id__projects_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The feature flags that are on for you */
+        get: operations["read_features_api_v1_features_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens": {
         parameters: {
             query?: never;
@@ -5440,6 +5580,14 @@ export interface components {
              */
             filed_by: "caller" | "only_topic";
         };
+        /** EnabledFeatures */
+        EnabledFeatures: {
+            /**
+             * Keys
+             * @description The flags that are on for the caller.
+             */
+            keys: string[];
+        };
         /** FactIn */
         FactIn: {
             /**
@@ -5534,6 +5682,136 @@ export interface components {
              * @description Pass this as `after` to read the next page. Null when this page is the last.
              */
             next: string | null;
+        };
+        /** FlagCreate */
+        FlagCreate: {
+            /**
+             * Key
+             * @description What code asks for: lower-case words joined by `.`, `_` or `-`.
+             * @example new-board
+             */
+            key: string;
+            /** Description */
+            description: string;
+        };
+        /** FlagPage */
+        FlagPage: {
+            /** Items */
+            items: components["schemas"]["FlagRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** FlagPersonPage */
+        FlagPersonPage: {
+            /** Items */
+            items: components["schemas"]["FlagSubject"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** FlagProjectPage */
+        FlagProjectPage: {
+            /** Items */
+            items: components["schemas"]["FlagSubject"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** FlagRead */
+        FlagRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Key */
+            key: string;
+            /** Description */
+            description: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * People Count
+             * @description How many people it is on for by name.
+             */
+            people_count: number;
+            /**
+             * Project Count
+             * @description How many projects it is on for.
+             */
+            project_count: number;
+        };
+        /** FlagSignIn */
+        FlagSignIn: {
+            /** Password */
+            password: string;
+        };
+        /**
+         * FlagSubject
+         * @description Someone or something a flag can be turned on for. A name and an id only:
+         *     the flag page's password is shared, so it is told nothing more.
+         */
+        FlagSubject: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Target Id
+             * @description The target that turns this flag on for them; null where it is not.
+             */
+            target_id: string | null;
+        };
+        /** FlagTargetAdd */
+        FlagTargetAdd: {
+            /** Person Id */
+            person_id?: string | null;
+            /** Project Id */
+            project_id?: string | null;
+        };
+        /** FlagTargetPage */
+        FlagTargetPage: {
+            /** Items */
+            items: components["schemas"]["FlagTargetRead"][];
+            /**
+             * Next
+             * @description Pass this as `after` to read the next page. Null when this page is the last.
+             */
+            next: string | null;
+        };
+        /** FlagTargetRead */
+        FlagTargetRead: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Person Id */
+            person_id: string | null;
+            /** Project Id */
+            project_id: string | null;
+            /**
+             * Name
+             * @description The person's or the project's name.
+             */
+            name: string;
+        };
+        /** FlagUpdate */
+        FlagUpdate: {
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Description */
+            description?: string | null;
         };
         /**
          * FlowStepRead
@@ -9541,6 +9819,423 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_to_flags_api_v1_featureflag_session_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagSignIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Wrong password. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Too many attempts; `Retry-After` says how long to wait. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    sign_out_of_flags_api_v1_featureflag_session_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+        };
+    };
+    list_flags_api_v1_featureflag_flags_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_flag_api_v1_featureflag_flags_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagRead"];
+                };
+            };
+            /** @description That key is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_flag_api_v1_featureflag_flags__flag_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_flag_api_v1_featureflag_flags__flag_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_flag_targets_api_v1_featureflag_flags__flag_id__targets_get: {
+        parameters: {
+            query?: {
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagTargetPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_flag_target_api_v1_featureflag_flags__flag_id__targets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlagTargetAdd"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagRead"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_flag_target_api_v1_featureflag_targets__target_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                target_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Acknowledged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_flag_people_api_v1_featureflag_flags__flag_id__people_get: {
+        parameters: {
+            query?: {
+                /** @description Only those whose name holds this. */
+                q?: string;
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagPersonPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_flag_projects_api_v1_featureflag_flags__flag_id__projects_get: {
+        parameters: {
+            query?: {
+                /** @description Only those whose name holds this. */
+                q?: string;
+                /** @description The `next` of the previous page: the id of the last row it held. Omit it for the first page. */
+                after?: string | null;
+                /** @description How many rows a page holds, at most 100. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                flag_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagProjectPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_features_api_v1_features_get: {
+        parameters: {
+            query?: {
+                /** @description The project being worked in, by key or id. Adds the flags on for it. */
+                project?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnabledFeatures"];
+                };
             };
             /** @description Validation Error */
             422: {

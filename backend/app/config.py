@@ -588,6 +588,12 @@ class Settings(BaseSettings):
         return f"{SESSION_COOKIE}_{suffix}"
 
     @property
+    def flag_cookie_name(self) -> str:
+        """The ``/featureflag`` page's own cookie, one per deployment like the
+        session's (CYLIST-219)."""
+        return f"{self.session_cookie_name}_flags"
+
+    @property
     def session_cookie_path(self) -> str:
         """The session cookie's path: the base path, so it goes nowhere else."""
         return self.base_path or "/"
